@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+test("authenticated API persists records, rejects invalid inputs and enforces product references", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "prism-test-"));
+  const token = "test-token-for-local-regression-only";
+  const child = spawn(process.execPath, ["server.js"], {
+    env: {
+      ...process.env,
+      PORT: "14311",
+      PRISM_TOKEN: token,
+      PRISM_DATA_DIR: dir,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("startup timeout")), 10000);
+      child.stdout.once("data", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      child.once("exit", () => {
+        clearTimeout(timer);
+        reject(Error("server exited"));
+      });
+    });
+    const request = (path, body, auth = token, origin) =>
+      fetch("http://127.0.0.1:14311" + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          Authorization: "Bearer " + auth,
+          "Content-Type": "application/json",
+          ...(origin ? { Origin: origin } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    assert.equal((await request("/api/state", null, "wrong")).status, 401);
+    const initial = await (await request("/api/state")).json();
+    assert.equal(initial.products.length, 3);
+    assert.equal(
+      (await request("/api/products", { name: "Fourth" })).status,
+      201,
+    );
+    assert.equal(
+      (
+        await request(
+          "/api/products",
+          { name: "Blocked" },
+          token,
+          "https://attacker.invalid",
+        )
+      ).status,
+      403,
+    );
+    const entry = {
+      product: "relish",
+      kind: "revenue",
+      cents: 12345,
+      date: "2026-12-18",
+    };
+    assert.equal((await request("/api/entries", entry)).status, 201);
+    for (const patch of [
+      { cents: -1 },
+      { cents: 1.5 },
+      { product: "missing" },
+      { kind: "invalid" },
+      { date: "2026-02-30" },
+    ])
+      assert.equal(
+        (await request("/api/entries", { ...entry, ...patch })).status,
+        400,
+      );
+    assert.equal(
+      (await request("/api/campaigns", { product: "relish", name: "Launch" }))
+        .status,
+      201,
+    );
+    const state = await (await request("/api/state")).json();
+    assert.equal(state.entries.length, 1);
+    assert.equal(state.entries[0].cents, 12345);
+    assert.equal(state.campaigns.length, 1);
+    const home = await request("/");
+    assert.match(
+      home.headers.get("content-security-policy"),
+      /frame-ancestors 'none'/,
+    );
+    assert.equal((await request("/server.js")).status, 404);
+  } finally {
+    child.kill();
+    await new Promise((resolve) => child.once("exit", resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
