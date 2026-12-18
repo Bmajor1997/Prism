@@ -1,3 +1,6 @@
+import { identity } from "./identity.js";
+import { seal, unseal, equal } from "./security.js";
+import { ingest, report } from "./revenuecat.js";
 import { migrate } from "./database.js";
 import { releases } from "./github.js";
 import http from "node:http";
@@ -12,15 +15,35 @@ import {
 import { validDate } from "./domain.js";
 const dataDir = process.env.PRISM_DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
-const db = new DatabaseSync(dataDir + "/prism.sqlite");
-migrate(db);
+const legacy = new DatabaseSync(dataDir + "/prism.sqlite");
+migrate(legacy);
 for (const name of ["Relish", "Votic", "Spectra"])
-  db.prepare("INSERT OR IGNORE INTO products VALUES (?,?)").run(
-    name.toLowerCase(),
-    name,
+  legacy
+    .prepare("INSERT OR IGNORE INTO products VALUES (?,?)")
+    .run(name.toLowerCase(), name);
+const hosted = process.env.PRISM_MODE === "hosted";
+const origin = process.env.PRISM_ORIGIN;
+const vault = process.env.PRISM_VAULT_KEY;
+if (
+  hosted &&
+  (!origin ||
+    new URL(origin).protocol !== "https:" ||
+    !/^[a-f0-9]{64}$/.test(vault || ""))
+)
+  throw Error(
+    "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
   );
+const accounts = identity(dataDir, hosted);
+function tenantDatabase(tenant) {
+  if (!tenant) return legacy;
+  const dir = dataDir + "/tenants";
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(dir + "/" + tenant + ".sqlite");
+  migrate(db);
+  return db;
+}
 const token = process.env.PRISM_TOKEN;
-if (!token || token.length < 24)
+if (!hosted && (!token || token.length < 24))
   throw Error("Set PRISM_TOKEN to at least 24 characters");
 const attempts = new Map();
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -32,23 +55,83 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
   const url = new URL(req.url, "http://localhost");
+  let tenantDB;
   try {
+    if (url.pathname === "/api/config") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ hosted }));
+    }
+    if (
+      url.pathname.startsWith("/webhooks/revenuecat/") &&
+      req.method === "POST"
+    ) {
+      const id = url.pathname.split("/").pop();
+      const connector = accounts.db
+        .prepare("SELECT * FROM connectors WHERE id=?")
+        .get(id);
+      if (
+        !connector ||
+        !vault ||
+        !equal(req.headers.authorization, unseal(connector.secret, vault, id))
+      ) {
+        res.writeHead(401);
+        return res.end("{}");
+      }
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 65536) throw Error("Too large");
+      }
+      const event = JSON.parse(raw).event;
+      if (event?.app_id !== connector.app) throw Error("Wrong app");
+      tenantDB = tenantDatabase(
+        connector.tenant === "legacy" ? null : connector.tenant,
+      );
+      ingest(tenantDB, connector.product, event);
+      return res.end("{}");
+    }
     if (url.pathname.startsWith("/api/")) {
       if (
         req.method === "POST" &&
         req.headers.origin &&
-        req.headers.origin !== `http://${req.headers.host}`
+        req.headers.origin !== (hosted ? origin : `http://${req.headers.host}`)
       ) {
         res.writeHead(403);
         return res.end("{}");
       }
+      if (
+        hosted &&
+        req.method === "POST" &&
+        !req.headers.origin &&
+        !url.pathname.startsWith("/api/auth/")
+      ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      if (url.pathname.startsWith("/api/auth/") && req.method === "POST") {
+        if (hosted && req.headers.origin !== origin) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 8192) throw Error("Too large");
+        }
+        res.setHeader("Content-Type", "application/json");
+        if (await accounts.handle(req, res, url.pathname, JSON.parse(raw)))
+          return;
+      }
+      const tenant = accounts.tenant(req);
+      const db = (tenantDB = tenantDatabase(tenant));
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       const supplied = Buffer.from(bearer);
-      const expected = Buffer.from(token);
+      const expected = Buffer.from(token || randomUUID());
       const authorized =
+        !hosted &&
         supplied.length === expected.length &&
         timingSafeEqual(supplied, expected);
-      if (url.pathname === "/api/session" && req.method === "POST") {
+      if (!hosted && url.pathname === "/api/session" && req.method === "POST") {
         const key = req.socket.remoteAddress;
         const bucket = attempts.get(key) || {
           count: 0,
@@ -89,7 +172,7 @@ const server = http.createServer(async (req, res) => {
         db
           .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
           .get(digest(cookie), Date.now());
-      if (!authorized && !session) {
+      if (!authorized && !(!hosted && session) && !tenant) {
         res.writeHead(401);
         return res.end("Unauthorized");
       }
@@ -103,6 +186,18 @@ const server = http.createServer(async (req, res) => {
         return res.end("{}");
       }
       res.setHeader("Content-Type", "application/json");
+      if (req.method === "GET" && url.pathname === "/api/report") {
+        return res.end(
+          JSON.stringify(
+            report(
+              db,
+              url.searchParams.get("month") ||
+                new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
       if (req.method === "GET" && url.pathname === "/api/state") {
         const products = db.prepare("SELECT * FROM products").all();
         const entries = db.prepare("SELECT * FROM entries").all();
@@ -124,7 +219,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST") {
         if (
           req.headers.origin &&
-          req.headers.origin !== `http://${req.headers.host}`
+          req.headers.origin !==
+            (hosted ? origin : `http://${req.headers.host}`)
         ) {
           res.writeHead(403);
           return res.end("{}");
@@ -136,7 +232,43 @@ const server = http.createServer(async (req, res) => {
         }
         const v = JSON.parse(body);
         const id = randomUUID();
-        if (url.pathname === "/api/integrations/github") {
+        if (
+          v.product &&
+          !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
+        )
+          throw Error("Product not found");
+        if (url.pathname === "/api/integrations/revenuecat") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.secret !== "string" ||
+            v.secret.length < 32 ||
+            v.secret.length > 512 ||
+            typeof v.app !== "string" ||
+            !v.app ||
+            v.app.length > 200
+          )
+            throw Error("Vault key, app ID and strong webhook secret required");
+          const previous = accounts.db
+            .prepare("SELECT id FROM connectors WHERE tenant=? AND product=?")
+            .get(tenant || "legacy", v.product);
+          const connectorId = previous?.id || randomUUID();
+          accounts.db
+            .prepare(
+              "INSERT INTO connectors VALUES (?,?,?,?,?) ON CONFLICT(tenant,product) DO UPDATE SET secret=excluded.secret,app=excluded.app",
+            )
+            .run(
+              connectorId,
+              tenant || "legacy",
+              v.product,
+              seal(v.secret, vault, connectorId),
+              v.app,
+            );
+          res.writeHead(201);
+          return res.end(
+            JSON.stringify({ webhook: "/webhooks/revenuecat/" + connectorId }),
+          );
+        } else if (url.pathname === "/api/integrations/github") {
           if (
             typeof v.repository !== "string" ||
             !/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.]+$/.test(v.repository)
@@ -271,14 +403,19 @@ const server = http.createServer(async (req, res) => {
         error: "Invalid request. Check values and product association.",
       }),
     );
+  } finally {
+    if (tenantDB && tenantDB !== legacy) tenantDB.close();
   }
 });
-server.listen(Number(process.env.PORT || 4310), "127.0.0.1", () =>
-  console.log("Prism ready"),
+server.listen(
+  Number(process.env.PORT || 4310),
+  hosted ? "0.0.0.0" : "127.0.0.1",
+  () => console.log("Prism ready"),
 );
 process.on("SIGTERM", () =>
   server.close(() => {
-    db.close();
+    legacy.close();
+    accounts.db.close();
     process.exit(0);
   }),
 );

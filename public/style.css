@@ -204,3 +204,11 @@ th {
     min-width: 0;
   }
 }
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none !important;
+}

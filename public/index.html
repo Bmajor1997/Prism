@@ -38,6 +38,42 @@
       <p id="status" role="status">
         Unlock to load your local business records.
       </p>
+      <section id="account" class="panel" hidden>
+        <h3>Business account</h3>
+        <form id="account-form">
+          <label
+            >Email<input
+              name="email"
+              type="email"
+              autocomplete="username"
+              required /></label
+          ><label
+            >Password<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              minlength="12"
+              required /></label
+          ><label
+            >Action<select name="action">
+              <option value="login">Sign in</option>
+              <option value="register">Create business</option>
+              <option value="recover">Recover account</option>
+            </select></label
+          ><label
+            >Registration key<input
+              name="invite"
+              type="password"
+              autocomplete="off" /></label
+          ><label
+            >Recovery code<input
+              name="recovery"
+              type="password"
+              autocomplete="off" /></label
+          ><button>Continue</button>
+        </form>
+        <p id="recovery-result" role="status"></p>
+      </section>
       <div id="content"></div>
     </main>
     <script type="module" src="/app.js"></script>

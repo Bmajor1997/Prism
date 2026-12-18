@@ -11,6 +11,8 @@ export function migrate(db) {
  CREATE TABLE integrations(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,last_sync TEXT,error TEXT);
  CREATE TABLE development_events(product TEXT NOT NULL REFERENCES products(id),source_id TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL,published TEXT,PRIMARY KEY(product,source_id));
  CREATE INDEX entries_product_date ON entries(product,date);`,
+    `CREATE TABLE webhook_receipts(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,PRIMARY KEY(product,event));
+ CREATE TABLE provider_ledger(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,transaction_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('revenue','refund')),cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL,currency TEXT NOT NULL,basis TEXT NOT NULL,PRIMARY KEY(product,event),UNIQUE(product,transaction_id,kind));`,
   ];
   migrations.forEach((sql, i) => {
     if (

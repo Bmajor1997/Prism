@@ -1,3 +1,4 @@
+let hosted = false;
 let token = "",
   state = { products: [], entries: [], campaigns: [] },
   page = "Home";
@@ -46,10 +47,14 @@ async function load() {
   }
 }
 $("logout").onclick = async () => {
-  await api("logout", {});
+  await api(hosted ? "auth/logout" : "logout", {});
   location.reload();
 };
 $("login").onclick = () => {
+  if (hosted) {
+    $("account").hidden = false;
+    return;
+  }
   token = prompt("Enter your workspace access key") || "";
   api("session", {})
     .then(() => {
@@ -171,7 +176,41 @@ function render() {
       )
       .join("")}</section>`;
   }
+  if (page === "Finance")
+    html += `<section class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
   $("content").innerHTML = html;
+  if ($("provider-report"))
+    $("provider-report").onclick = async () => {
+      try {
+        const r = await api(
+          "report?month=" +
+            encodeURIComponent(month) +
+            "&product=" +
+            encodeURIComponent(product),
+        );
+        $("report-output").textContent = JSON.stringify(r, null, 2);
+      } catch (e) {
+        $("report-output").textContent = e.message;
+      }
+    };
+  if ($("rc-form"))
+    $("rc-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api(
+          "integrations/revenuecat",
+          Object.fromEntries(new FormData(e.target)),
+        );
+        $("rc-result").textContent =
+          "Webhook path: " +
+          r.webhook +
+          " — configure this path under your HTTPS origin in RevenueCat.";
+        e.target.reset();
+      } catch (e) {
+        $("rc-result").textContent = e.message;
+      }
+    };
+
   $("content")
     .querySelectorAll("[data-product]")
     .forEach(
@@ -183,7 +222,7 @@ function render() {
         }),
     );
   $("content")
-    .querySelectorAll("form")
+    .querySelectorAll("form[data-form]")
     .forEach(
       (f) =>
         (f.onsubmit = async (e) => {
@@ -203,3 +242,31 @@ function render() {
     );
 }
 render();
+
+$("account-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(e.target));
+  try {
+    const r = await api("auth/" + v.action, v);
+    if (r.recovery) {
+      $("recovery-result").textContent =
+        "Save this recovery code in your password manager; it is shown once: " +
+        r.recovery;
+    } else {
+      $("account").hidden = true;
+      await load();
+    }
+    e.target.reset();
+  } catch (e) {
+    $("recovery-result").textContent = e.message;
+  }
+};
+fetch("/api/config")
+  .then((r) => r.json())
+  .then((config) => {
+    hosted = config.hosted;
+    if (hosted) {
+      $("account").hidden = false;
+      load();
+    }
+  });
