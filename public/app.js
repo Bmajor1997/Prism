@@ -127,9 +127,12 @@ function render() {
       html += `<section class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
   }
   if (page === "Home" || page === "Marketing")
-    html += `<section class="panel"><h3>Marketing workspace</h3><p>Local campaign drafts. Publishing and provider connections are not implemented.</p>${state.campaigns
+    html += `<section class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
       .filter((c) => !product || c.product === product)
-      .map((c) => `<p>${esc(c.name)} · ${esc(c.status)}</p>`)
+      .map(
+        (c) =>
+          `<div><p>${esc(c.name)} · ${esc(c.status)}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></div>`,
+      )
       .join(
         "",
       )}<form data-form="campaigns"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Campaign name<input name="name" required maxlength="200"></label><button>Create draft</button></form></section>`;

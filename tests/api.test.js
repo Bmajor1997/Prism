@@ -83,6 +83,41 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
     assert.equal(state.entries.length, 1);
     assert.equal(state.entries[0].cents, 12345);
     assert.equal(state.campaigns.length, 1);
+    const campaign = state.campaigns[0];
+    assert.equal(
+      (
+        await request("/api/campaign-status", {
+          id: campaign.id,
+          product: campaign.product,
+          status: "active",
+        })
+      ).status,
+      201,
+    );
+    assert.equal(
+      (
+        await request("/api/campaign-status", {
+          id: campaign.id,
+          product: "votic",
+          status: "completed",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await request("/api/campaign-status", {
+          id: campaign.id,
+          product: campaign.product,
+          status: "published",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await (await request("/api/state")).json()).campaigns[0].status,
+      "active",
+    );
     const home = await request("/");
     assert.match(
       home.headers.get("content-security-policy"),

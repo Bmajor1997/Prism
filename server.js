@@ -81,6 +81,14 @@ const server = http.createServer(async (req, res) => {
           db.prepare(
             "INSERT INTO campaigns(id,product,name) VALUES (?,?,?)",
           ).run(id, v.product, v.name.trim());
+        } else if (url.pathname === "/api/campaign-status") {
+          if (!["draft", "active", "completed"].includes(v.status))
+            throw Error("Invalid status");
+          const changed = db
+            .prepare("UPDATE campaigns SET status=? WHERE id=? AND product=?")
+            .run(v.status, v.id, v.product);
+          if (changed.changes !== 1)
+            throw Error("Campaign not found for product");
         } else if (url.pathname === "/api/entries") {
           if (
             !Number.isSafeInteger(v.cents) ||
