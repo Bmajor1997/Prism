@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Prism — Your entire business. Every perspective.</title
+  ><link rel="stylesheet" href="/style.css" />
+  <body>
+    <aside>
+      <h1>◈ Prism</h1>
+      <p>Your business, in focus.</p>
+      <nav id="nav"></nav>
+      <footer>LOCAL WORKSPACE<br />Manual records · USD</footer>
+    </aside>
+    <main>
+      <header>
+        <span>BUSINESS OVERVIEW</span>
+        <div>
+          <button id="logout">Lock workspace</button
+          ><button id="theme">Change theme</button
+          ><button id="login">Unlock workspace</button>
+        </div>
+      </header>
+      <section class="heading">
+        <div>
+          <h2>Your entire business.<br />Every perspective.</h2>
+          <p>A clearer view of what you're building.</p>
+        </div>
+        <div>
+          <label
+            >Product
+            <select id="product" aria-label="Product">
+              <option value="">All Products</option>
+            </select></label
+          ><label>Reporting month <input type="month" id="month" /></label>
+        </div>
+      </section>
+      <p id="status" role="status">
+        Unlock to load your local business records.
+      </p>
+      <section id="account" class="panel" hidden>
+        <h3>Business account</h3>
+        <form id="account-form">
+          <label
+            >Email<input
+              name="email"
+              type="email"
+              autocomplete="username"
+              required /></label
+          ><label
+            >Password<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              minlength="12"
+              required /></label
+          ><label
+            >Action<select name="action">
+              <option value="login">Sign in</option>
+              <option value="register">Create business</option>
+              <option value="recover">Recover account</option>
+            </select></label
+          ><label
+            >Registration key<input
+              name="invite"
+              type="password"
+              autocomplete="off" /></label
+          ><label
+            >Recovery code<input
+              name="recovery"
+              type="password"
+              autocomplete="off" /></label
+          ><button>Continue</button>
+        </form>
+        <p id="recovery-result" role="status"></p>
+      </section>
+      <div id="content"></div>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

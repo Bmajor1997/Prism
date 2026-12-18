@@ -1,0 +1,309 @@
+let hosted = false;
+let token = "",
+  state = { products: [], entries: [], campaigns: [] },
+  page = "Home";
+const $ = (id) => document.getElementById(id);
+const esc = (s) =>
+  String(s).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const money = (n) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
+    n / 100,
+  );
+$("month").value = new Date().toISOString().slice(0, 7);
+async function api(path, body) {
+  const r = await fetch("/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok)
+    throw Error("Unable to save or load. Verify your token and input.");
+  return r.json();
+}
+async function load() {
+  try {
+    state = await api("state");
+    const selected = $("product").value;
+    $("product").innerHTML =
+      '<option value="">All Products</option>' +
+      state.products
+        .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+        .join("");
+    $("product").value = selected;
+    $("status").textContent =
+      `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscribers unavailable`;
+    render();
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+}
+$("logout").onclick = async () => {
+  await api(hosted ? "auth/logout" : "logout", {});
+  location.reload();
+};
+$("login").onclick = () => {
+  if (hosted) {
+    $("account").hidden = false;
+    return;
+  }
+  token = prompt("Enter your workspace access key") || "";
+  api("session", {})
+    .then(() => {
+      token = "";
+      load();
+    })
+    .catch((e) => {
+      $("status").textContent = e.message;
+      token = "";
+    });
+};
+$("theme").onclick = () => document.body.classList.toggle("dark");
+$("product").onchange = render;
+$("month").onchange = render;
+const pages = [
+  "Home",
+  "Marketing",
+  "Studio",
+  "Products",
+  "Intelligence",
+  "Finance",
+];
+$("nav").innerHTML = pages
+  .map((n) => `<button data-page="${n}">${n}</button>`)
+  .join("");
+$("nav").onclick = (e) => {
+  if (e.target.dataset.page) {
+    page = e.target.dataset.page;
+    render();
+  }
+};
+function render() {
+  document
+    .querySelectorAll("[data-page]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  const product = $("product").value,
+    month = $("month").value;
+  const rows = state.entries.filter((e) => !product || e.product === product);
+  const sum = (prefix, kind) =>
+    rows
+      .filter((e) => e.date.startsWith(prefix) && e.kind === kind)
+      .reduce((n, e) => n + e.cents, 0);
+  const revenue = sum(month, "revenue"),
+    profit = revenue - sum(month, "expense");
+  const products = `<section class="panel"><h3>Applications</h3><div class="products">${state.products.map((p) => `<button data-product="${esc(p.id)}">◈ ${esc(p.name)}<br><small>Open product headquarters →</small></button>`).join("")}</div><form data-form="products"><label>Application name<input name="name" required maxlength="80"></label><button>Add Application</button></form></section>`;
+  const entryForm = `<form data-form="entries"><label>Product<select name="product" required>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Type<select name="kind"><option>revenue</option><option>expense</option></select></label><label>Amount (USD)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Date<input name="date" type="date" required></label><button>Save record</button></form>`;
+  let html = "";
+  if (["Home", "Products", "Finance", "Intelligence"].includes(page)) {
+    html = `<div class="cards">${[
+      ["Paying subscribers", "Unavailable", "Connect a subscription provider"],
+      ["Monthly revenue", money(revenue), "Recorded revenue · USD"],
+      [
+        "Actual annual revenue",
+        money(sum(month.slice(0, 4), "revenue")),
+        "Calendar year · recorded revenue",
+      ],
+      [
+        "Monthly net profit",
+        money(profit),
+        "Estimate · recorded expenses · excludes tax",
+      ],
+    ]
+      .map(
+        (a) =>
+          `<article class="card">${a[0]}<strong>${a[1]}</strong><small>${a[2]}</small></article>`,
+      )
+      .join(
+        "",
+      )}</div><section class="panel"><h3>Revenue performance</h3><p>Daily recorded revenue · ${esc(month)} · comparisons unavailable</p><svg viewBox="0 0 900 190" role="img" aria-label="Daily revenue bar chart">${Array.from(
+      { length: 31 },
+      (_, i) => {
+        const v = sum(month + "-" + String(i + 1).padStart(2, "0"), "revenue");
+        const max = Math.max(
+          1,
+          ...Array.from({ length: 31 }, (_, j) =>
+            sum(month + "-" + String(j + 1).padStart(2, "0"), "revenue"),
+          ),
+        );
+        const h = (v / max) * 150;
+        return `<rect x="${i * 29}" y="${170 - h}" width="18" height="${h}" fill="#388776"><title>Day ${i + 1}: ${money(v)}</title></rect>`;
+      },
+    ).join(
+      "",
+    )}</svg>${rows.length ? "" : "<p>No financial records yet. Add records in Finance.</p>"}</section>`;
+    if (page !== "Finance") html += products;
+    if (page === "Finance")
+      html += `<section class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
+  }
+  if (page === "Home" || page === "Marketing")
+    html += `<section class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
+      .filter((c) => !product || c.product === product)
+      .map(
+        (c) =>
+          `<div><p>${esc(c.name)} · ${esc(c.status)}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></div>`,
+      )
+      .join(
+        "",
+      )}<form data-form="campaigns"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Campaign name<input name="name" required maxlength="200"></label><button>Create draft</button></form></section>`;
+  if (page === "Studio")
+    html =
+      '<section class="panel"><h3>Prism Studio</h3><p>Creative production is planned. No media generation providers are connected.</p></section>';
+  if (page === "Home")
+    html +=
+      '<section class="panel"><h3>Priority activity</h3><p>No external activity sources connected.</p></section>';
+  if (page === "Products" || page === "Intelligence") {
+    html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases. Latest 30 releases per repository; manual sync.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
+      state.integrations || []
+    )
+      .filter((i) => !product || i.product === product)
+      .map(
+        (i) =>
+          `<article><h4>${esc(i.repository)}</h4><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync releases</button></form></article>`,
+      )
+      .join("")}${(state.events || [])
+      .filter((e) => !product || e.product === product)
+      .map(
+        (e) =>
+          `<p><a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)}</a> · ${esc(e.published || "Date unavailable")}</p>`,
+      )
+      .join("")}</section>`;
+  }
+  if (page === "Finance")
+    html += `<section class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
+  if (["Products", "Finance", "Intelligence"].includes(page)) {
+    const options = state.products
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Firebase project ID<input name="project" required></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button>Save Firebase connection</button></form>${(
+      state.firebase || []
+    )
+      .filter((c) => !product || c.product === product)
+      .map(
+        (c) =>
+          `<p>${esc(c.project)} · ${esc(c.status)} · ${esc(c.last_sync || "Never synced")}</p><form data-form="integrations/firebase-sync"><input type="hidden" name="product" value="${esc(c.product)}"><button>Sync Firebase</button></form>`,
+      )
+      .join("")}</section>`;
+    if (page === "Finance")
+      html += `<section class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
+  }
+  $("content").innerHTML = html;
+  if ($("profit-report"))
+    $("profit-report").onclick = async () => {
+      try {
+        $("profit-output").textContent = JSON.stringify(
+          await api(
+            "financials?month=" +
+              encodeURIComponent(month) +
+              "&product=" +
+              encodeURIComponent(product),
+          ),
+          null,
+          2,
+        );
+      } catch (e) {
+        $("profit-output").textContent = e.message;
+      }
+    };
+
+  if ($("provider-report"))
+    $("provider-report").onclick = async () => {
+      try {
+        const r = await api(
+          "report?month=" +
+            encodeURIComponent(month) +
+            "&product=" +
+            encodeURIComponent(product),
+        );
+        $("report-output").textContent = JSON.stringify(r, null, 2);
+      } catch (e) {
+        $("report-output").textContent = e.message;
+      }
+    };
+  if ($("rc-form"))
+    $("rc-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api(
+          "integrations/revenuecat",
+          Object.fromEntries(new FormData(e.target)),
+        );
+        $("rc-result").textContent =
+          "Webhook path: " +
+          r.webhook +
+          " — configure this path under your HTTPS origin in RevenueCat.";
+        e.target.reset();
+      } catch (e) {
+        $("rc-result").textContent = e.message;
+      }
+    };
+
+  $("content")
+    .querySelectorAll("[data-product]")
+    .forEach(
+      (b) =>
+        (b.onclick = () => {
+          $("product").value = b.dataset.product;
+          page = "Products";
+          render();
+        }),
+    );
+  $("content")
+    .querySelectorAll("form[data-form]")
+    .forEach(
+      (f) =>
+        (f.onsubmit = async (e) => {
+          e.preventDefault();
+          const data = Object.fromEntries(new FormData(f));
+          if (data.amount) {
+            data.cents = Math.round(Number(data.amount) * 100);
+            delete data.amount;
+          }
+          try {
+            if (data.events) data.events = JSON.parse(data.events);
+            for (const key of ["gross", "refunds", "cents", "fees"])
+              if (key in data) data[key] = Number(data[key]);
+            await api(f.dataset.form, data);
+            await load();
+          } catch (e) {
+            $("status").textContent = e.message;
+          }
+        }),
+    );
+}
+render();
+
+$("account-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(e.target));
+  try {
+    const r = await api("auth/" + v.action, v);
+    if (r.recovery) {
+      $("recovery-result").textContent =
+        "Save this recovery code in your password manager; it is shown once: " +
+        r.recovery;
+    } else {
+      $("account").hidden = true;
+      await load();
+    }
+    e.target.reset();
+  } catch (e) {
+    $("recovery-result").textContent = e.message;
+  }
+};
+fetch("/api/config")
+  .then((r) => r.json())
+  .then((config) => {
+    hosted = config.hosted;
+    if (hosted) {
+      $("account").hidden = false;
+      load();
+    }
+  });

@@ -1,0 +1,507 @@
+import { firebaseProject } from "./firebase.js";
+import { importHistory, payout, financials } from "./finance.js";
+import { identity } from "./identity.js";
+import { seal, unseal, equal } from "./security.js";
+import { ingest, report } from "./revenuecat.js";
+import { migrate } from "./database.js";
+import { releases } from "./github.js";
+import http from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync, readFileSync } from "node:fs";
+import {
+  randomUUID,
+  timingSafeEqual,
+  randomBytes,
+  createHash,
+} from "node:crypto";
+import { validDate } from "./domain.js";
+const dataDir = process.env.PRISM_DATA_DIR || "data";
+mkdirSync(dataDir, { recursive: true });
+const legacy = new DatabaseSync(dataDir + "/prism.sqlite");
+migrate(legacy);
+for (const name of ["Relish", "Votic", "Spectra"])
+  legacy
+    .prepare("INSERT OR IGNORE INTO products VALUES (?,?)")
+    .run(name.toLowerCase(), name);
+const hosted = process.env.PRISM_MODE === "hosted";
+const origin = process.env.PRISM_ORIGIN;
+const vault = process.env.PRISM_VAULT_KEY;
+if (
+  hosted &&
+  (!origin ||
+    new URL(origin).protocol !== "https:" ||
+    !/^[a-f0-9]{64}$/.test(vault || ""))
+)
+  throw Error(
+    "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
+  );
+const accounts = identity(dataDir, hosted);
+function tenantDatabase(tenant) {
+  if (!tenant) return legacy;
+  const dir = dataDir + "/tenants";
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(dir + "/" + tenant + ".sqlite");
+  migrate(db);
+  return db;
+}
+const token = process.env.PRISM_TOKEN;
+if (!hosted && (!token || token.length < 24))
+  throw Error("Set PRISM_TOKEN to at least 24 characters");
+const attempts = new Map();
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const server = http.createServer(async (req, res) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  const url = new URL(req.url, "http://localhost");
+  let tenantDB;
+  try {
+    if (url.pathname === "/api/config") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ hosted }));
+    }
+    if (
+      url.pathname.startsWith("/webhooks/revenuecat/") &&
+      req.method === "POST"
+    ) {
+      const id = url.pathname.split("/").pop();
+      const connector = accounts.db
+        .prepare("SELECT * FROM connectors WHERE id=?")
+        .get(id);
+      if (
+        !connector ||
+        !vault ||
+        !equal(req.headers.authorization, unseal(connector.secret, vault, id))
+      ) {
+        res.writeHead(401);
+        return res.end("{}");
+      }
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 65536) throw Error("Too large");
+      }
+      const event = JSON.parse(raw).event;
+      if (event?.app_id !== connector.app) throw Error("Wrong app");
+      tenantDB = tenantDatabase(
+        connector.tenant === "legacy" ? null : connector.tenant,
+      );
+      ingest(tenantDB, connector.product, event);
+      return res.end("{}");
+    }
+    if (url.pathname.startsWith("/api/")) {
+      if (
+        req.method === "POST" &&
+        req.headers.origin &&
+        req.headers.origin !== (hosted ? origin : `http://${req.headers.host}`)
+      ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      if (
+        hosted &&
+        req.method === "POST" &&
+        !req.headers.origin &&
+        !url.pathname.startsWith("/api/auth/")
+      ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      if (url.pathname.startsWith("/api/auth/") && req.method === "POST") {
+        if (hosted && req.headers.origin !== origin) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 8192) throw Error("Too large");
+        }
+        res.setHeader("Content-Type", "application/json");
+        if (await accounts.handle(req, res, url.pathname, JSON.parse(raw)))
+          return;
+      }
+      const tenant = accounts.tenant(req);
+      const db = (tenantDB = tenantDatabase(tenant));
+      const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
+      const supplied = Buffer.from(bearer);
+      const expected = Buffer.from(token || randomUUID());
+      const authorized =
+        !hosted &&
+        supplied.length === expected.length &&
+        timingSafeEqual(supplied, expected);
+      if (!hosted && url.pathname === "/api/session" && req.method === "POST") {
+        const key = req.socket.remoteAddress;
+        const bucket = attempts.get(key) || {
+          count: 0,
+          until: Date.now() + 60000,
+        };
+        if (bucket.until < Date.now()) {
+          bucket.count = 0;
+          bucket.until = Date.now() + 60000;
+        }
+        bucket.count++;
+        attempts.set(key, bucket);
+        if (bucket.count > 10) {
+          res.writeHead(429);
+          return res.end("{}");
+        }
+        if (!authorized) {
+          res.writeHead(401);
+          return res.end("{}");
+        }
+        const secret = randomBytes(32).toString("hex");
+        db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
+        db.prepare("INSERT INTO sessions VALUES (?,?)").run(
+          digest(secret),
+          Date.now() + 8 * 3600000,
+        );
+        res.setHeader(
+          "Set-Cookie",
+          `prism_session=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+        );
+        res.setHeader("Content-Type", "application/json");
+        return res.end("{}");
+      }
+      const cookie = req.headers.cookie?.match(
+        /(?:^|; )prism_session=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      const session =
+        cookie &&
+        db
+          .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
+          .get(digest(cookie), Date.now());
+      if (!authorized && !(!hosted && session) && !tenant) {
+        res.writeHead(401);
+        return res.end("Unauthorized");
+      }
+      if (url.pathname === "/api/logout" && req.method === "POST") {
+        if (cookie)
+          db.prepare("DELETE FROM sessions WHERE hash=?").run(digest(cookie));
+        res.setHeader(
+          "Set-Cookie",
+          "prism_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+        );
+        return res.end("{}");
+      }
+      res.setHeader("Content-Type", "application/json");
+      if (req.method === "GET" && url.pathname === "/api/report") {
+        return res.end(
+          JSON.stringify(
+            report(
+              db,
+              url.searchParams.get("month") ||
+                new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/financials") {
+        const month =
+          url.searchParams.get("month") || new Date().toISOString().slice(0, 7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+          throw Error("Invalid month");
+        return res.end(
+          JSON.stringify(
+            financials(db, month, url.searchParams.get("product") || ""),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/state") {
+        const products = db.prepare("SELECT * FROM products").all();
+        const entries = db.prepare("SELECT * FROM entries").all();
+        const campaigns = db.prepare("SELECT * FROM campaigns").all();
+        return res.end(
+          JSON.stringify({
+            products,
+            entries,
+            campaigns,
+            integrations: db.prepare("SELECT * FROM integrations").all(),
+            firebase: db
+              .prepare(
+                "SELECT product,project,last_sync,status,snapshot FROM firebase_connections",
+              )
+              .all(),
+            events: db
+              .prepare(
+                "SELECT * FROM development_events ORDER BY published DESC",
+              )
+              .all(),
+          }),
+        );
+      }
+      if (req.method === "POST") {
+        if (
+          req.headers.origin &&
+          req.headers.origin !==
+            (hosted ? origin : `http://${req.headers.host}`)
+        ) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        let body = "";
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 8192) throw Error("Request too large");
+        }
+        const v = JSON.parse(body);
+        const id = randomUUID();
+        if (
+          v.product &&
+          !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
+        )
+          throw Error("Product not found");
+        if (url.pathname === "/api/integrations/firebase") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.project !== "string" ||
+            !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(v.project) ||
+            typeof v.accessToken !== "string" ||
+            v.accessToken.length < 20 ||
+            v.accessToken.length > 4096
+          )
+            throw Error("Invalid Firebase connection");
+          db.prepare(
+            "INSERT INTO firebase_connections(product,project,credential) VALUES (?,?,?) ON CONFLICT(product) DO UPDATE SET project=excluded.project,credential=excluded.credential,last_sync=NULL,status='not_synced',snapshot=NULL",
+          ).run(v.product, v.project, seal(v.accessToken, vault, v.product));
+        } else if (url.pathname === "/api/integrations/firebase-sync") {
+          const c = db
+            .prepare("SELECT * FROM firebase_connections WHERE product=?")
+            .get(v.product);
+          if (!c) throw Error("Missing Firebase connection");
+          try {
+            const result = await firebaseProject(
+              c.project,
+              unseal(c.credential, vault, v.product),
+            );
+            db.prepare(
+              "UPDATE firebase_connections SET snapshot=?,last_sync=?,status=? WHERE product=?",
+            ).run(
+              JSON.stringify(result),
+              new Date().toISOString(),
+              "connected",
+              v.product,
+            );
+          } catch (e) {
+            db.prepare(
+              "UPDATE firebase_connections SET status=? WHERE product=?",
+            ).run(
+              "Sync failed; refresh access token or check permissions",
+              v.product,
+            );
+            throw e;
+          }
+        } else if (url.pathname === "/api/finance/import") {
+          return res.end(
+            JSON.stringify(importHistory(db, v.product, v.events)),
+          );
+        } else if (url.pathname === "/api/finance/payout") {
+          payout(db, v);
+        } else if (url.pathname === "/api/finance/reconcile") {
+          if (
+            !/^\d{4}-(0[1-9]|1[0-2])$/.test(v.month) ||
+            ![v.gross, v.refunds].every(
+              (n) => Number.isSafeInteger(n) && n >= 0,
+            ) ||
+            typeof v.source !== "string" ||
+            !v.source.trim() ||
+            v.source.length > 200
+          )
+            throw Error("Invalid reconciliation");
+          db.prepare(
+            "INSERT INTO reconciliations VALUES (?,?,?,?,?,?) ON CONFLICT(product,month) DO UPDATE SET expected_gross=excluded.expected_gross,expected_refunds=excluded.expected_refunds,source=excluded.source,checked=excluded.checked",
+          ).run(
+            v.product,
+            v.month,
+            v.gross,
+            v.refunds,
+            v.source,
+            new Date().toISOString(),
+          );
+        } else if (url.pathname === "/api/integrations/revenuecat") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.secret !== "string" ||
+            v.secret.length < 32 ||
+            v.secret.length > 512 ||
+            typeof v.app !== "string" ||
+            !v.app ||
+            v.app.length > 200
+          )
+            throw Error("Vault key, app ID and strong webhook secret required");
+          const previous = accounts.db
+            .prepare("SELECT id FROM connectors WHERE tenant=? AND product=?")
+            .get(tenant || "legacy", v.product);
+          const connectorId = previous?.id || randomUUID();
+          accounts.db
+            .prepare(
+              "INSERT INTO connectors VALUES (?,?,?,?,?) ON CONFLICT(tenant,product) DO UPDATE SET secret=excluded.secret,app=excluded.app",
+            )
+            .run(
+              connectorId,
+              tenant || "legacy",
+              v.product,
+              seal(v.secret, vault, connectorId),
+              v.app,
+            );
+          res.writeHead(201);
+          return res.end(
+            JSON.stringify({ webhook: "/webhooks/revenuecat/" + connectorId }),
+          );
+        } else if (url.pathname === "/api/integrations/github") {
+          if (
+            typeof v.repository !== "string" ||
+            !/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.]+$/.test(v.repository)
+          )
+            throw Error("Invalid repository");
+          db.prepare(
+            "INSERT INTO integrations(product,repository) VALUES (?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,last_sync=NULL,error=NULL",
+          ).run(v.product, v.repository);
+          db.prepare("DELETE FROM development_events WHERE product=?").run(
+            v.product,
+          );
+        } else if (url.pathname === "/api/integrations/sync") {
+          const integration = db
+            .prepare("SELECT * FROM integrations WHERE product=?")
+            .get(v.product);
+          if (!integration) throw Error("Missing integration");
+          if (
+            integration.last_sync &&
+            Date.now() - Date.parse(integration.last_sync) < 60000
+          ) {
+            res.writeHead(429);
+            return res.end("{}");
+          }
+          try {
+            const events = await releases(integration.repository);
+            db.exec("BEGIN IMMEDIATE");
+            try {
+              for (const event of events)
+                db.prepare(
+                  "INSERT INTO development_events VALUES (?,?,?,?,?) ON CONFLICT(product,source_id) DO UPDATE SET title=excluded.title,url=excluded.url,published=excluded.published",
+                ).run(
+                  v.product,
+                  event.id,
+                  event.title,
+                  event.url,
+                  event.published,
+                );
+              db.prepare(
+                "UPDATE integrations SET last_sync=?,error=NULL WHERE product=?",
+              ).run(new Date().toISOString(), v.product);
+              db.exec("COMMIT");
+            } catch (e) {
+              db.exec("ROLLBACK");
+              throw e;
+            }
+          } catch (e) {
+            db.prepare("UPDATE integrations SET error=? WHERE product=?").run(
+              "GitHub sync failed; verify repository visibility and retry later.",
+              v.product,
+            );
+            throw e;
+          }
+        } else if (url.pathname === "/api/products") {
+          if (
+            typeof v.name !== "string" ||
+            !v.name.trim() ||
+            v.name.length > 80
+          )
+            throw Error("Invalid product name");
+          db.prepare("INSERT INTO products VALUES (?,?)").run(
+            id,
+            v.name.trim(),
+          );
+        } else if (url.pathname === "/api/campaigns") {
+          if (
+            typeof v.name !== "string" ||
+            !v.name.trim() ||
+            v.name.length > 200
+          )
+            throw Error("Invalid campaign");
+          db.prepare(
+            "INSERT INTO campaigns(id,product,name) VALUES (?,?,?)",
+          ).run(id, v.product, v.name.trim());
+        } else if (url.pathname === "/api/campaign-status") {
+          if (!["draft", "active", "completed"].includes(v.status))
+            throw Error("Invalid status");
+          const changed = db
+            .prepare("UPDATE campaigns SET status=? WHERE id=? AND product=?")
+            .run(v.status, v.id, v.product);
+          if (changed.changes !== 1)
+            throw Error("Campaign not found for product");
+        } else if (url.pathname === "/api/entries") {
+          if (
+            !Number.isSafeInteger(v.cents) ||
+            v.cents < 0 ||
+            !validDate(v.date)
+          )
+            throw Error("Invalid amount or date");
+          db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
+            id,
+            v.product,
+            v.kind,
+            v.cents,
+            v.date,
+          );
+        } else {
+          res.writeHead(404);
+          return res.end("{}");
+        }
+        db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+          url.pathname,
+          new Date().toISOString(),
+        );
+        res.writeHead(201);
+        return res.end(JSON.stringify({ id }));
+      }
+      res.writeHead(404);
+      return res.end("{}");
+    }
+    const file = {
+      "/": "index.html",
+      "/app.js": "app.js",
+      "/style.css": "style.css",
+    }[url.pathname];
+    if (!file) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.setHeader(
+      "Content-Type",
+      file.endsWith("css")
+        ? "text/css"
+        : file.endsWith("js")
+          ? "text/javascript"
+          : "text/html",
+    );
+    res.end(readFileSync("public/" + file));
+  } catch (e) {
+    res.writeHead(400);
+    res.end(
+      JSON.stringify({
+        error: "Invalid request. Check values and product association.",
+      }),
+    );
+  } finally {
+    if (tenantDB && tenantDB !== legacy) tenantDB.close();
+  }
+});
+server.listen(
+  Number(process.env.PORT || 4310),
+  hosted ? "0.0.0.0" : "127.0.0.1",
+  () => console.log("Prism ready"),
+);
+process.on("SIGTERM", () =>
+  server.close(() => {
+    legacy.close();
+    accounts.db.close();
+    process.exit(0);
+  }),
+);
