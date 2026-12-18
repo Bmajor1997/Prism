@@ -82,7 +82,7 @@ h2 {
   font-weight: 600;
 }
 p {
-  color: #687873;
+  color: #52635b;
 }
 label {
   display: inline-grid;
@@ -109,7 +109,7 @@ label {
   margin: 15px 0;
 }
 .card small {
-  color: #72817a;
+  color: #52635b;
 }
 .panel h3 {
   margin-top: 0;
@@ -182,5 +182,25 @@ th {
   }
   h2 {
     font-size: 30px;
+  }
+}
+
+@media (max-width: 600px) {
+  header {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .cards {
+    grid-template-columns: 1fr;
+  }
+  input,
+  select {
+    max-width: 100%;
+  }
+  form label {
+    min-width: 0;
+  }
+  .card {
+    min-width: 0;
   }
 }

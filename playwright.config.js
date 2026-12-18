@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./browser",
@@ -12,7 +15,7 @@ export default defineConfig({
     env: {
       PORT: "14312",
       PRISM_TOKEN: "browser-test-token-for-regression",
-      PRISM_DATA_DIR: "data/browser-test",
+      PRISM_DATA_DIR: mkdtempSync(join(tmpdir(), "prism-browser-")),
     },
   },
 });
