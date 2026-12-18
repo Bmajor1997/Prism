@@ -1,80 +1,91 @@
 # Prism
 
-Your entire business. Every perspective.
+**Your entire business. Every perspective.**
 
-Prism centralizes an independent software business. This initial implementation is a **local, single-owner prototype**, not a production release.
+Prism is a business operating environment for an independent developer managing Relish, Votic, Spectra and additional products. Marketing and growth are the long-term focus. This repository currently provides a working **single-owner local application**, not a completed hosted production release.
 
-## Repository inspection
+## Implemented and verified
 
-Original main contained only this README heading. No source, dependencies, workflows, repository instructions or established stack existed. Work branch: codex/prism-foundation.
+- Six-workspace responsive navigation, product headquarters, global product/month selection and light/dark themes.
+- Persistent products, unlimited application creation, campaign drafts and local draft/active/completed lifecycle changes.
+- Manual USD financial records, integer-cent totals, monthly revenue, actual calendar-year revenue, estimated profit excluding taxes and daily revenue chart.
+- Versioned transactional SQLite migrations preserving the original schema; product foreign keys and financial indexes.
+- Eight-hour server-side sessions with hashed session identifiers, HttpOnly/SameSite cookies, logout revocation and login throttling. Local API clients can still use bearer authentication.
+- Mutation audit records, request-size limits, strict calendar validation, SQL binding, escaped UI content, CSP and loopback binding.
+- Per-product read-only public GitHub release configuration and manual synchronization. Upserts deduplicate releases by product and source identifier. Source links, timestamps and errors appear in Products and Intelligence.
 
-## Implemented
+Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. No externally published content, paid API calls, live AI generation or cloud provisioning occurs.
 
-Responsive six-workspace navigation, light/dark appearance, SQLite persistence, application creation, product headquarters and shared product filtering, campaign drafts, manual USD revenue/expense records, monthly recorded revenue, actual calendar-year revenue and estimated profit excluding taxes. Daily revenue chart uses native SVG tooltips. Unknown subscriber data is labeled unavailable. Initial products: Relish, Votic, Spectra; additional products have no fixed limit.
+## Local development
 
-## Architecture and development
-
-Node 24+ with built-in SQLite and HTTP server; browser ES modules and CSS. Zero third-party runtime dependencies keep this prototype inexpensive and independently runnable. Modular monolith: domain.js calculations, server.js HTTP/database boundary, public/ presentation. A shared TypeScript/React package architecture, authenticated hosted backend and Tauri desktop shell remain planned decisions for the next milestone; this prototype does not establish mobile or desktop binaries.
-
-PowerShell:
+Requires Node 24+ and npm. Runtime uses Node HTTP, crypto and SQLite built-ins; development tools are locked in package-lock.json.
 
 ```powershell
+npm ci --ignore-scripts
 $env:PRISM_TOKEN = [guid]::NewGuid().ToString()
-# Keep this token to unlock the UI
-$env:PRISM_TOKEN
+$env:PRISM_TOKEN # retain the key to unlock the workspace
 npm start
 ```
 
-Open http://127.0.0.1:4310 and unlock with the token. Token is required, at least 24 characters, and held only in browser memory. Run npm test and npm run build. Build validates JavaScript syntax; no bundler is needed. Data is created in data/prism.sqlite. Back up that file while the server is stopped. Deleting it permanently removes all local records and recreates the initial products on restart.
+Open http://127.0.0.1:4310. Unlock exchanges the access key for a session cookie; the browser clears its in-memory key after login. Reload currently shows the unlock prompt again even while a valid cookie remains; session restoration UI is planned. Lock workspace revokes the current session. Do not store the workspace key in browser storage or commit it.
 
-## Data and security
+Environment variables:
 
-SQLite startup schema creates products, entries and campaigns with product foreign keys, nonnegative integer cents and constrained entry kinds. SQL uses bound parameters. API endpoints require a timing-safe bearer-token comparison. Server binds only to loopback, limits request bodies, checks mutation origins, applies CSP and escapes dynamic UI values. Credentials and data are ignored by Git. No external data is ingested. Manual entries are counted as recorded; they do not establish complete financial coverage. No multi-account authorization, hosted sessions, encrypted credential vault, rate limiting or formal migration versioning exists yet. Do not expose this prototype on a network or use it as a hosted production service.
+| Variable                 | Purpose                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| PRISM_TOKEN              | Required workspace/API key, at least 24 characters; inject privately            |
+| PRISM_DATA_DIR           | SQLite directory, defaults to data                                              |
+| PORT                     | Loopback HTTP port, defaults to 4310                                            |
+| PLAYWRIGHT_BROWSERS_PATH | Optional persistent browser cache; use the same path for installation and tests |
 
-## Integration setup and limitations
+## Architecture and repository
 
-No external integrations are implemented. RevenueCat, GitHub, analytics, cloud monitoring, email, social publishing and AI require official API investigation, permission review, credentials and live verification before implementation. The application makes no paid calls. AI, integration settings and notifications are not implemented. Studio clearly identifies its planned state. Subscription reporting, refunds, reconciliation, currency conversion, recurring revenue, period comparisons, custom date ranges, shared expense allocation and deduplicated ingestion remain unimplemented. Financial totals are manual USD records only; an empty ledger is not a claim that provider revenue is zero.
+A modular monolith keeps local operation inexpensive. server.js owns the HTTP boundary, database.js owns schema migrations, domain.js owns financial/date logic, github.js owns the provider adapter, public/ owns the browser UI, tests/ owns API/migration/connector regressions and browser/ owns Chromium journeys and axe checks. No runtime dependencies or microservices are required.
 
-## Validation and CI
+The original main branch contained only a README heading. Work is on codex/prism-foundation in [draft PR #1](https://github.com/Bmajor1997/Prism/pull/1). Shared TypeScript domain packages, a React UI, Tauri desktop shell and future mobile client remain planned architecture work; they are not implemented platforms.
 
-node --test covers integer financial aggregation, product isolation, estimated profit and actual annual revenue. CI runs tests and syntax validation. Browser accessibility, responsive screenshots, authentication/API integration tests, security review, desktop builds, live integrations and comprehensive end-to-end coverage remain required. No review approval or production readiness is claimed.
+## Database, backups and retention
 
-## Deployment and costs
+Startup applies numbered migrations under transactions and records applied versions. Existing products, entries and campaigns are preserved. Subsequent tables store sessions, mutation audits, product integrations and development events. Expired sessions are removed during login. Audit and development records currently have no automatic retention cleanup or deletion interface.
 
-Run locally using the instructions above. No cloud provisioning or deployment performed. Local runtime has no vendor service fees; device and storage costs are excluded. Hosted deployment requires proper sessions, TLS, tenant isolation, backups, migrations and operational security. AI/media costs are unestimated until providers are selected. Never enable paid generation without an authorized budget.
+Stop the server before copying the entire data directory to a private backup. Restore while stopped by replacing the directory with a verified backup from the same application version. Test recovery on a separate copy before relying on it. No managed or encrypted backup service is configured. Local files need OS-level access protection and disk encryption for sensitive business data.
 
-## Roadmap
+## GitHub integration
 
-1. Production foundation: shared TypeScript UI/domain packages, versioned migrations, proper account authentication and integration/API tests.
-2. Business visibility: verified connectors, provenance, idempotent jobs, subscriptions, notifications and accurate complete reporting.
-3. Marketing: scheduling, approved publishing, email consent and reporting.
-4. Studio: brands, assets and media pipelines.
-5. AI: persistent provider-independent conversations and authorized tool actions with usage budgets.
-6. Intelligence: research, attribution and experiments.
-7. Platform expansion: desktop, mobile and controlled automation.
+In Products or Intelligence, choose a product and save an owner/repository identifier. Press Sync releases to fetch the latest 30 public releases. Successful syncs have a one-minute cooldown. Syncs are explicit and read-only; no repositories are modified. Existing stored releases remain visible on provider failures, alongside the error and last-success timestamp.
 
-Autonomous repository repair, unrestricted marketing agents, unsupervised ad spend, continuous expensive monitoring and enterprise collaboration are deferred. No genuine UI screenshots have been captured yet.
+The adapter uses only api.github.com, disables redirects, applies a ten-second timeout and validates source URLs before displaying links. Normalization and provider failures are tested with deterministic mocked responses. A live connector read for Bmajor1997/Votic succeeded on December 18, 2026 and returned zero published releases; that is not a claim about Git tags or other repositories.
 
-## CI/CD expansion (December 18)
+Official references: [release API](https://docs.github.com/en/rest/releases/releases), [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Public reads require no credential and allow 60 unauthenticated requests/hour per IP. No paid plan is activated. Private repositories, OAuth, encrypted credentials, pagination, automatic jobs, retries/backoff, webhooks and deletion reconciliation are not yet implemented.
 
-Inspected live main-branch workflows in Spectra, Relish and Votic. Adapted Spectra's fail-closed required gate, read-only permissions, pinned actions and Windows checks; Relish's authenticated backend/security regression approach; and Votic's browser smoke tests and retained evidence. Profile, Github_portfolio and software-engineering-projects returned no workflows directory. Product-specific recipe, audio, native packaging and store-release workflows do not apply to the current Prism implementation. License compliance automation remains excluded as requested.
+RevenueCat, analytics, Firebase/cloud, email and social providers remain unconnected. Each requires separate official API validation and credential setup. Their absence does not break local records. No revenue or subscription data is inferred from GitHub activity.
 
-The Assurance workflow now runs format, ESLint, financial/API tests, coverage reporting, syntax build and dependency audit on Windows and Linux; Chromium user journeys and axe accessibility checks; actionlint, zizmor and full-history gitleaks scanning; and a Required assurance gate that rejects failed, cancelled or skipped prerequisites. All jobs have timeouts. Browser traces and reports are retained for 14 days. Tests use isolated local databases and no paid services.
+## Testing and CI/CD
 
-Run `npm ci --ignore-scripts`, `npm run format:check`, `npm run lint`, `npm test`, `npm run build`, `npx playwright install chromium`, and `npm run test:browser`. For sandbox environments set PLAYWRIGHT_BROWSERS_PATH to a persistent workspace directory before both browser installation and execution. Coverage currently reports the parent test process only, not the spawned API server; it is not a comprehensive coverage claim. GitHub-hosted execution, workflow scanner results and branch-protection enforcement remain unverified until pushed. Configure Required assurance as a required branch-protection check after its first successful run. No automatic deployment, paid review, automatic merging or external messages are enabled.
+```powershell
+npm run format:check
+npm run lint
+npm test
+npm run test:coverage
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
 
-Development continued with strict calendar-date validation and isolated server data-directory/port configuration to support real regression tests. Further hosted authentication and connector work remains planned.
+Six Node tests cover financial aggregation and isolation, annual versus monthly periods, date rollover, authenticated API behavior, product references, campaign statuses, session issuance/revocation, repeated migrations, connector host restrictions and provider errors. Two browser journeys cover product/campaign/finance operations and desktop/mobile accessibility and overflow. Coverage reports do not include the separately spawned API process; no comprehensive coverage percentage is claimed.
 
-## Verified GitHub delivery
+Assurance runs Windows/Linux formatting, ESLint, tests, syntax validation and dependency audits; Chromium/axe checks with screenshots; actionlint, zizmor and full-history gitleaks. Pinned actions use read-only permissions, jobs have timeouts and the required gate rejects failed/skipped prerequisites. Browser reports and screenshots are retained for 14 days. Recipe, audio and native packaging checks from other projects are not applicable yet. License compliance automation is excluded.
 
-Draft PR: https://github.com/Bmajor1997/Prism/pull/1. Run 50378059291 verified both Chromium journeys, desktop/mobile axe checks, Windows/Linux app checks, actionlint, zizmor and gitleaks. Fixed real contrast issues, accessible product-selector naming, repeat-run database contamination and Windows line endings. Screenshots and HTML browser reports are available in the run artifacts. Campaign lifecycle updates (draft, active, completed) now persist with product-bound updates and invalid-status regression coverage; these statuses do not publish content externally.
+The preceding campaign increment passed [run 50378290832](https://github.com/Bmajor1997/Prism/actions/runs/50378290832). Foundation changes are validated in subsequent PR checks. Branch protection configuration, independent review and desktop packaging remain outstanding. No automatic merge or deployment is enabled.
 
-## Foundation and business visibility increment
+## Production foundation still required
 
-Versioned transactional SQLite migrations now upgrade the original schema without deleting records. Added expiring eight-hour server-side sessions: browser login exchanges the workspace key for an HttpOnly, SameSite=Strict cookie; only a SHA-256 digest is stored. Lock workspace revokes that session. Login attempts are limited to ten per minute per loopback IP. Bearer authentication remains supported for local API clients. Audit records track successful mutations by endpoint and timestamp. This is still a single-owner, loopback-only deployment; multi-account isolation, password-based identity, recovery, hosted TLS/Secure cookies, retention controls and independent security review are not finished. Do not treat this increment as completion of the full production foundation.
+This increment is not completion of the production foundation. Hosted identity, account recovery, tenant authorization, Secure cookies over configured TLS, credential encryption, restore automation, complete session security coverage, request rate limits beyond login, dependency/static analysis expansion and independent review remain required before public hosting. Current sessions authenticate a single local owner. Do not expose the loopback prototype through a public proxy.
 
-Products and Intelligence now support per-product public GitHub repository configuration and manual release synchronization. Requests go only to api.github.com with redirects disabled and a ten-second timeout. Release records retain product, upstream identifier, source URL and publication date; repeated sync upserts prevent duplicate events. Sync status and errors are visible. Successful syncs have a one-minute cooldown. The connector reads up to 30 published releases; pagination, automatic jobs, OAuth/private repositories, credential vault, webhooks, advanced retry/backoff and repository deletion handling remain planned. No external writes or paid calls occur. Financial and subscriber sources remain unavailable until connected; this connector does not supply revenue.
+GitHub release visibility is an initial connector, not a complete integration framework. Revenue ingestion needs provenance, provider-level idempotency, reconciliation, refunds, currencies, shared expense allocation and missing-data semantics before automated financial reporting. Financial forms currently support USD manual records only.
 
-Official API references checked: https://docs.github.com/en/rest/releases/releases and https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api. Public reads need no credential; unauthenticated REST allowance is 60 requests/hour per IP. No paid GitHub plan is activated. Tests use mocked connector responses; live provider verification is separate.
+## Costs and next milestones
 
-Database migration, connector normalization, invalid-host rejection, upstream rate-limit handling, session issuance/revocation and existing financial/API regressions run in CI. Back up the SQLite database with the server stopped before upgrading. Runtime still uses Node built-ins; test tools are development dependencies.
+Local runtime has no vendor service fees; hardware, electricity, backups and storage are excluded. GitHub Actions availability/billing depends on the owner's plan. No paid infrastructure is provisioned.
+
+Next: finish hosted account security and shared typed domain architecture; implement a durable job/credential framework; then verified RevenueCat subscription/revenue ingestion and business notifications. Later phases add full campaign scheduling, consent-aware email, approved publishing, Studio brands/assets/media, persistent AI conversations with budgets, attribution, research and mobile/desktop clients. Studio currently displays its planned state. Autonomous repository repair, unsupervised ads, expensive continuous agents and enterprise collaboration are deferred.

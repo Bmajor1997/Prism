@@ -39,7 +39,7 @@ async function load() {
         .join("");
     $("product").value = selected;
     $("status").textContent =
-      "Local records loaded · No external services connected · Subscribers unavailable";
+      `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscribers unavailable`;
     render();
   } catch (e) {
     $("status").textContent = e.message;
