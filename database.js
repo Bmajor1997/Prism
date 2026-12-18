@@ -1,0 +1,33 @@
+export function migrate(db) {
+  db.exec(
+    `PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`,
+  );
+  const migrations = [
+    `CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE);
+ CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT CHECK(kind IN ('revenue','expense')) NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS campaigns(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft');`,
+    `CREATE TABLE sessions(hash TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+ CREATE TABLE audit(id INTEGER PRIMARY KEY,action TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE integrations(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,last_sync TEXT,error TEXT);
+ CREATE TABLE development_events(product TEXT NOT NULL REFERENCES products(id),source_id TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL,published TEXT,PRIMARY KEY(product,source_id));
+ CREATE INDEX entries_product_date ON entries(product,date);`,
+  ];
+  migrations.forEach((sql, i) => {
+    if (
+      db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
+    )
+      return;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(sql);
+      db.prepare("INSERT INTO schema_migrations VALUES (?,?)").run(
+        i + 1,
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  });
+}

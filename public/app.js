@@ -45,9 +45,21 @@ async function load() {
     $("status").textContent = e.message;
   }
 }
+$("logout").onclick = async () => {
+  await api("logout", {});
+  location.reload();
+};
 $("login").onclick = () => {
-  token = prompt("Enter PRISM_TOKEN (held in memory only)") || "";
-  load();
+  token = prompt("Enter your workspace access key") || "";
+  api("session", {})
+    .then(() => {
+      token = "";
+      load();
+    })
+    .catch((e) => {
+      $("status").textContent = e.message;
+      token = "";
+    });
 };
 $("theme").onclick = () => document.body.classList.toggle("dark");
 $("product").onchange = render;
@@ -142,6 +154,23 @@ function render() {
   if (page === "Home")
     html +=
       '<section class="panel"><h3>Priority activity</h3><p>No external activity sources connected.</p></section>';
+  if (page === "Products" || page === "Intelligence") {
+    html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases. Latest 30 releases per repository; manual sync.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
+      state.integrations || []
+    )
+      .filter((i) => !product || i.product === product)
+      .map(
+        (i) =>
+          `<article><h4>${esc(i.repository)}</h4><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync releases</button></form></article>`,
+      )
+      .join("")}${(state.events || [])
+      .filter((e) => !product || e.product === product)
+      .map(
+        (e) =>
+          `<p><a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)}</a> · ${esc(e.published || "Date unavailable")}</p>`,
+      )
+      .join("")}</section>`;
+  }
   $("content").innerHTML = html;
   $("content")
     .querySelectorAll("[data-product]")

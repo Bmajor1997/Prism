@@ -39,6 +39,18 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
         body: body ? JSON.stringify(body) : undefined,
       });
     assert.equal((await request("/api/state", null, "wrong")).status, 401);
+    const login = await request("/api/session", {});
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const sessionRequest = (path) =>
+      fetch("http://127.0.0.1:14311" + path, { headers: { Cookie: cookie } });
+    assert.equal((await sessionRequest("/api/state")).status, 200);
+    const logout = await fetch("http://127.0.0.1:14311/api/logout", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+    assert.equal(logout.status, 200);
+    assert.equal((await sessionRequest("/api/state")).status, 401);
     const initial = await (await request("/api/state")).json();
     assert.equal(initial.products.length, 3);
     assert.equal(

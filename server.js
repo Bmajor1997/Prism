@@ -1,14 +1,19 @@
+import { migrate } from "./database.js";
+import { releases } from "./github.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync } from "node:fs";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  randomUUID,
+  timingSafeEqual,
+  randomBytes,
+  createHash,
+} from "node:crypto";
 import { validDate } from "./domain.js";
 const dataDir = process.env.PRISM_DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
 const db = new DatabaseSync(dataDir + "/prism.sqlite");
-db.exec(
-  `PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT CHECK(kind IN ('revenue','expense')) NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL); CREATE TABLE IF NOT EXISTS campaigns(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft');`,
-);
+migrate(db);
 for (const name of ["Relish", "Votic", "Spectra"])
   db.prepare("INSERT OR IGNORE INTO products VALUES (?,?)").run(
     name.toLowerCase(),
@@ -17,6 +22,8 @@ for (const name of ["Relish", "Votic", "Spectra"])
 const token = process.env.PRISM_TOKEN;
 if (!token || token.length < 24)
   throw Error("Set PRISM_TOKEN to at least 24 characters");
+const attempts = new Map();
+const digest = (value) => createHash("sha256").update(value).digest("hex");
 const server = http.createServer(async (req, res) => {
   res.setHeader(
     "Content-Security-Policy",
@@ -27,23 +34,92 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   try {
     if (url.pathname.startsWith("/api/")) {
-      const supplied = Buffer.from(
-        (req.headers.authorization || "").replace(/^Bearer /, ""),
-      );
-      const expected = Buffer.from(token);
       if (
-        supplied.length !== expected.length ||
-        !timingSafeEqual(supplied, expected)
+        req.method === "POST" &&
+        req.headers.origin &&
+        req.headers.origin !== `http://${req.headers.host}`
       ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
+      const supplied = Buffer.from(bearer);
+      const expected = Buffer.from(token);
+      const authorized =
+        supplied.length === expected.length &&
+        timingSafeEqual(supplied, expected);
+      if (url.pathname === "/api/session" && req.method === "POST") {
+        const key = req.socket.remoteAddress;
+        const bucket = attempts.get(key) || {
+          count: 0,
+          until: Date.now() + 60000,
+        };
+        if (bucket.until < Date.now()) {
+          bucket.count = 0;
+          bucket.until = Date.now() + 60000;
+        }
+        bucket.count++;
+        attempts.set(key, bucket);
+        if (bucket.count > 10) {
+          res.writeHead(429);
+          return res.end("{}");
+        }
+        if (!authorized) {
+          res.writeHead(401);
+          return res.end("{}");
+        }
+        const secret = randomBytes(32).toString("hex");
+        db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
+        db.prepare("INSERT INTO sessions VALUES (?,?)").run(
+          digest(secret),
+          Date.now() + 8 * 3600000,
+        );
+        res.setHeader(
+          "Set-Cookie",
+          `prism_session=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+        );
+        res.setHeader("Content-Type", "application/json");
+        return res.end("{}");
+      }
+      const cookie = req.headers.cookie?.match(
+        /(?:^|; )prism_session=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      const session =
+        cookie &&
+        db
+          .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
+          .get(digest(cookie), Date.now());
+      if (!authorized && !session) {
         res.writeHead(401);
         return res.end("Unauthorized");
+      }
+      if (url.pathname === "/api/logout" && req.method === "POST") {
+        if (cookie)
+          db.prepare("DELETE FROM sessions WHERE hash=?").run(digest(cookie));
+        res.setHeader(
+          "Set-Cookie",
+          "prism_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+        );
+        return res.end("{}");
       }
       res.setHeader("Content-Type", "application/json");
       if (req.method === "GET" && url.pathname === "/api/state") {
         const products = db.prepare("SELECT * FROM products").all();
         const entries = db.prepare("SELECT * FROM entries").all();
         const campaigns = db.prepare("SELECT * FROM campaigns").all();
-        return res.end(JSON.stringify({ products, entries, campaigns }));
+        return res.end(
+          JSON.stringify({
+            products,
+            entries,
+            campaigns,
+            integrations: db.prepare("SELECT * FROM integrations").all(),
+            events: db
+              .prepare(
+                "SELECT * FROM development_events ORDER BY published DESC",
+              )
+              .all(),
+          }),
+        );
       }
       if (req.method === "POST") {
         if (
@@ -60,7 +136,60 @@ const server = http.createServer(async (req, res) => {
         }
         const v = JSON.parse(body);
         const id = randomUUID();
-        if (url.pathname === "/api/products") {
+        if (url.pathname === "/api/integrations/github") {
+          if (
+            typeof v.repository !== "string" ||
+            !/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.]+$/.test(v.repository)
+          )
+            throw Error("Invalid repository");
+          db.prepare(
+            "INSERT INTO integrations(product,repository) VALUES (?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,last_sync=NULL,error=NULL",
+          ).run(v.product, v.repository);
+          db.prepare("DELETE FROM development_events WHERE product=?").run(
+            v.product,
+          );
+        } else if (url.pathname === "/api/integrations/sync") {
+          const integration = db
+            .prepare("SELECT * FROM integrations WHERE product=?")
+            .get(v.product);
+          if (!integration) throw Error("Missing integration");
+          if (
+            integration.last_sync &&
+            Date.now() - Date.parse(integration.last_sync) < 60000
+          ) {
+            res.writeHead(429);
+            return res.end("{}");
+          }
+          try {
+            const events = await releases(integration.repository);
+            db.exec("BEGIN IMMEDIATE");
+            try {
+              for (const event of events)
+                db.prepare(
+                  "INSERT INTO development_events VALUES (?,?,?,?,?) ON CONFLICT(product,source_id) DO UPDATE SET title=excluded.title,url=excluded.url,published=excluded.published",
+                ).run(
+                  v.product,
+                  event.id,
+                  event.title,
+                  event.url,
+                  event.published,
+                );
+              db.prepare(
+                "UPDATE integrations SET last_sync=?,error=NULL WHERE product=?",
+              ).run(new Date().toISOString(), v.product);
+              db.exec("COMMIT");
+            } catch (e) {
+              db.exec("ROLLBACK");
+              throw e;
+            }
+          } catch (e) {
+            db.prepare("UPDATE integrations SET error=? WHERE product=?").run(
+              "GitHub sync failed; verify repository visibility and retry later.",
+              v.product,
+            );
+            throw e;
+          }
+        } else if (url.pathname === "/api/products") {
           if (
             typeof v.name !== "string" ||
             !v.name.trim() ||
@@ -107,6 +236,10 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(404);
           return res.end("{}");
         }
+        db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+          url.pathname,
+          new Date().toISOString(),
+        );
         res.writeHead(201);
         return res.end(JSON.stringify({ id }));
       }
