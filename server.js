@@ -1,3 +1,5 @@
+import { firebaseProject } from "./firebase.js";
+import { importHistory, payout, financials } from "./finance.js";
 import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
 import { ingest, report } from "./revenuecat.js";
@@ -198,6 +200,17 @@ const server = http.createServer(async (req, res) => {
           ),
         );
       }
+      if (req.method === "GET" && url.pathname === "/api/financials") {
+        const month =
+          url.searchParams.get("month") || new Date().toISOString().slice(0, 7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+          throw Error("Invalid month");
+        return res.end(
+          JSON.stringify(
+            financials(db, month, url.searchParams.get("product") || ""),
+          ),
+        );
+      }
       if (req.method === "GET" && url.pathname === "/api/state") {
         const products = db.prepare("SELECT * FROM products").all();
         const entries = db.prepare("SELECT * FROM entries").all();
@@ -208,6 +221,11 @@ const server = http.createServer(async (req, res) => {
             entries,
             campaigns,
             integrations: db.prepare("SELECT * FROM integrations").all(),
+            firebase: db
+              .prepare(
+                "SELECT product,project,last_sync,status,snapshot FROM firebase_connections",
+              )
+              .all(),
             events: db
               .prepare(
                 "SELECT * FROM development_events ORDER BY published DESC",
@@ -237,7 +255,75 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/integrations/revenuecat") {
+        if (url.pathname === "/api/integrations/firebase") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.project !== "string" ||
+            !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(v.project) ||
+            typeof v.accessToken !== "string" ||
+            v.accessToken.length < 20 ||
+            v.accessToken.length > 4096
+          )
+            throw Error("Invalid Firebase connection");
+          db.prepare(
+            "INSERT INTO firebase_connections(product,project,credential) VALUES (?,?,?) ON CONFLICT(product) DO UPDATE SET project=excluded.project,credential=excluded.credential,last_sync=NULL,status='not_synced',snapshot=NULL",
+          ).run(v.product, v.project, seal(v.accessToken, vault, v.product));
+        } else if (url.pathname === "/api/integrations/firebase-sync") {
+          const c = db
+            .prepare("SELECT * FROM firebase_connections WHERE product=?")
+            .get(v.product);
+          if (!c) throw Error("Missing Firebase connection");
+          try {
+            const result = await firebaseProject(
+              c.project,
+              unseal(c.credential, vault, v.product),
+            );
+            db.prepare(
+              "UPDATE firebase_connections SET snapshot=?,last_sync=?,status=? WHERE product=?",
+            ).run(
+              JSON.stringify(result),
+              new Date().toISOString(),
+              "connected",
+              v.product,
+            );
+          } catch (e) {
+            db.prepare(
+              "UPDATE firebase_connections SET status=? WHERE product=?",
+            ).run(
+              "Sync failed; refresh access token or check permissions",
+              v.product,
+            );
+            throw e;
+          }
+        } else if (url.pathname === "/api/finance/import") {
+          return res.end(
+            JSON.stringify(importHistory(db, v.product, v.events)),
+          );
+        } else if (url.pathname === "/api/finance/payout") {
+          payout(db, v);
+        } else if (url.pathname === "/api/finance/reconcile") {
+          if (
+            !/^\d{4}-(0[1-9]|1[0-2])$/.test(v.month) ||
+            ![v.gross, v.refunds].every(
+              (n) => Number.isSafeInteger(n) && n >= 0,
+            ) ||
+            typeof v.source !== "string" ||
+            !v.source.trim() ||
+            v.source.length > 200
+          )
+            throw Error("Invalid reconciliation");
+          db.prepare(
+            "INSERT INTO reconciliations VALUES (?,?,?,?,?,?) ON CONFLICT(product,month) DO UPDATE SET expected_gross=excluded.expected_gross,expected_refunds=excluded.expected_refunds,source=excluded.source,checked=excluded.checked",
+          ).run(
+            v.product,
+            v.month,
+            v.gross,
+            v.refunds,
+            v.source,
+            new Date().toISOString(),
+          );
+        } else if (url.pathname === "/api/integrations/revenuecat") {
           if (
             !vault ||
             !/^[a-f0-9]{64}$/.test(vault) ||

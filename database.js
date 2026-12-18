@@ -13,6 +13,9 @@ export function migrate(db) {
  CREATE INDEX entries_product_date ON entries(product,date);`,
     `CREATE TABLE webhook_receipts(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,PRIMARY KEY(product,event));
  CREATE TABLE provider_ledger(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,transaction_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('revenue','refund')),cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL,currency TEXT NOT NULL,basis TEXT NOT NULL,PRIMARY KEY(product,event),UNIQUE(product,transaction_id,kind));`,
+    `CREATE TABLE firebase_connections(product TEXT PRIMARY KEY REFERENCES products(id),project TEXT NOT NULL,credential TEXT NOT NULL,last_sync TEXT,status TEXT NOT NULL DEFAULT 'not_synced',snapshot TEXT);
+ CREATE TABLE payouts(product TEXT NOT NULL REFERENCES products(id),reference TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),fees INTEGER NOT NULL CHECK(fees>=0),date TEXT NOT NULL,PRIMARY KEY(product,reference));
+ CREATE TABLE reconciliations(product TEXT NOT NULL REFERENCES products(id),month TEXT NOT NULL,expected_gross INTEGER NOT NULL,expected_refunds INTEGER NOT NULL,source TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(product,month));`,
   ];
   migrations.forEach((sql, i) => {
     if (

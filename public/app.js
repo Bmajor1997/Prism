@@ -178,7 +178,41 @@ function render() {
   }
   if (page === "Finance")
     html += `<section class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
+  if (["Products", "Finance", "Intelligence"].includes(page)) {
+    const options = state.products
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Firebase project ID<input name="project" required></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button>Save Firebase connection</button></form>${(
+      state.firebase || []
+    )
+      .filter((c) => !product || c.product === product)
+      .map(
+        (c) =>
+          `<p>${esc(c.project)} · ${esc(c.status)} · ${esc(c.last_sync || "Never synced")}</p><form data-form="integrations/firebase-sync"><input type="hidden" name="product" value="${esc(c.product)}"><button>Sync Firebase</button></form>`,
+      )
+      .join("")}</section>`;
+    if (page === "Finance")
+      html += `<section class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
+  }
   $("content").innerHTML = html;
+  if ($("profit-report"))
+    $("profit-report").onclick = async () => {
+      try {
+        $("profit-output").textContent = JSON.stringify(
+          await api(
+            "financials?month=" +
+              encodeURIComponent(month) +
+              "&product=" +
+              encodeURIComponent(product),
+          ),
+          null,
+          2,
+        );
+      } catch (e) {
+        $("profit-output").textContent = e.message;
+      }
+    };
+
   if ($("provider-report"))
     $("provider-report").onclick = async () => {
       try {
@@ -233,6 +267,9 @@ function render() {
             delete data.amount;
           }
           try {
+            if (data.events) data.events = JSON.parse(data.events);
+            for (const key of ["gross", "refunds", "cents", "fees"])
+              if (key in data) data[key] = Number(data[key]);
             await api(f.dataset.form, data);
             await load();
           } catch (e) {

@@ -212,3 +212,15 @@ pre {
 [hidden] {
   display: none !important;
 }
+
+textarea {
+  max-width: 100%;
+  min-height: 90px;
+  font: inherit;
+}
+form {
+  align-items: end;
+}
+a {
+  color: #216857;
+}
