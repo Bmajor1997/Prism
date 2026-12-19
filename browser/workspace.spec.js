@@ -6,7 +6,7 @@ test("unlock, create application and campaign, scope products and record financi
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await expect(page.locator("#status")).toContainText("Local records loaded");
   await page
     .getByLabel("Application name")
     .fill("Browser Product " + Date.now());
@@ -79,7 +79,7 @@ test("unlock, create application and campaign, scope products and record financi
     }),
   ).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("status")).toContainText("Unlock");
+  await expect(page.locator("#status")).toContainText("Unlock");
 });
 test("desktop and mobile have no serious accessibility violations or horizontal overflow", async ({
   page,
@@ -111,7 +111,7 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Studio", exact: true }).click();
   await page
     .getByLabel("Project title", { exact: true })
@@ -125,7 +125,7 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
     .getByLabel("Script", { exact: true })
     .fill("A clearer business perspective.");
   await project.getByRole("button", { name: "Save script" }).click();
-  await expect(page.getByRole("status")).toContainText("Script saved");
+  await expect(page.locator("#status")).toContainText("Script saved");
   await expect(project.getByLabel("Script", { exact: true })).toHaveValue(
     "A clearer business perspective.",
   );
@@ -161,7 +161,7 @@ test("Intelligence saves research and experiment observations", async ({
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Intelligence", exact: true }).click();
   await page
     .getByLabel("Research title")
@@ -202,7 +202,7 @@ test("global keyboard search navigates scoped records and comparison preserves u
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.keyboard.press("Control+k");
   await expect(
     page.getByRole("dialog", { name: "Search Prism" }),
@@ -234,7 +234,7 @@ test("recurring expense posts exactly once and appears in recorded costs", async
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
   const form = page.locator('form[data-form="costs/recurring"]');
   await form
@@ -249,8 +249,12 @@ test("recurring expense posts exactly once and appears in recorded costs", async
   await expect(item).toBeVisible();
   const product = await item.locator('input[name="product"]').inputValue();
   await item.getByLabel("Posting month").fill("2026-12");
+  const posted = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/post"),
+  );
   await item.getByRole("button", { name: "Post monthly expense" }).click();
-  await expect(page.getByRole("status")).toContainText("Changes saved");
+  expect((await posted).ok()).toBeTruthy();
+  await expect(page.locator("#status")).toContainText("Changes saved");
   const first = await page.request.get(
     "/api/costs?month=2026-12&product=" + product,
   );
