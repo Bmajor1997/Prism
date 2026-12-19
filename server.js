@@ -1,4 +1,11 @@
 import {
+  editContent,
+  contentRevision,
+  attachAsset,
+  editScene,
+  moveScene,
+} from "./creative-workflow.js";
+import {
   addContact,
   updateConsent,
   saveEmailTemplate,
@@ -245,6 +252,17 @@ const server = http.createServer(async (req, res) => {
         );
         return res.end(data);
       }
+      if (req.method === "GET" && url.pathname === "/api/content-revision") {
+        return res.end(
+          JSON.stringify(
+            contentRevision(
+              db,
+              url.searchParams.get("id"),
+              url.searchParams.get("product"),
+            ),
+          ),
+        );
+      }
       if (req.method === "GET" && url.pathname === "/api/report") {
         return res.end(
           JSON.stringify(
@@ -296,6 +314,12 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            campaignAssets: db.prepare("SELECT * FROM campaign_assets").all(),
+            contentRevisions: db
+              .prepare(
+                "SELECT id,content,created FROM content_revisions ORDER BY rowid DESC LIMIT 100",
+              )
+              .all(),
             contacts: db
               .prepare("SELECT * FROM audience_contacts ORDER BY created DESC")
               .all(),
@@ -409,7 +433,15 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/audience/contact") {
+        if (url.pathname === "/api/content-edit") {
+          editContent(db, v);
+        } else if (url.pathname === "/api/campaign-asset") {
+          attachAsset(db, v);
+        } else if (url.pathname === "/api/studio/edit-scene") {
+          editScene(db, v);
+        } else if (url.pathname === "/api/studio/move-scene") {
+          moveScene(db, v);
+        } else if (url.pathname === "/api/audience/contact") {
           const contactId = addContact(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: contactId }));

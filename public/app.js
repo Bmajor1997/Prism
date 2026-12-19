@@ -217,7 +217,7 @@ function render() {
       .map((p) => {
         const scenes = (state.scenes || []).filter((s) => s.project === p.id);
         const brand = (state.brands || []).find((b) => b.product === p.product);
-        return `<section class="panel creative-project"><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s) => `<li><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
+        return `<section class="panel creative-project"><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s, index) => `<li class="story-scene"><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p><details><summary>Edit scene</summary><form data-form="studio/edit-scene"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Edit scene title<input name="title" aria-label="Edit scene title" value="${esc(s.title)}" maxlength="200" required></label><label>Edit narration<textarea name="narration" aria-label="Edit narration" maxlength="2000">${esc(s.narration)}</textarea></label><label>Edit duration<input name="duration" type="number" min="1" max="600" value="${s.duration}" required></label><button>Save scene edit</button></form></details><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="up" ${index === 0 ? "disabled" : ""}>Move scene up</button><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="down" ${index === scenes.length - 1 ? "disabled" : ""}>Move scene down</button></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
       })
       .join("");
   }
@@ -299,7 +299,24 @@ function render() {
         (!product || c.product === product) &&
         (!c.scheduled || c.scheduled.startsWith(month)),
     );
-    html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${items.map((c) => `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`).join("") || "<p>No content in this product and reporting month.</p>"}</section>`;
+    html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${
+      items
+        .map(
+          (c) =>
+            `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
+              state.contentRevisions || []
+            )
+              .filter((r) => r.content === c.id)
+              .map(
+                (r) =>
+                  `<button data-revision="${esc(r.id)}" data-owner="${esc(c.product)}">View revision ${esc(r.created)}</button>`,
+              )
+              .join(
+                "",
+              )}</details><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`,
+        )
+        .join("") || "<p>No content in this product and reporting month.</p>"
+    }</section>`;
   }
   if (page === "Products") {
     const options = state.products
@@ -471,7 +488,66 @@ function render() {
       )
       .join("")}</section>`;
   }
+  if (page === "Marketing") {
+    html += `<section class="panel"><h3>Campaign assets</h3><p>Attach existing Studio images from the same product. This organizes creative material; it does not publish it.</p>${state.campaigns
+      .filter((c) => !product || c.product === product)
+      .map(
+        (c) =>
+          `<article class="campaign-asset"><h4>${esc(c.name)}</h4><form data-form="campaign-asset"><input type="hidden" name="campaign" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign image<select name="asset" aria-label="Campaign image">${(
+            state.assets || []
+          )
+            .filter((a) => a.product === c.product)
+            .map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`)
+            .join(
+              "",
+            )}</select></label><button ${(state.assets || []).some((a) => a.product === c.product) ? "" : "disabled"}>Attach image</button></form><ul>${
+            (state.campaignAssets || [])
+              .filter((link) => link.campaign === c.id)
+              .map((link) => {
+                const asset = (state.assets || []).find(
+                  (a) => a.id === link.asset,
+                );
+                return `<li>${esc(asset?.name || "Unavailable asset")}</li>`;
+              })
+              .join("") || "<li>No images attached.</li>"
+          }</ul></article>`,
+      )
+      .join("")}</section>`;
+  }
   $("content").innerHTML = html;
+  document.querySelectorAll("[data-revision]").forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          const result = await api(
+            "content-revision?id=" +
+              encodeURIComponent(button.dataset.revision) +
+              "&product=" +
+              encodeURIComponent(button.dataset.owner),
+          );
+          $("revision-output").textContent = JSON.stringify(result, null, 2);
+          $("revision-dialog").showModal();
+        } catch (e) {
+          $("status").textContent = e.message;
+        }
+      }),
+  );
+  document.querySelectorAll("[data-move-scene]").forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          await api("studio/move-scene", {
+            id: button.dataset.moveScene,
+            product: button.dataset.owner,
+            direction: button.dataset.direction,
+          });
+          await load();
+        } catch (e) {
+          $("status").textContent = e.message;
+        }
+      }),
+  );
+
   if ($("audience-tag")) {
     const filter = () => {
       const tag = $("audience-tag").value.trim().toLowerCase(),

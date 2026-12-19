@@ -146,6 +146,15 @@
       <p id="notification-status" role="status"></p>
       <form method="dialog"><button>Close notifications</button></form>
     </dialog>
+    <dialog id="revision-dialog" aria-labelledby="revision-heading">
+      <h2 id="revision-heading">Saved content revision</h2>
+      <p>
+        Read-only historical snapshot. To restore text, copy it into the content
+        editor and approve the new draft.
+      </p>
+      <pre id="revision-output"></pre>
+      <form method="dialog"><button>Close revision</button></form>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

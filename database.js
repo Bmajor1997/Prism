@@ -53,6 +53,8 @@ export function migrate(db) {
     `CREATE TABLE audience_contacts(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),email TEXT NOT NULL,name TEXT NOT NULL,tags TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','subscribed','unsubscribed')),created TEXT NOT NULL,UNIQUE(product,email));
  CREATE TABLE consent_events(id TEXT PRIMARY KEY,contact TEXT NOT NULL REFERENCES audience_contacts(id),status TEXT NOT NULL,source TEXT NOT NULL,created TEXT NOT NULL);
  CREATE TABLE email_templates(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,created TEXT NOT NULL);`,
+    `CREATE TABLE campaign_assets(campaign TEXT NOT NULL REFERENCES campaigns(id),asset TEXT NOT NULL REFERENCES media_assets(id),PRIMARY KEY(campaign,asset));
+ CREATE TABLE content_revisions(id TEXT PRIMARY KEY,content TEXT NOT NULL REFERENCES marketing_content(id),snapshot TEXT NOT NULL,created TEXT NOT NULL);`,
   ];
   migrations.forEach((sql, i) => {
     if (

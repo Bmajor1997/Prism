@@ -140,7 +140,7 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   await expect(project.getByLabel("Script", { exact: true })).toHaveValue(
     "A clearer business perspective.",
   );
-  await project.getByLabel("Scene title").fill("Opening");
+  await project.getByLabel("Scene title", { exact: true }).fill("Opening");
   await project
     .getByLabel("Narration", { exact: true })
     .fill("Welcome to Prism.");
@@ -153,7 +153,9 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   expect(download.suggestedFilename()).toBe("prism-storyboard.json");
   const result = await page.request.post("/api/studio/export", {
     data: {
-      id: await project.locator('input[name="id"]').inputValue(),
+      id: await project
+        .locator('form[data-form="studio/project"] input[name="id"]')
+        .inputValue(),
       product: await project
         .locator('input[name="product"]')
         .first()
@@ -595,4 +597,70 @@ test("email preparation records consent and creates a template-based draft witho
       .locator(".content-item")
       .filter({ hasText: "Browser welcome subject" }),
   ).toContainText("draft");
+});
+
+test("campaign images attach and content edits expose prior revisions", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  const campaign = page
+    .locator(".campaign-asset")
+    .filter({ hasText: "Browser launch" });
+  await campaign
+    .getByLabel("Campaign image", { exact: true })
+    .selectOption({ label: "Browser image asset" });
+  await campaign.getByRole("button", { name: "Attach image" }).click();
+  await expect(campaign.locator("li")).toContainText("Browser image asset");
+  const content = page
+    .locator(".content-item")
+    .filter({ hasText: "Browser welcome subject" });
+  await content
+    .getByText("Edit content and revisions", { exact: true })
+    .click();
+  await content
+    .getByLabel("Edit content body", { exact: true })
+    .fill("Edited welcome message.");
+  await content.getByRole("button", { name: "Save content edit" }).click();
+  await expect(content.locator("p.content-copy")).toHaveText(
+    "Edited welcome message.",
+  );
+  await content
+    .getByText("Edit content and revisions", { exact: true })
+    .click();
+  await content.getByRole("button", { name: /View revision/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Saved content revision" }),
+  ).toBeVisible();
+  await expect(page.locator("#revision-output")).toContainText(
+    "Welcome to our product.",
+  );
+  await page.getByRole("button", { name: "Close revision" }).click();
+});
+test("Studio reorders storyboard scenes persistently", async ({ page }) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  const project = page
+    .locator(".creative-project")
+    .filter({ hasText: "Studio browser film" });
+  await project.getByLabel("Scene title", { exact: true }).fill("Outro scene");
+  await project
+    .getByLabel("Narration", { exact: true })
+    .fill("See you next time.");
+  await project.getByLabel("Duration (seconds)").fill("5");
+  await project.getByRole("button", { name: "Add scene" }).click();
+  await expect(project.locator(".story-scene")).toHaveCount(2);
+  const outro = project
+    .locator(".story-scene")
+    .filter({ hasText: "Outro scene" });
+  await outro.getByRole("button", { name: "Move scene up" }).click();
+  await expect(
+    project.locator(".story-scene").first().locator("strong"),
+  ).toHaveText("Outro scene");
 });

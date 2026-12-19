@@ -246,3 +246,11 @@ Marketing now stores product-scoped contacts, normalized email addresses, up to 
 Consent is manually recorded evidence, not an automatic verification of permission or deliverability. No messages, test emails or provider API calls occur. Unsubscribed/pending contacts are not treated as subscribed by segmentation. Public unsubscribe links, confirmed opt-in, deletion/retention tools, consent-policy enforcement, delivery reporting, exports and provider synchronization remain unfinished. Do not enter unnecessary personal data; contacts are included in private tenant backups but excluded from AI prompt construction and global search.
 
 Product email templates store plain-text subject/body and can create local email content drafts in the existing approval/calendar workflow. Draft creation checks product ownership, adds no recipients and never sends. HTML rendering, personalization, recipient snapshots, scheduling delivery and Resend integration remain planned. Unit/browser tests cover consent evidence/history, duplicate normalization, product isolation, segmentation and draft creation.
+
+## Creative-to-campaign workflow and revisions
+
+Marketing content can now be edited in place. A meaningful title/body edit saves the previous record as a revision, returns the content to draft and clears scheduling so it must be reviewed again. Saving unchanged text creates no extra revision. The UI lists the latest 100 revision metadata records across the business and can display a product-authorized historical snapshot; restoration is manual copy/edit and creates a fresh draft. Revisions are retained indefinitely until retention tooling is implemented.
+
+Campaigns can attach existing Studio images only from their own product; duplicate attachments do not duplicate links. Links organize material without publishing or changing the original image. Detaching images and attaching video/audio are not yet implemented.
+
+Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions, media timeline rendering and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
