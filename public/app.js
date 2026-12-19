@@ -408,7 +408,10 @@ function render() {
             await api(f.dataset.form, data);
             await load();
             $("status").textContent =
-              "Local records loaded · Saved " + f.dataset.form;
+              "Local records loaded · " +
+              (f.dataset.form === "studio/project"
+                ? "Script saved"
+                : "Changes saved");
           } catch (e) {
             $("status").textContent = e.message;
           }
