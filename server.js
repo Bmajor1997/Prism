@@ -305,6 +305,12 @@ const server = http.createServer(async (req, res) => {
         const campaigns = db.prepare("SELECT * FROM campaigns").all();
         return res.end(
           JSON.stringify({
+            profile: tenant
+              ? accounts.db
+                  .prepare("SELECT email FROM users WHERE id=?")
+                  .get(tenant)
+                  ?.email.split("@")[0]
+              : null,
             products,
             notifications: db
               .prepare(
@@ -726,6 +732,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = {
       "/": "index.html",
+      "/ui.js": "ui.js",
       "/app.js": "app.js",
       "/discovery.js": "discovery.js",
       "/reporting.js": "reporting.js",

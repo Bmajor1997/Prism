@@ -6,15 +6,15 @@ Prism is a business operating environment for an independent developer managing 
 
 ## Implemented and verified
 
-- Six-workspace responsive navigation, product headquarters, global product/month selection and light/dark themes.
+- Responsive workspace navigation, product headquarters, global product/month selection and light/dark themes.
 - Persistent products, unlimited application creation, campaign drafts and local draft/active/completed lifecycle changes.
-- Manual USD financial records, integer-cent totals, monthly revenue, actual calendar-year revenue, estimated profit excluding taxes and daily revenue chart.
+- Manual USD financial records, integer-cent totals, monthly revenue, actual calendar-year revenue, estimated profit excluding taxes and interactive revenue chart.
 - Versioned transactional SQLite migrations preserving the original schema; product foreign keys and financial indexes.
 - Eight-hour server-side sessions with hashed session identifiers, HttpOnly/SameSite cookies, logout revocation and login throttling. Local API clients can still use bearer authentication.
 - Mutation audit records, request-size limits, strict calendar validation, SQL binding, escaped UI content, CSP and loopback binding.
 - Per-product read-only public GitHub release configuration and manual synchronization. Upserts deduplicate releases by product and source identifier. Source links, timestamps and errors appear in Products and Intelligence.
 
-Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. No externally published content, paid API calls, live AI generation or cloud provisioning occurs.
+Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. Publishing and cloud provisioning are disconnected. The optional text provider can incur charges when explicitly configured and invoked.
 
 ## Local development
 
@@ -40,9 +40,11 @@ Environment variables:
 
 ## Architecture and repository
 
-A modular monolith keeps local operation inexpensive. server.js owns the HTTP boundary, database.js owns schema migrations, domain.js owns financial/date logic, github.js owns the provider adapter, public/ owns the browser UI, tests/ owns API/migration/connector regressions and browser/ owns Chromium journeys and axe checks. No runtime dependencies or microservices are required.
+A modular monolith keeps local operation inexpensive. server.js owns the HTTP boundary, database.js owns schema migrations, domain.js owns financial/date logic, github.js owns the provider adapter, public/ owns the browser UI, tests/ owns API/migration/connector regressions and browser/ owns Chromium journeys and axe checks. Sharp handles image processing. Browser modules run directly without a bundler.
 
-The original main branch contained only a README heading. Work is on codex/prism-foundation in [draft PR #1](https://github.com/Bmajor1997/Prism/pull/1). Shared TypeScript domain packages, a React UI, Tauri desktop shell and future mobile client remain planned architecture work; they are not implemented platforms.
+See [Workspace architecture and visual verification](WORKSPACE.md) for component boundaries, limitations, screenshot comparisons and test instructions. React, shared TypeScript packages, Tauri and native mobile clients remain planned.
+
+Use the sidebar to open a workspace or product headquarters. Use Ctrl+K or Cmd+K to search records and jump between workspaces. Select a product and reporting month in the workspace heading. The theme button previews a change for this session. Save system, light or dark mode in Settings. On phones and tablets, More opens the full navigation.
 
 ## Database, backups and retention
 

@@ -9,14 +9,15 @@ let token = "",
   state = { products: [], entries: [], campaigns: [] },
   page = "Home";
 const $ = (id) => document.getElementById(id);
-const esc = (s) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
+import {
+  editor,
+  sortable,
+  esc,
+  icon,
+  badge,
+  lineChart,
+  reportView,
+} from "./ui.js";
 const money = (n) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     n / 100,
@@ -37,7 +38,11 @@ async function api(path, body) {
 }
 async function load() {
   try {
+    $("status").textContent = "Loading workspace…";
     state = await api("state");
+    $("status").classList.remove("message");
+    $("account").hidden = true;
+    $("login").hidden = true;
     const selected = $("product").value;
     $("product").innerHTML =
       '<option value="">All Products</option>' +
@@ -48,8 +53,9 @@ async function load() {
     $("status").textContent =
       `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscription coverage: observed webhooks only`;
     render();
-    if (!$("ai-panel").hidden) renderAI();
+    return true;
   } catch (e) {
+    $("status").classList.add("message");
     $("status").textContent = e.message;
   }
 }
@@ -75,14 +81,16 @@ $("login").onclick = async () => {
     token = "";
     await load();
   } catch (e) {
+    $("status").classList.add("message");
     $("status").textContent = e.message;
     token = "";
   }
 };
-$("theme").onclick = () => document.body.classList.toggle("dark");
+let temporaryTheme;
+$("theme").onclick = () =>
+  (temporaryTheme = document.body.classList.toggle("dark"));
 $("product").onchange = () => {
   render();
-  if (!$("ai-panel").hidden) renderAI();
 };
 $("month").onchange = render;
 const pages = [
@@ -93,15 +101,204 @@ const pages = [
   "Intelligence",
   "Finance",
 ];
-$("nav").innerHTML = pages
-  .map((n) => `<button data-page="${n}">${n}</button>`)
-  .join("");
-$("nav").onclick = (e) => {
-  if (e.target.dataset.page) {
-    page = e.target.dataset.page;
-    render();
-  }
+let view = "";
+const sections = {
+  Products: [
+    "Overview",
+    "Analytics",
+    "Subscriptions",
+    "Marketing",
+    "Development",
+    "Feedback",
+    "Infrastructure",
+  ],
+  Finance: [
+    "Overview",
+    "Subscriptions",
+    "Revenue & expenses",
+    "Recurring expenses",
+    "Operating costs & budgets",
+    "Shared allocation",
+    "Financial reports",
+  ],
+  Marketing: [
+    "Overview",
+    "Campaigns",
+    "Content calendar",
+    "Social media",
+    "Email marketing",
+    "Growth analytics",
+    "Audience",
+    "Creative assets",
+  ],
+  Intelligence: [
+    "Business analytics",
+    "Application health",
+    "Errors & crashes",
+    "Performance",
+    "AI debugging",
+    "Development",
+    "Research & competitors",
+    "Growth experiments",
+  ],
+  Studio: [
+    "Creative projects",
+    "Video production",
+    "Image generation",
+    "Brand kits",
+    "Asset library",
+    "Scripts & storyboards",
+  ],
+  Integrations: ["Directory", "RevenueCat", "GitHub", "Firebase"],
 };
+function go(next, tab = "") {
+  if (next === "Prism AI") $("ai-panel").hidden = false;
+  else if (page === "Prism AI") $("ai-panel").hidden = true;
+  page = next;
+  view = tab;
+  document.body.classList.remove("more");
+
+  render();
+  window.scrollTo(0, 0);
+}
+const navButton = (n, id = "", label = n) =>
+  `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n === "Prism AI" ? "AI" : n)}<span>${n}</span></button>`;
+$("nav").innerHTML = pages
+  .map((n) => navButton(n) + (n === "Products" ? '<div id="apps"></div>' : ""))
+  .join("");
+$("utilities").innerHTML =
+  navButton("Prism AI", "", "Prism AI workspace") +
+  navButton("Integrations") +
+  navButton("Notifications", "open-notifications") +
+  navButton("Settings", "open-settings");
+$("bottom").innerHTML = [
+  "Home",
+  "Marketing",
+  "Prism AI",
+  "Intelligence",
+  "More",
+]
+  .map((n) => navButton(n))
+  .join("");
+for (const id of ["nav", "utilities", "bottom"])
+  $(id).onclick = (e) => {
+    const n = e.target.closest("button")?.dataset.page;
+    if (n === "More") document.body.classList.toggle("more");
+    else if (n) go(n);
+  };
+for (const [id, name] of Object.entries({
+  rail: "Rail",
+  theme: "Theme",
+  logout: "Lock",
+  bell: "Notifications",
+  "open-ai": "AI",
+  "open-search": "Search",
+}))
+  $(id).innerHTML = icon(name);
+$("open-ai").innerHTML += "<span>Prism AI</span>";
+$("open-search").innerHTML +=
+  '<span>Search Prism</span><kbd aria-hidden="true"></kbd>';
+$("rail").onclick = () =>
+  document.body.classList.toggle(
+    matchMedia("(max-width:950px)").matches ? "more" : "rail",
+  );
+$("bell").onclick = () => $("open-notifications").click();
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") document.body.classList.remove("more");
+});
+function shell() {
+  const selected = $("product").value,
+    app = state.products.find((p) => p.id === selected);
+  const h = new Date().getHours(),
+    raw = state.profile?.split(/[._+-]/)[0] || "",
+    name = raw.charAt(0).toUpperCase() + raw.slice(1);
+  $("avatar").textContent = name[0] || "P";
+  $("profile").innerHTML =
+    esc(name || "Prism") +
+    "<small>" +
+    (hosted ? "Business" : "Local") +
+    " workspace</small>";
+  $("crumb").textContent = "Workspace   /   " + page;
+  $("title").innerHTML =
+    page === "Home"
+      ? "Good " +
+        (h < 12 ? "morning" : h < 18 ? "afternoon" : "evening") +
+        (name ? ", " + esc(name) : "") +
+        "."
+      : page === "Products" && app
+        ? badge(app) + esc(app.name)
+        : page;
+  $("subtitle").textContent =
+    page === "Home"
+      ? "Here's what's happening across your business."
+      : page === "Products" && app
+        ? "Product headquarters"
+        : "";
+  $("apps").innerHTML = state.products
+    .map(
+      (p) =>
+        `<button title="Headquarters for ${esc(p.name)}" class="${page === "Products" && selected === p.id ? "active" : ""}" data-app="${esc(p.id)}">${badge(p)}${esc(p.name)}</button>`,
+    )
+    .join("");
+  $("apps").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b) {
+      $("product").value = b.dataset.app;
+      go("Products");
+    }
+  };
+  const unread = (state.notifications || []).filter(
+    (n) =>
+      n.active &&
+      !n.dismissed &&
+      !n.read &&
+      state.settings?.[n.severity] !== false &&
+      (!selected || selected === n.product),
+  ).length;
+  $("bell").classList.toggle("unread", !!unread);
+  $("open-notifications").setAttribute(
+    "aria-label",
+    "Notifications" + (unread ? " · " + unread : ""),
+  );
+  document
+    .querySelectorAll("[data-page]")
+    .forEach((b) => b.classList.toggle("active", page === b.dataset.page));
+  document.body.classList.toggle("full-ai", page === "Prism AI");
+  if (!$("ai-panel").hidden) renderAI();
+}
+function reveal(node) {
+  const panel = node.closest("#content > section");
+  if (panel?.dataset.view) {
+    view = panel.dataset.view.split("|")[0];
+    showView();
+  }
+  for (let el = node; el; el = el.parentElement)
+    if (el.tagName === "DETAILS") el.open = true;
+}
+function showView() {
+  const names = sections[page] || [];
+  if (!names.includes(view)) view = names[0] || "";
+  $("tabs").innerHTML = names
+    .map((n) => `<button aria-pressed="${view === n}">${n}</button>`)
+    .join("");
+  $("tabs").onclick = (e) => {
+    if (e.target.tagName === "BUTTON") {
+      view = e.target.textContent;
+      showView();
+      $("tabs").querySelector("[aria-pressed=true]").focus();
+    }
+  };
+  for (const item of document.querySelectorAll(".content-item"))
+    item.hidden = view === "Social media" && item.dataset.platform === "email";
+  const platform = document.querySelector("[name=platform]");
+  if (platform) {
+    platform.options[0].disabled = view === "Social media";
+    if (platform.selectedOptions[0]?.disabled) platform.selectedIndex = 1;
+  }
+  for (const panel of $("content").children)
+    panel.hidden =
+      !!view && !(panel.dataset.view || names[0]).split("|").includes(view);
+}
 let renderGeneration = 0;
 function bindReport(buttonId, outputId, path) {
   const button = $(buttonId),
@@ -118,7 +315,12 @@ function bindReport(buttonId, outputId, path) {
     output.textContent = "Loading report…";
     try {
       const result = await api(path);
-      if (current()) output.textContent = JSON.stringify(result, null, 2);
+      if (current())
+        output.innerHTML =
+          reportView(result) +
+          "<details><summary>Technical details</summary>" +
+          esc(JSON.stringify(result, null, 2)) +
+          "</details>";
     } catch (error) {
       if (current()) output.textContent = error.message;
     }
@@ -131,38 +333,18 @@ function render() {
   if (preferences.theme)
     document.body.classList.toggle(
       "dark",
-      preferences.theme === "dark" ||
-        (preferences.theme === "system" &&
-          matchMedia("(prefers-color-scheme: dark)").matches),
+      temporaryTheme ??
+        (preferences.theme === "dark" ||
+          (preferences.theme === "system" &&
+            matchMedia("(prefers-color-scheme: dark)").matches)),
     );
-  $("open-notifications").textContent =
-    "Notifications" +
-    ((state.notifications || []).filter(
-      (n) =>
-        n.active &&
-        !n.read &&
-        !n.dismissed &&
-        preferences[n.severity] !== false,
-    ).length
-      ? " · " +
-        (state.notifications || []).filter(
-          (n) =>
-            n.active &&
-            !n.read &&
-            !n.dismissed &&
-            preferences[n.severity] !== false,
-        ).length
-      : "");
-
-  document
-    .querySelectorAll("[data-page]")
-    .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  shell();
   const product = $("product").value,
     month = $("month").value;
   const rows = state.entries.filter((e) => !product || e.product === product);
   const sum = (prefix, kind) =>
     rows
-      .filter((e) => e.date.startsWith(prefix) && e.kind === kind)
+      .filter((e) => prefix && e.date.startsWith(prefix) && e.kind === kind)
       .reduce((n, e) => n + e.cents, 0);
   const subscriptionProducts = (state.subscriptions?.products || []).filter(
     (s) => !product || s.product === product,
@@ -172,42 +354,78 @@ function render() {
     : null;
   const revenue = sum(month, "revenue"),
     profit = revenue - sum(month, "expense");
-  const products = `<section class="panel"><h3>Applications</h3><div class="products">${state.products.map((p) => `<button data-product="${esc(p.id)}">◈ ${esc(p.name)}<br><small>Open product headquarters →</small></button>`).join("")}</div><form data-form="products"><label>Application name<input name="name" required maxlength="80"></label><button>Add Application</button></form></section>`;
+  const annual = rows.filter(
+    (e) =>
+      month && e.kind === "revenue" && e.date.startsWith(month.slice(0, 4)),
+  );
+  const monthly = annual.filter((e) => e.date.startsWith(month));
+  const prior = new Date(month + "-01T00:00:00Z");
+  prior.setUTCMonth(prior.getUTCMonth() - 1);
+  const previous = Number.isFinite(prior.getTime())
+    ? sum(prior.toISOString().slice(0, 7), "revenue")
+    : 0;
+  const change =
+    previous > 0 && monthly.length
+      ? ((revenue - previous) * 100) / previous
+      : null;
+  const products = `<section class="applications"><details><summary>＋ Add Product</summary><form data-form="products"><label>Application name<input name="name" required maxlength="80"></label><button>Add Application</button></form></details><h3>Your applications</h3><div class="products">${
+    state.products
+      .filter((p) => !product || product === p.id)
+      .map((p) => {
+        const count = subscriptionProducts.find(
+          (s) => s.product === p.id,
+        )?.paying;
+        const ledger = monthly.filter((e) => e.product === p.id);
+        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span>Paying subscriptions<b>${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span>Monthly revenue<b>${ledger.length ? money(ledger.reduce((n, r) => n + r.cents, 0)) : "Unavailable"}</b></span><small>View headquarters →</small></button>`;
+      })
+      .join("") || "<p>No applications loaded.</p>"
+  }</div></section>`;
   const entryForm = `<form data-form="entries"><label>Product<select name="product" required>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Type<select name="kind"><option>revenue</option><option>expense</option></select></label><label>Amount (USD)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Date<input name="date" type="date" required></label><button>Save record</button></form>`;
   let html = "";
   if (["Home", "Products", "Finance", "Intelligence"].includes(page)) {
-    html = `<div class="cards">${[
+    html = `<div class="cards" data-view="Business analytics|Overview|Analytics|Subscriptions">${[
       [
         "Paying subscriptions",
-        payingObserved === null ? "Unavailable" : String(payingObserved),
-        "Observed production records only · not unique customers",
-      ],
-      ["Monthly revenue", money(revenue), "Recorded revenue · USD"],
-      [
-        "Actual annual revenue",
-        money(sum(month.slice(0, 4), "revenue")),
-        "Calendar year · recorded revenue",
+        payingObserved === null
+          ? "Unavailable"
+          : payingObserved.toLocaleString("en-US"),
+        "Observed only · not unique users",
       ],
       [
-        "Monthly net profit",
-        money(profit),
-        "Estimate · recorded expenses · excludes tax",
+        "Monthly revenue",
+        monthly.length ? money(revenue) : "Unavailable",
+        change === null
+          ? "Manual records · USD"
+          : `<span class="${change < 0 ? "loss" : "gain"}">${change > 0 ? "+" : ""}${change.toFixed(1)}%</span> vs prior month · manual`,
+      ],
+      [
+        "Annual revenue",
+        annual.length
+          ? money(sum(month.slice(0, 4), "revenue"))
+          : "Unavailable",
+        "Calendar year · manual USD",
+      ],
+      [
+        "Net profit",
+        rows.some((r) => month && r.date.startsWith(month))
+          ? money(profit)
+          : "Unavailable",
+        revenue
+          ? `<span class="${profit < 0 ? "loss" : "gain"}">${((profit / revenue) * 100).toFixed(1)}% margin</span> · pre-tax`
+          : "Monthly estimate · pre-tax",
       ],
     ]
       .map(
         (a) =>
-          `<article class="card">${a[0]}<strong>${a[1]}</strong><small>${a[2]}</small></article>`,
+          `<article class="card">${a[0]}<strong class="${a[1] === "Unavailable" ? "na" : a[1].startsWith("-") ? "loss" : ""}">${a[1]}</strong><small>${a[2]}</small></article>`,
       )
       .join("")}</div>${revenueChart(state.entries, product, month)}`;
-    if (page !== "Finance") html += products;
+    if (page === "Home" || (page === "Products" && !product)) html += products;
     if (page === "Finance")
-      html += `<section class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
+      html += `<section data-view="Revenue & expenses" class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
   }
-  if (
-    (page === "Home" && state.settings?.marketing !== false) ||
-    page === "Marketing"
-  )
-    html += `<section class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
+  if (page === "Marketing")
+    html += `<section data-view="Campaigns" class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
@@ -221,8 +439,8 @@ function render() {
     const options = products
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html = `<section class="panel studio-intro"><h2>Prism Studio</h2><p>Shape your next story. Build a brief, script and storyboard with your product's brand.</p><p>Local planning and JSON export. Image generation, video rendering and media uploads are not connected.</p><form data-form="studio/create"><label>Project product<select name="product">${options}</select></label><label>Project title<input name="title" required maxlength="200"></label><label>Creative format<select name="format"><option>video</option><option>image</option><option>copy</option></select></label><button>Create creative project</button></form></section>`;
-    html += `<section class="panel"><h3>Product brand kits</h3>${
+    html = `<section class="panel studio-intro"><h2>Prism Studio</h2><p>Shape your next story. Build a brief, script and storyboard with your product's brand.</p><p>Local planning and JSON export. Image generation, video rendering and audio are not connected.</p><form data-form="studio/create"><label>Project product<select name="product">${options}</select></label><label>Project title<input name="title" required maxlength="200"></label><label>Creative format<select name="format"><option>video</option><option>image</option><option>copy</option></select></label><button>Create creative project</button></form></section>`;
+    html += `<section data-view="Brand kits" class="panel"><h3>Product brand kits</h3>${
       products
         .map((p) => {
           const kit = (state.brands || []).find((b) => b.product === p.id) || {
@@ -240,12 +458,12 @@ function render() {
       .map((p) => {
         const scenes = (state.scenes || []).filter((s) => s.project === p.id);
         const brand = (state.brands || []).find((b) => b.product === p.product);
-        return `<section class="panel creative-project"><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s, index) => `<li class="story-scene"><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p><details><summary>Edit scene</summary><form data-form="studio/edit-scene"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Edit scene title<input name="title" aria-label="Edit scene title" value="${esc(s.title)}" maxlength="200" required></label><label>Edit narration<textarea name="narration" aria-label="Edit narration" maxlength="2000">${esc(s.narration)}</textarea></label><label>Edit duration<input name="duration" type="number" min="1" max="600" value="${s.duration}" required></label><button>Save scene edit</button></form></details><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="up" ${index === 0 ? "disabled" : ""}>Move scene up</button><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="down" ${index === scenes.length - 1 ? "disabled" : ""}>Move scene down</button></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
+        return `<section data-view="Creative projects|Video production|Scripts & storyboards" class="panel creative-project"><div class="canvas"><small>Script preview</small><p>${esc(p.script || "No script yet")}</p></div><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s, index) => `<li class="story-scene"><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p><details><summary>Edit scene</summary><form data-form="studio/edit-scene"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Edit scene title<input name="title" aria-label="Edit scene title" value="${esc(s.title)}" maxlength="200" required></label><label>Edit narration<textarea name="narration" aria-label="Edit narration" maxlength="2000">${esc(s.narration)}</textarea></label><label>Edit duration<input name="duration" type="number" min="1" max="600" value="${s.duration}" required></label><button>Save scene edit</button></form></details><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="up" ${index === 0 ? "disabled" : ""}>Move scene up</button><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="down" ${index === scenes.length - 1 ? "disabled" : ""}>Move scene down</button></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
       })
       .join("");
   }
   if (page === "Home" && state.settings?.activity !== false)
-    html += `<section class="panel"><h3>Priority activity</h3>${
+    html += `<section class="panel activity"><button id="all-alerts">View all →</button><h3>Priority activity</h3>${
       (state.notifications || [])
         .filter(
           (n) =>
@@ -254,22 +472,20 @@ function render() {
             state.settings?.[n.severity] !== false &&
             (!product || n.product === product),
         )
+        .sort(
+          (a, b) =>
+            ["critical", "warning", "info"].indexOf(a.severity) -
+            ["critical", "warning", "info"].indexOf(b.severity),
+        )
+        .slice(0, 4)
         .map(
           (n) =>
-            `<article><h4>${esc(n.title)}</h4><p>${esc(n.severity)} · ${n.read ? "Read" : "Unread"} · ${esc(n.updated)}</p><form data-form="notifications"><input type="hidden" name="key" value="${esc(n.key)}"><input type="hidden" name="product" value="${esc(n.product)}"><label>Notification action<select name="action"><option value="read">Mark read</option><option value="dismiss">Dismiss</option></select></label><button>Update notification</button></form></article>`,
+            `<article class="${esc(n.severity)}"><button data-target="${n.key.startsWith("feedback") ? "Feedback" : n.key.startsWith("github") ? "Development" : "Infrastructure"}" data-product="${esc(n.product)}">${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} →</button><h4>${esc(n.title)}</h4><p>${esc(n.severity)} · ${n.read ? "Read" : "Unread"} · ${esc(new Date(n.updated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}</p></article>`,
         )
         .join("") || "<p>No active integration alerts.</p>"
-    }<h4>RevenueCat delivery health</h4>${
-      (state.webhookHealth || [])
-        .filter((h) => !product || h.product === product)
-        .map(
-          (h) =>
-            `<p>${esc(state.products.find((p) => p.id === h.product)?.name || h.product)} · Last delivery ${esc(h.last_received)} · ${h.deliveries} authenticated requests (includes retries)</p>`,
-        )
-        .join("") || "<p>No authenticated RevenueCat deliveries received.</p>"
     }</section>`;
-  if (page === "Products" || page === "Intelligence") {
-    html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases, pull requests, issues and workflow samples. Manual sync; five-minute cooldown after each attempt.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
+  if (["Products", "Intelligence", "Integrations"].includes(page)) {
+    html += `<section data-view="Development|GitHub" class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases, pull requests, issues and workflow samples. Manual sync; five-minute cooldown after each attempt.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
       state.integrations || []
     )
       .filter((i) => !product || i.product === product)
@@ -285,13 +501,13 @@ function render() {
       )
       .join("")}</section>`;
   }
-  if (page === "Finance")
-    html += `<section class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
-  if (["Products", "Finance", "Intelligence"].includes(page)) {
+  if (["Finance", "Integrations"].includes(page))
+    html += `<section data-view="Financial reports|RevenueCat" class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section data-view="Financial reports|RevenueCat" class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
+  if (["Products", "Finance", "Intelligence", "Integrations"].includes(page)) {
     const options = state.products
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Firebase project ID<input name="project" required></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button>Save Firebase connection</button></form>${(
+    html += `<section data-view="Infrastructure|Application health|Firebase|Financial reports" class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Firebase project ID<input name="project" required></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button>Save Firebase connection</button></form>${(
       state.firebase || []
     )
       .filter((c) => !product || c.product === product)
@@ -301,13 +517,13 @@ function render() {
       )
       .join("")}</section>`;
     if (page === "Finance")
-      html += `<section class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
+      html += `<section data-view="Financial reports" class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
   }
   if (page === "Marketing") {
     const options = state.products
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Campaign briefs</h3>${
+    html += `<section data-view="Campaigns" class="panel"><h3>Campaign briefs</h3>${
       state.campaigns
         .filter((c) => !product || c.product === product)
         .map(
@@ -316,17 +532,22 @@ function render() {
         )
         .join("") || "<p>Create a campaign above to add its brief.</p>"
     }</section>`;
-    html += `<section class="panel"><h3>Create content</h3><p>Standalone drafts are supported. Campaign associations must match the product.</p><form data-form="content"><label>Content product<select name="product">${options}</select></label><label>Campaign<select name="campaign"><option value="">Standalone</option>${state.campaigns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label><label>Title<input name="title" required maxlength="200"></label><label>Content body<textarea name="body" maxlength="5000" required></textarea></label><label>Platform<select name="platform">${["email", "instagram", "linkedin", "youtube", "tiktok", "facebook", "other"].map((p) => `<option>${p}</option>`).join("")}</select></label><button>Save content draft</button></form></section>`;
+    html += `<section data-view="Content calendar|Social media" class="panel"><h3>Create content</h3><p>Standalone drafts are supported. Campaign associations must match the product.</p><form data-form="content"><label>Content product<select name="product">${options}</select></label><label>Campaign<select name="campaign"><option value="">Standalone</option>${state.campaigns
+      .filter((c) => !product || product === c.product)
+      .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
+      .join(
+        "",
+      )}</select></label><label>Title<input name="title" required maxlength="200"></label><label>Content body<textarea name="body" maxlength="5000" required></textarea></label><label>Platform<select name="platform">${["email", "instagram", "linkedin", "youtube", "tiktok", "facebook", "other"].map((p) => `<option>${p}</option>`).join("")}</select></label><button>Save content draft</button></form></section>`;
     const items = (state.content || []).filter(
       (c) =>
         (!product || c.product === product) &&
         (!c.scheduled || c.scheduled.startsWith(month)),
     );
-    html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${
+    html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${
       items
         .map(
           (c) =>
-            `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
+            `<article class="content-item" data-platform="${esc(c.platform)}" data-status="${esc(c.status)}" data-day="${esc(c.scheduled?.slice(0, 10) || "Unscheduled")}"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
               state.contentRevisions || []
             )
               .filter((r) => r.content === c.id)
@@ -346,11 +567,11 @@ function render() {
       .filter((p) => !product || p.id === product)
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Customer feedback</h3><p>Record feedback manually with source attribution. Avoid customer secrets and unnecessary personal data. No support messages are sent.</p><form data-form="feedback/create"><label>Feedback product<select name="product">${options}</select></label><label>Feedback type<select name="type">${["bug", "feature", "support", "review"].map((t) => `<option>${t}</option>`).join("")}</select></label><label>Feedback title<input name="title" required maxlength="200"></label><label>Feedback details<textarea name="body" required maxlength="5000"></textarea></label><label>Priority<select name="priority" aria-label="Priority">${["low", "normal", "high", "urgent"].map((t) => `<option ${t === "normal" ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Source reference<input name="source" maxlength="300" placeholder="Review ID, ticket or manual report"></label><button>Record feedback</button></form></section>`;
+    html += `<section data-view="Feedback" class="panel"><h3>Customer feedback</h3><p>Record feedback manually with source attribution. Avoid customer secrets and unnecessary personal data. No support messages are sent.</p><form data-form="feedback/create"><label>Feedback product<select name="product">${options}</select></label><label>Feedback type<select name="type">${["bug", "feature", "support", "review"].map((t) => `<option>${t}</option>`).join("")}</select></label><label>Feedback title<input name="title" required maxlength="200"></label><label>Feedback details<textarea name="body" required maxlength="5000"></textarea></label><label>Priority<select name="priority" aria-label="Priority">${["low", "normal", "high", "urgent"].map((t) => `<option ${t === "normal" ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Source reference<input name="source" maxlength="300" placeholder="Review ID, ticket or manual report"></label><button>Record feedback</button></form></section>`;
     const rows = (state.feedback || []).filter(
       (f) => !product || f.product === product,
     );
-    html += `<section class="panel"><h3>Feedback inbox</h3><p>${rows.filter((f) => f.status !== "resolved").length} open · ${rows.filter((f) => f.priority === "urgent" && f.status !== "resolved").length} urgent · ${rows.filter((f) => f.status === "resolved").length} resolved</p><label>Show feedback<select id="feedback-filter"><option value="all">All feedback</option><option value="open">Unresolved</option><option value="urgent">Urgent</option><option value="resolved">Resolved</option></select></label>${
+    html += `<section data-view="Feedback" class="panel"><h3>Feedback inbox</h3><p>${rows.filter((f) => f.status !== "resolved").length} open · ${rows.filter((f) => f.priority === "urgent" && f.status !== "resolved").length} urgent · ${rows.filter((f) => f.status === "resolved").length} resolved</p><label>Show feedback<select id="feedback-filter"><option value="all">All feedback</option><option value="open">Unresolved</option><option value="urgent">Urgent</option><option value="resolved">Resolved</option></select></label>${
       rows
         .map(
           (f) =>
@@ -374,7 +595,7 @@ function render() {
       .filter((p) => !product || p.id === product)
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Research and competitors</h3><p>Record sources and separate verified observations from estimates and AI interpretations. Verification labels are your own assessment; Prism does not verify claims automatically.</p><form data-form="intelligence/note"><label>Research product<select name="product">${options}</select></label><label>Note kind<select name="kind"><option>research</option><option>competitor</option></select></label><label>Research title<input name="title" required maxlength="200"></label><label>Research findings<textarea name="body" required maxlength="5000"></textarea></label><label>Source URL<input name="source" type="url" maxlength="2000"></label><label>Evidence label<select name="evidence"><option>unverified</option><option>verified</option><option>estimate</option><option>ai</option></select></label><button>Save research note</button></form>${(
+    html += `<section data-view="Research & competitors" class="panel"><h3>Research and competitors</h3><p>Record sources and separate verified observations from estimates and AI interpretations. Verification labels are your own assessment; Prism does not verify claims automatically.</p><form data-form="intelligence/note"><label>Research product<select name="product">${options}</select></label><label>Note kind<select name="kind"><option>research</option><option>competitor</option></select></label><label>Research title<input name="title" required maxlength="200"></label><label>Research findings<textarea name="body" required maxlength="5000"></textarea></label><label>Source URL<input name="source" type="url" maxlength="2000"></label><label>Evidence label<select name="evidence"><option>unverified</option><option>verified</option><option>estimate</option><option>ai</option></select></label><button>Save research note</button></form>${(
       state.research || []
     )
       .filter((r) => !product || r.product === product)
@@ -383,7 +604,7 @@ function render() {
           `<article class="research-note"><h4>${esc(r.title)}</h4><p>${esc(r.kind)} · ${esc(r.evidence)} · ${esc(r.updated)}</p><p class="content-copy">${esc(r.body)}</p>${r.source ? `<a href="${esc(r.source)}" target="_blank" rel="noreferrer">Open source</a>` : "<p>No source supplied.</p>"}</article>`,
       )
       .join("")}</section>`;
-    html += `<section class="panel"><h3>Growth experiments</h3><p>Track a hypothesis and success metric. Results are observations; no statistical significance is inferred.</p><form data-form="intelligence/experiment"><label>Experiment product<select name="product">${options}</select></label><label>Experiment title<input name="title" maxlength="200" required></label><label>Hypothesis<textarea name="hypothesis" maxlength="2000" required></textarea></label><label>Success metric<input name="metric" maxlength="200" required></label><button>Create experiment</button></form>${(
+    html += `<section data-view="Growth experiments" class="panel"><h3>Growth experiments</h3><p>Track a hypothesis and success metric. Results are observations; no statistical significance is inferred.</p><form data-form="intelligence/experiment"><label>Experiment product<select name="product">${options}</select></label><label>Experiment title<input name="title" maxlength="200" required></label><label>Hypothesis<textarea name="hypothesis" maxlength="2000" required></textarea></label><label>Success metric<input name="metric" maxlength="200" required></label><button>Create experiment</button></form>${(
       state.experiments || []
     )
       .filter((e) => !product || e.product === product)
@@ -414,7 +635,7 @@ function render() {
     ]
       .map((c) => `<option>${c}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Recurring expenses</h3><p>Templates do not affect profit until posted. Posting the same template/month again never duplicates its expense.</p><form data-form="costs/recurring"><label>Expense product<select name="product">${options}</select></label><label>Recurring expense name<input name="name" required maxlength="200"></label><label>Monthly amount (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Category<select name="category">${categories}</select></label><label>First month<input name="starts" type="month" required></label><label>Last month (optional)<input name="ends" type="month"></label><button>Create recurring expense</button></form>${(
+    html += `<section data-view="Recurring expenses" class="panel"><h3>Recurring expenses</h3><p>Templates do not affect profit until posted. Posting the same template/month again never duplicates its expense.</p><form data-form="costs/recurring"><label>Expense product<select name="product">${options}</select></label><label>Recurring expense name<input name="name" required maxlength="200"></label><label>Monthly amount (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Category<select name="category">${categories}</select></label><label>First month<input name="starts" type="month" required></label><label>Last month (optional)<input name="ends" type="month"></label><button>Create recurring expense</button></form>${(
       state.recurring || []
     )
       .filter((r) => !product || r.product === product)
@@ -423,14 +644,14 @@ function render() {
           `<article class="recurring-item"><h4>${esc(r.name)}</h4><p>${money(r.cents)} monthly · ${esc(r.category)}</p><form data-form="costs/post"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><label>Posting month<input name="month" type="month" value="${esc(month)}" required></label><button>Post monthly expense</button></form></article>`,
       )
       .join("")}</section>`;
-    html += `<section class="panel"><h3>Operating costs and budgets</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
+    html += `<section data-view="Operating costs & budgets|Financial reports" class="panel"><h3>Operating costs and budgets</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
   }
-  if (page === "Products" || page === "Intelligence") {
+  if (["Products", "Intelligence", "Integrations"].includes(page)) {
     html += (state.development || [])
       .filter((d) => !product || d.product === product)
       .map((d) => {
         const snapshot = d.snapshot;
-        return `<section class="panel"><h3>Product development · ${esc(d.repository)}</h3><p>Workflow health: ${esc(snapshot.health.replaceAll("_", " "))} · Snapshot ${esc(d.synced)}</p><p>${esc(snapshot.coverage)} This is observational data, not a deployment or test-quality guarantee.</p>${[
+        return `<section data-view="Development|GitHub" class="panel"><h3>Product development · ${esc(d.repository)}</h3><p>Workflow health: ${esc(snapshot.health.replaceAll("_", " "))} · Snapshot ${esc(d.synced)}</p><p>${esc(snapshot.coverage)} This is observational data, not a deployment or test-quality guarantee.</p>${[
           ["Open pull requests (sample)", snapshot.pulls],
           ["Open issues (sample)", snapshot.issues],
           ["Recent workflow runs", snapshot.workflows],
@@ -448,7 +669,7 @@ function render() {
       .filter((p) => !product || p.id === product)
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section class="panel"><h3>Image asset library</h3><p>Upload static PNG, JPEG or WebP up to 2 MiB and 16 megapixels. Images are re-encoded, metadata removed, and limited to 2048 pixels on either side. Originals are not retained. Up to 100 assets / 50 MiB per business.</p><form id="asset-upload"><label>Asset product<select name="product">${options}</select></label><label>Asset name<input name="name" maxlength="200" required></label><label>Tags<input name="tags" maxlength="300"></label><label>Image file<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required></label><button>Upload image</button></form><p id="asset-status" role="status"></p><label>Search assets<input id="asset-search" type="search" maxlength="200"></label><div class="asset-grid">${
+    html += `<section data-view="Asset library" class="panel"><h3>Image asset library</h3><p>Upload static PNG, JPEG or WebP up to 2 MiB and 16 megapixels. Images are re-encoded, metadata removed, and limited to 2048 pixels on either side. Originals are not retained. Up to 100 assets / 50 MiB per business.</p><form id="asset-upload"><label>Asset product<select name="product">${options}</select></label><label>Asset name<input name="name" maxlength="200" required></label><label>Tags<input name="tags" maxlength="300"></label><label>Image file<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required></label><button>Upload image</button></form><p id="asset-status" role="status"></p><label>Search assets<input id="asset-search" type="search" maxlength="200"></label><div class="asset-grid">${
       (state.assets || [])
         .filter((a) => !product || a.product === product)
         .map(
@@ -459,7 +680,7 @@ function render() {
     }</div></section>`;
   }
   if (page === "Finance") {
-    html += `<section class="panel"><h3>Shared expense allocation</h3><p>Allocate a recorded Prism invoice across products. Percentages must total 100%; cent rounding is deterministic. Allocations change product reporting, not combined business costs. All shared invoices are shown regardless of the product filter.</p>${
+    html += `<section data-view="Shared allocation" class="panel"><h3>Shared expense allocation</h3><p>Allocate a recorded Prism invoice across products. Percentages must total 100%; cent rounding is deterministic. Allocations change product reporting, not combined business costs. All shared invoices are shown regardless of the product filter.</p>${
       (state.sharedCosts || [])
         .map(
           (cost) =>
@@ -477,7 +698,7 @@ function render() {
     }</section>`;
   }
   if (page === "Products" || page === "Finance") {
-    html += `<section class="panel"><h3>Subscription visibility</h3><p>${esc(state.subscriptions?.coverage || "No lifecycle records available.")}</p><p>Current observed state as of ${esc(state.subscriptions?.asOf || "unavailable")}; independent of historical reporting month.</p><div class="table-scroll"><table><caption>Observed subscription lifecycle by product</caption><thead><tr><th scope="col">Product</th><th scope="col">Paying</th><th scope="col">Trials</th><th scope="col">Cancelling</th><th scope="col">Expired</th><th scope="col">Billing issues</th></tr></thead><tbody>${subscriptionProducts.map((s) => `<tr><th scope="row">${esc(state.products.find((p) => p.id === s.product)?.name || s.product)}</th><td>${s.paying === null ? "Unavailable" : s.paying}</td><td>${s.trials === null ? "Unavailable" : s.trials}</td><td>${s.observed ? s.cancelling : "Unavailable"}</td><td>${s.observed ? s.expired : "Unavailable"}</td><td>${s.observed ? s.billingIssues : "Unavailable"}</td></tr>`).join("")}</tbody></table></div></section>`;
+    html += `<section data-view="Subscriptions" class="panel"><h3>Subscription visibility</h3><p>${esc(state.subscriptions?.coverage || "No lifecycle records available.")}</p><p>Current observed state as of ${esc(state.subscriptions?.asOf || "unavailable")}; independent of historical reporting month.</p><div class="table-scroll"><table><caption>Observed subscription lifecycle by product</caption><thead><tr><th scope="col">Product</th><th scope="col">Paying</th><th scope="col">Trials</th><th scope="col">Cancelling</th><th scope="col">Expired</th><th scope="col">Billing issues</th></tr></thead><tbody>${subscriptionProducts.map((s) => `<tr><th scope="row">${esc(state.products.find((p) => p.id === s.product)?.name || s.product)}</th><td>${s.paying === null ? "Unavailable" : s.paying}</td><td>${s.trials === null ? "Unavailable" : s.trials}</td><td>${s.observed ? s.cancelling : "Unavailable"}</td><td>${s.observed ? s.expired : "Unavailable"}</td><td>${s.observed ? s.billingIssues : "Unavailable"}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
   if (page === "Marketing") {
     const options = state.products
@@ -487,7 +708,7 @@ function render() {
     const contacts = (state.contacts || []).filter(
       (c) => !product || c.product === product,
     );
-    html += `<section class="panel"><h3>Email audience</h3><p>Manual contacts and consent records only. No email is sent. Consent labels are your recorded evidence, not verified permission or deliverability.</p><form data-form="audience/contact"><label>Contact product<select name="product">${options}</select></label><label>Contact email<input name="email" type="email" required maxlength="254"></label><label>Contact name<input name="name" maxlength="200"></label><label>Audience tags<input name="tags" maxlength="300" placeholder="launch,beta"></label><label>Initial consent<select name="status" aria-label="Initial consent"><option>pending</option><option>subscribed</option><option>unsubscribed</option></select></label><label>Consent source<input name="source" maxlength="500" placeholder="Form reference or permission record"></label><button>Add audience contact</button></form><p>${contacts.filter((c) => c.status === "subscribed").length} subscribed · ${contacts.filter((c) => c.status === "pending").length} pending · ${contacts.filter((c) => c.status === "unsubscribed").length} unsubscribed</p><label>Segment tag<input id="audience-tag" type="search" placeholder="Exact tag, e.g. beta"></label><label>Consent filter<select id="audience-status" aria-label="Consent filter"><option value="">All consent states</option><option>subscribed</option><option>pending</option><option>unsubscribed</option></select></label><p id="audience-count" role="status"></p>${contacts
+    html += `<section data-view="Audience" class="panel"><h3>Email audience</h3><p>Manual contacts and consent records only. No email is sent. Consent labels are your recorded evidence, not verified permission or deliverability.</p><form data-form="audience/contact"><label>Contact product<select name="product">${options}</select></label><label>Contact email<input name="email" type="email" required maxlength="254"></label><label>Contact name<input name="name" maxlength="200"></label><label>Audience tags<input name="tags" maxlength="300" placeholder="launch,beta"></label><label>Initial consent<select name="status" aria-label="Initial consent"><option>pending</option><option>subscribed</option><option>unsubscribed</option></select></label><label>Consent source<input name="source" maxlength="500" placeholder="Form reference or permission record"></label><button>Add audience contact</button></form><p>${contacts.filter((c) => c.status === "subscribed").length} subscribed · ${contacts.filter((c) => c.status === "pending").length} pending · ${contacts.filter((c) => c.status === "unsubscribed").length} unsubscribed</p><label>Segment tag<input id="audience-tag" type="search" placeholder="Exact tag, e.g. beta"></label><label>Consent filter<select id="audience-status" aria-label="Consent filter"><option value="">All consent states</option><option>subscribed</option><option>pending</option><option>unsubscribed</option></select></label><p id="audience-count" role="status"></p>${contacts
       .map(
         (c) =>
           `<article class="audience-contact" data-tags="${esc(c.tags)}" data-consent="${esc(c.status)}"><h4>${esc(c.email)}</h4><p>${esc(c.name)} · ${esc(c.status)} · ${esc(c.tags)}</p><form data-form="audience/consent"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>New consent status<select name="status" aria-label="New consent status">${["pending", "subscribed", "unsubscribed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><label>New consent source<input name="source" maxlength="500"></label><button>Record consent change</button></form><details><summary>Consent history</summary>${(
@@ -501,7 +722,7 @@ function render() {
             .join("")}</details></article>`,
       )
       .join("")}</section>`;
-    html += `<section class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label><label>Email template name<input name="name" maxlength="200" required></label><label>Email subject<input name="subject" maxlength="200" required></label><label>Email template body<textarea name="body" maxlength="4000" required></textarea></label><button>Save email template</button></form>${(
+    html += `<section data-view="Email marketing" class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label><label>Email template name<input name="name" maxlength="200" required></label><label>Email subject<input name="subject" maxlength="200" required></label><label>Email template body<textarea name="body" maxlength="4000" required></textarea></label><button>Save email template</button></form>${(
       state.emailTemplates || []
     )
       .filter((t) => !product || t.product === product)
@@ -512,7 +733,7 @@ function render() {
       .join("")}</section>`;
   }
   if (page === "Marketing") {
-    html += `<section class="panel"><h3>Campaign assets</h3><p>Attach existing Studio images from the same product. This organizes creative material; it does not publish it.</p>${state.campaigns
+    html += `<section data-view="Creative assets" class="panel"><h3>Campaign assets</h3><p>Attach existing Studio images from the same product. This organizes creative material; it does not publish it.</p>${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
@@ -537,7 +758,217 @@ function render() {
       )
       .join("")}</section>`;
   }
+  const scoped = (list) =>
+    (list || []).filter((r) => !product || r.product === product);
+  const panel = (tab, title, body) =>
+    `<section class="panel" data-view="${tab}"><h3>${title}</h3>${body}</section>`;
+  const campaigns = scoped(state.campaigns);
+  if (
+    page === "Marketing" ||
+    page === "Products" ||
+    (page === "Home" && preferences.marketing !== false)
+  ) {
+    html += panel(
+      page === "Products" ? "Marketing" : "Overview",
+      "Marketing workspace",
+      `<p>${campaigns.length} campaigns · ${scoped(state.content).length} content items · Local planning only</p><button id="campaign-link">Open campaigns →</button>`,
+    );
+  }
+  if (page === "Marketing") {
+    html += panel(
+      "Growth analytics",
+      "Campaign progress",
+      ["draft", "active", "completed"]
+        .map(
+          (status) =>
+            `<p>${status} · ${campaigns.filter((c) => c.status === status).length}</p>`,
+        )
+        .join("") +
+        "<p>Audience acquisition and conversion tracking are disconnected.</p>",
+    );
+  }
+  if (page === "Products") {
+    html += panel(
+      "Overview",
+      "Monthly expenses",
+      `<strong>${rows.some((r) => month && r.date.startsWith(month) && r.kind === "expense") ? money(sum(month, "expense")) : "Unavailable"}</strong><p>Recorded USD · Shared costs and provider reports in Finance</p>`,
+    );
+  }
+  if (["Products", "Intelligence", "Integrations"].includes(page)) {
+    const services = [
+      ["RevenueCat", state.webhookHealth, "Authenticated deliveries"],
+      ["GitHub", state.integrations, "Repository snapshots"],
+      ["Firebase", state.firebase, "Project metadata"],
+    ];
+    const directory = services
+      .map(
+        ([name, list, cap]) =>
+          `<article><h4>${name}</h4>${cap}${
+            scoped(list)
+              .map(
+                (i) =>
+                  `<p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${esc(i.error || i.status || "Configured")} · ${esc(i.last_sync || i.last_received || "Never synced")}${i.deliveries == null ? "" : " · " + esc(i.deliveries) + " requests including retries"}</p>`,
+              )
+              .join("") || "<p>No observed connection</p>"
+          }<button data-service="${name}">Manage ${name}</button></article>`,
+      )
+      .join("");
+    html += panel(
+      page === "Products"
+        ? "Overview|Infrastructure"
+        : page === "Intelligence"
+          ? "Application health"
+          : "Directory",
+      "Integration health",
+      '<div class="services">' +
+        directory +
+        (page === "Integrations"
+          ? [
+              "PostHog",
+              "Google Analytics",
+              "Google Search Console",
+              "Google Cloud",
+              "Resend",
+              "YouTube",
+              "Instagram",
+              "TikTok",
+            ]
+              .map(
+                (name) =>
+                  `<article><h4>${name}</h4>Planned · Unavailable</article>`,
+              )
+              .join("")
+          : "") +
+        "</div>",
+    );
+  }
+  if (page === "Intelligence")
+    for (const key of ["Errors & crashes", "Performance", "AI debugging"])
+      html += panel(key, key, "No live diagnostic source connected.");
+  if (page === "Studio") {
+    html += panel(
+      "Image generation",
+      "Image generation",
+      "Generation unavailable. Upload existing files in Asset library.",
+    );
+    html += panel(
+      "Video production",
+      "Storyboard preview",
+      "Planning only · Video rendering and audio unavailable.",
+    );
+    html += panel(
+      "Scripts & storyboards",
+      "Projects",
+      scoped(state.creativeProjects).length + " saved",
+    );
+  }
   $("content").innerHTML = html;
+  const editors = {
+    campaigns: "New campaign",
+    content: "New content",
+    "campaign-brief": "Edit brief",
+    "audience/contact": "New contact",
+    "audience/template": "New template",
+    "feedback/create": "New feedback",
+    "intelligence/note": "New research note",
+    "intelligence/experiment": "New experiment",
+    "finance/import": "Import events",
+    "finance/payout": "New payout",
+    "finance/reconcile": "Reconcile month",
+  };
+  for (const form of $("content").querySelectorAll("form[data-form]")) {
+    const title = editors[form.dataset.form];
+    if (title) editor(form, title);
+  }
+  for (const table of $("content").querySelectorAll(".panel:not(.chart) table"))
+    sortable(table);
+  for (const project of $("content").querySelectorAll(".creative-project")) {
+    const script = project.querySelector("textarea[name=script]");
+    script.oninput = () =>
+      (project.querySelector(".canvas p").textContent = script.value);
+    const strip = document.createElement("div");
+    strip.className = "media";
+    const owner = project.querySelector("input[name=product]").value;
+    for (const asset of (state.assets || []).filter(
+      (a) => a.product === owner,
+    )) {
+      const image = document.createElement("img");
+      image.src =
+        "/api/asset?id=" +
+        encodeURIComponent(asset.id) +
+        "&product=" +
+        encodeURIComponent(owner);
+      image.alt = asset.name;
+      image.loading = "lazy";
+      strip.append(image);
+    }
+    project.querySelector("h3").after(strip);
+    project.prepend(project.querySelector("[data-export]"));
+  }
+  if ($("campaign-link"))
+    $("campaign-link").onclick = () => go("Marketing", "Campaigns");
+  if ($("all-alerts"))
+    $("all-alerts").onclick = () => $("open-notifications").click();
+  for (const b of document.querySelectorAll("[data-service]"))
+    b.onclick = () => go("Integrations", b.dataset.service);
+  if (product)
+    for (const select of document.querySelectorAll(
+      '#content select[name="product"]',
+    )) {
+      if ([...select.options].some((o) => o.value === product)) {
+        select.value = product;
+        if (page === "Products" || page === "Integrations")
+          for (const o of [...select.options])
+            if (o.value !== product) o.remove();
+      }
+    }
+  if (page === "Home") {
+    const chart = document.querySelector(".chart"),
+      activity = document.querySelector(".activity");
+    if (chart && activity) {
+      const group = document.createElement("div");
+      group.className = "performance";
+      chart.before(group);
+      group.append(chart, activity);
+    }
+  }
+  if (page === "Marketing") {
+    const calendar = document.querySelector(".calendar");
+    calendar.insertAdjacentHTML(
+      "afterbegin",
+      '<select id="mode" aria-label="Content layout"><option>List</option><option>Board</option><option>Calendar</option></select>',
+    );
+    $("mode").onchange = () => {
+      calendar
+        .querySelectorAll(".lane")
+        .forEach((l) => l.replaceWith(...l.children));
+      const articles = [...calendar.querySelectorAll(".content-item")];
+      if ($("mode").value === "Calendar")
+        articles.sort((a, b) => a.dataset.day.localeCompare(b.dataset.day));
+      for (const item of articles) {
+        const lane =
+          $("mode").value === "Board"
+            ? item.dataset.status
+            : $("mode").value === "Calendar"
+              ? item.dataset.day
+              : "";
+        if (!lane) continue;
+        let group = [...calendar.querySelectorAll(".lane")].find(
+          (l) => l.dataset.key === lane,
+        );
+        if (!group) {
+          group = document.createElement("div");
+          group.className = "lane";
+          group.dataset.key = lane;
+          group.textContent = lane;
+          calendar.append(group);
+        }
+        group.append(item);
+      }
+    };
+  }
+  showView();
+
   document.querySelectorAll("[data-revision]").forEach(
     (button) =>
       (button.onclick = async () => {
@@ -551,6 +982,7 @@ function render() {
           $("revision-output").textContent = JSON.stringify(result, null, 2);
           $("revision-dialog").showModal();
         } catch (e) {
+          $("status").classList.add("message");
           $("status").textContent = e.message;
         }
       }),
@@ -566,6 +998,7 @@ function render() {
           });
           await load();
         } catch (e) {
+          $("status").classList.add("message");
           $("status").textContent = e.message;
         }
       }),
@@ -684,6 +1117,7 @@ function render() {
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (e) {
+          $("status").classList.add("message");
           $("status").textContent = e.message;
         }
       }),
@@ -729,8 +1163,7 @@ function render() {
       (b) =>
         (b.onclick = () => {
           $("product").value = b.dataset.product;
-          page = "Products";
-          render();
+          go("Products", b.dataset.target);
         }),
     );
   $("content")
@@ -768,14 +1201,26 @@ function render() {
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);
             await api(f.dataset.form, data);
-            await load();
+            if (!(await load())) return;
             $("status").textContent =
               "Local records loaded · " +
               (f.dataset.form === "studio/project"
                 ? "Script saved"
                 : "Changes saved");
           } catch (e) {
-            $("status").textContent = e.message;
+            const dialog = f.closest("dialog");
+            if (dialog) {
+              const error =
+                dialog.querySelector("[role=alert]") ||
+                document.createElement("p");
+              error.setAttribute("role", "alert");
+              error.textContent = e.message;
+              dialog.append(error);
+            } else {
+              $("status").classList.add("message");
+              $("status").textContent = e.message;
+              $("status").scrollIntoView({ block: "center" });
+            }
           }
         }),
     );
@@ -823,6 +1268,21 @@ function search() {
         ? `${results.length} results (up to 30 shown)`
         : "No matching saved records.";
   $("search-results").replaceChildren();
+  for (const workspace of [...pages, "Integrations", "Prism AI"]) {
+    if (
+      !workspace
+        .toLowerCase()
+        .includes($("search-query").value.trim().toLowerCase())
+    )
+      continue;
+    const command = document.createElement("button");
+    command.textContent = "Go to " + workspace;
+    command.onclick = () => {
+      $("search-dialog").close();
+      go(workspace);
+    };
+    $("search-results").append(command);
+  }
   for (const result of results) {
     const button = document.createElement("button");
     button.className = "search-result";
@@ -835,12 +1295,21 @@ function search() {
     button.onclick = () => {
       $("search-dialog").close();
       $("product").value = result.product;
-      page = result.page;
-      render();
+      go(
+        result.page,
+        {
+          Campaign: "Campaigns",
+          Content: "Content calendar",
+          Feedback: "Feedback",
+          Research: "Research & competitors",
+          Experiment: "Growth experiments",
+        }[result.type],
+      );
       const heading = [
         ...document.querySelectorAll("#content h3,#content h4"),
       ].find((h) => h.textContent === result.title);
       if (heading) {
+        reveal(heading);
         heading.tabIndex = -1;
         heading.focus();
         heading.scrollIntoView({ block: "center", behavior: "instant" });
@@ -868,6 +1337,7 @@ document.addEventListener("keydown", (event) => {
 
 let aiConversation = "";
 $("open-ai").onclick = () => {
+  if (page === "Prism AI") return go("Home");
   $("ai-panel").hidden = !$("ai-panel").hidden;
   if (!$("ai-panel").hidden) {
     renderAI();
@@ -887,7 +1357,7 @@ function renderAI() {
   );
   const current = conversations.find((c) => c.id === aiConversation);
   $("ai-panel").innerHTML =
-    `<h2 id="ai-heading">Prism AI</h2><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>${
+    `<button id="close-ai">Close</button><h2 id="ai-heading">Prism AI</h2><small>${esc(page)} / ${esc($("product").selectedOptions[0]?.textContent)} </small><details><summary>Voice</summary><p>▂▃▆▇▃▅▂ · Voice input unavailable</p></details><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>${
       current
         ? `<h3>${esc(current.title)}</h3>${data.messages
             .filter((m) => m.conversation === current.id)
@@ -908,6 +1378,11 @@ function renderAI() {
         )
         .join("") || "<p>No provider requests recorded.</p>"
     }<p id="ai-status" role="status"></p>`;
+  $("close-ai").onclick = () => {
+    if (page === "Prism AI") go("Home");
+    else $("ai-panel").hidden = true;
+  };
+  $("ai-create").elements.product.value = product;
   $("ai-create").onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -981,6 +1456,7 @@ $("settings-form").onsubmit = async (e) => {
     preferences[key] = values.has(key);
   try {
     await api("settings", preferences);
+    temporaryTheme = undefined;
     await load();
     $("settings-status").textContent = "Workspace settings saved.";
   } catch (e) {
@@ -1049,19 +1525,8 @@ function revenueChart(entries, product, month) {
     )
     .join(
       "",
-    )}</select></label><label>Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label>Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button>Apply chart range</button></form>`;
+    )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form>`;
   if (error)
-    return `<section class="panel"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
-  const max = Math.max(1, ...report.buckets.map((b) => b.cents ?? 0)),
-    width = 900 / report.buckets.length;
-  return `<section class="panel"><h3>Revenue performance</h3>${controls}<p>${esc(report.start)} to ${esc(report.end)} · ${esc(chartGrain)} · ${esc(report.coverage)}</p><p id="revenue-range-total">Selected recorded revenue: ${report.total === null ? "Unavailable" : money(report.total)}</p><p>Previous ${esc(report.previousStart)} to ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} · Change: ${report.change === null ? "Unavailable" : money(report.change)}${report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)"}</p><p>Chart controls affect this chart only; metric cards and finance forms still use the reporting month.</p><svg viewBox="0 0 900 190" role="img" aria-label="Recorded revenue performance chart">${report.buckets
-    .map((b, i) => {
-      const height = ((b.cents ?? 0) / max) * 150;
-      return b.cents === null
-        ? ""
-        : `<rect x="${i * width + width * 0.1}" y="${170 - height}" width="${width * 0.8}" height="${Math.max(height, 2)}" fill="#388776" tabindex="0" aria-label="${esc(b.label)}: ${money(b.cents)}"><title>${esc(b.label)}: ${money(b.cents)} · ${b.records} records</title></rect>`;
-    })
-    .join(
-      "",
-    )}</svg><details><summary>Accessible chart data</summary><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+    return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
+  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div><div id="revenue-range-total">${report.total === null ? "Manual USD · No data" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div>${lineChart(report, money)}<details><summary>Accessible chart data</summary><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
 }

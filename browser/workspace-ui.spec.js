@@ -1,0 +1,152 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+// Test-only snapshots. No provider imports, database writes or production fixture switch.
+function demo() {
+  const products = ["Relish", "Votic", "Spectra"].map((name) => ({
+    name,
+    id: name.toLowerCase(),
+  }));
+  const entries = [];
+  const weights = [
+    10, 14, 13, 18, 24, 21, 19, 24, 34, 29, 22, 23, 26, 30, 37, 32, 28, 31, 37,
+    45, 42, 38, 40, 47, 55, 52, 45, 49, 58, 61,
+  ];
+  const sum = weights.reduce((a, b) => a + b, 0);
+  products.forEach(({ id: product }, i) => {
+    const total = [412000, 286000, 144000][i];
+    let remaining = total;
+    weights.forEach((w, j) => {
+      const cents =
+        j === weights.length - 1 ? remaining : Math.round((w * total) / sum);
+      remaining -= cents;
+      entries.push({
+        kind: "revenue",
+        date: "2026-06-" + String(j + 1).padStart(2, "0"),
+        product,
+        cents,
+      });
+    });
+  });
+  entries.push(
+    { kind: "expense", date: "2026-06-01", product: "relish", cents: 159000 },
+    { kind: "revenue", date: "2026-03-01", product: "votic", cents: 6626000 },
+  );
+  return {
+    profile: "ben",
+    products,
+    entries,
+    settings: { theme: "dark", marketing: false },
+    campaigns: [],
+    subscriptions: {
+      products: products.map(({ id: product }, i) => ({
+        product,
+        paying: [684, 412, 152][i],
+      })),
+    },
+    notifications: [
+      "Build completed",
+      "Subscription milestone",
+      "Crash rate increased",
+    ].map((title, i) => ({
+      active: true,
+      key: "demo" + i,
+      product: products[2 - i].id,
+      title,
+      severity: i === 2 ? "critical" : "info",
+      updated: "2026-06-30T16:00:00Z",
+    })),
+  };
+}
+test("dashboard scope, command palette, rail, mobile navigation and themes", async ({
+  page,
+}, info) => {
+  await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
+  await page.route("**/api/state", (r) => r.fulfill({ json: demo() }));
+  await page.goto("/");
+  await page.click("#login");
+  await expect(page.locator(".card strong")).toHaveText([
+    "1,248",
+    "$8,420.00",
+    "$74,680.00",
+    "$6,830.00",
+  ]);
+  await expect(page.locator(".card").first().locator("svg")).toHaveCount(0);
+  await expect(page.locator(".activity h4").first()).toHaveText(
+    "Crash rate increased",
+  );
+  await expect(page.locator(".plot circle")).toHaveCount(30);
+  await page
+    .locator("#subtitle")
+    .evaluate((el) => (el.textContent = "Demo data · " + el.textContent));
+  for (const [width, height] of [
+    [1920, 1080],
+    [1440, 900],
+    [768, 1024],
+    [390, 844],
+    [360, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBeTruthy();
+    await page.screenshot({
+      animations: "disabled",
+      path: info.outputPath("demo-" + width + ".png"),
+    });
+    if (width === 1440) {
+      await page.click("#theme");
+      await page.screenshot({
+        animations: "disabled",
+        path: info.outputPath("demo-light.png"),
+      });
+      const light = await new AxeBuilder({ page }).analyze();
+      expect(
+        light.violations
+          .filter((v) => ["critical", "serious"].includes(v.impact))
+          .map((v) => [v.id, v.nodes[0].target]),
+      ).toEqual([]);
+      await page.click("#theme");
+    }
+    if (width === 1440 || width === 390) {
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(
+        results.violations
+          .filter((v) => ["serious", "critical"].includes(v.impact))
+          .map((v) => [v.id, v.nodes[0].target]),
+      ).toEqual([]);
+    }
+  }
+  await page.click("#bottom [data-page=More]");
+  await page.click("#apps [data-app=votic]");
+  await expect(page.locator("#product")).toHaveValue("votic");
+  await expect(page.locator(".card strong").nth(1)).toHaveText("$2,860.00");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.click("#theme");
+  await expect(page.locator("body")).not.toHaveClass(/dark/);
+  await page.click("#rail");
+  await expect(page.locator("aside")).toHaveCSS("width", "74px");
+  await page.keyboard.press("Control+k");
+  await page.fill("#search-query", "Integrations");
+  await page.getByText("Go to Integrations").click();
+  await page.getByText("Manage Firebase").click();
+  await expect(
+    page.locator('form[data-form="integrations/firebase"] select'),
+  ).toHaveValue("votic");
+});
+test("empty state and failed unlock never present sample financial values", async ({
+  page,
+}) => {
+  await page.route("**/api/state", (r) => r.fulfill({ status: 401 }));
+  await page.route("**/api/session", (r) => r.fulfill({ status: 401 }));
+  page.on("dialog", (d) => d.dismiss());
+  await page.goto("/");
+  await page.click("#login");
+  await expect(page.locator("#status")).toContainText("Unable");
+  await expect(page.locator(".card strong")).toHaveText(
+    Array(4).fill("Unavailable"),
+  );
+  await expect(page.locator(".plot circle")).toHaveCount(0);
+});

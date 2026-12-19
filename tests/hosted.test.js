@@ -110,6 +110,10 @@ test("hosted accounts isolate every business database, revoke sessions on recove
     const a = await login("a@example.com"),
       b = await login("b@example.com");
     assert.equal((await request("/api/state")).status, 401);
+    assert.equal(
+      (await (await request("/api/state", null, a)).json()).profile,
+      "a",
+    );
     const product = await (
       await request("/api/products", { name: "Private A" }, a)
     ).json();

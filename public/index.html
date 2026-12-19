@@ -5,40 +5,79 @@
     content="width=device-width,initial-scale=1"
   /><title>Prism — Your entire business. Every perspective.</title
   ><link rel="stylesheet" href="/style.css" />
-  <body>
+  <body class="dark">
     <aside>
-      <h1>◈ Prism</h1>
-      <p>Your business, in focus.</p>
-      <nav id="nav"></nav>
-      <footer>LOCAL WORKSPACE<br />Manual records · USD</footer>
+      <h1>
+        <svg viewBox="0 0 36 34" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand" x2=".8" y2="1">
+              <stop stop-color="#ff8b85" />
+              <stop offset="1" stop-color="#a18aff" />
+            </linearGradient>
+          </defs>
+          <path
+            fill="url(#brand)"
+            fill-rule="evenodd"
+            d="M18 1L36 33H0ZM18 12L9 28H27ZM18 17L23 26H13Z"
+          /></svg
+        ><span>Prism</span>
+      </h1>
+      <nav id="nav" aria-label="Workspace"></nav>
+      <nav id="utilities" aria-label="Utilities"></nav>
+      <footer>
+        <b class="badge" id="avatar">P</b
+        ><span id="profile">Local workspace</span
+        ><button
+          id="logout"
+          title="Lock workspace"
+          aria-label="Lock workspace"
+        ></button>
+      </footer>
     </aside>
     <main>
       <header>
-        <span>BUSINESS OVERVIEW</span>
-        <div>
-          <button id="open-settings">Settings</button
-          ><button id="open-notifications">Notifications</button
-          ><button id="open-ai">Prism AI</button
-          ><button id="open-search">Search · Ctrl K</button
-          ><button id="logout">Lock workspace</button
-          ><button id="theme">Change theme</button
-          ><button id="login">Unlock workspace</button>
-        </div>
+        <button
+          id="rail"
+          aria-label="Toggle sidebar"
+          title="Toggle sidebar"
+        ></button
+        ><strong id="crumb">Prism</strong>
+        <button
+          id="open-search"
+          aria-label="Search Prism"
+          title="Search Prism"
+        ></button>
+        <button
+          id="theme"
+          aria-label="Change theme"
+          title="Change theme"
+        ></button>
+        <button
+          id="bell"
+          aria-label="Open alerts"
+          title="Notifications"
+        ></button>
+        <button id="open-ai" title="Prism AI" aria-label="Prism AI"></button>
+        <button id="login">Unlock workspace</button>
       </header>
       <section class="heading">
         <div>
-          <h2>Your entire business.<br />Every perspective.</h2>
-          <p>A clearer view of what you're building.</p>
+          <h2 id="title"></h2>
+          <p id="subtitle"></p>
         </div>
         <div>
-          <label
-            >Product
-            <select id="product" aria-label="Product">
-              <option value="">All Products</option>
-            </select></label
-          ><label>Reporting month <input type="month" id="month" /></label>
+          <select id="product" aria-label="Product">
+            <option value="">All Products</option>
+          </select>
+          <input
+            type="month"
+            id="month"
+            aria-label="Reporting month"
+            required
+          />
         </div>
       </section>
+      <div id="tabs"></div>
       <p id="status" role="status">
         Unlock to load your local business records.
       </p>
@@ -155,6 +194,7 @@
       <pre id="revision-output"></pre>
       <form method="dialog"><button>Close revision</button></form>
     </dialog>
+    <nav id="bottom" aria-label="Mobile"></nav>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
