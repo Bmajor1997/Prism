@@ -19,6 +19,13 @@ export function migrate(db) {
     `CREATE TABLE notifications(key TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),severity TEXT NOT NULL,title TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,read INTEGER NOT NULL DEFAULT 0,dismissed INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1);
  CREATE INDEX notification_product_updated ON notifications(product,updated);
  CREATE TABLE webhook_health(product TEXT PRIMARY KEY REFERENCES products(id),last_received TEXT NOT NULL,deliveries INTEGER NOT NULL DEFAULT 0);`,
+    `ALTER TABLE campaigns ADD COLUMN objective TEXT NOT NULL DEFAULT '';
+ ALTER TABLE campaigns ADD COLUMN audience TEXT NOT NULL DEFAULT '';
+ ALTER TABLE campaigns ADD COLUMN budget INTEGER;
+ ALTER TABLE campaigns ADD COLUMN starts TEXT;
+ ALTER TABLE campaigns ADD COLUMN ends TEXT;
+ CREATE TABLE marketing_content(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),campaign TEXT REFERENCES campaigns(id),title TEXT NOT NULL,body TEXT NOT NULL,platform TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','review','approved','scheduled')),scheduled TEXT,updated TEXT NOT NULL);
+ CREATE INDEX marketing_product_schedule ON marketing_content(product,scheduled);`,
   ];
   migrations.forEach((sql, i) => {
     if (

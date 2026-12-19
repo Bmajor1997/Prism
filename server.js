@@ -1,3 +1,8 @@
+import {
+  campaignBrief,
+  createContent,
+  transitionContent,
+} from "./marketing.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
 import { firebaseProject } from "./firebase.js";
 import { importHistory, payout, financials } from "./finance.js";
@@ -233,6 +238,11 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            content: db
+              .prepare(
+                "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
+              )
+              .all(),
             integrations: db.prepare("SELECT * FROM integrations").all(),
             firebase: db
               .prepare(
@@ -268,7 +278,15 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/notifications") {
+        if (url.pathname === "/api/campaign-brief") {
+          campaignBrief(db, v);
+        } else if (url.pathname === "/api/content") {
+          const contentId = createContent(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contentId }));
+        } else if (url.pathname === "/api/content-status") {
+          transitionContent(db, v);
+        } else if (url.pathname === "/api/notifications") {
           updateNotification(db, v.key, v.product, v.action);
         } else if (url.pathname === "/api/integrations/firebase") {
           if (

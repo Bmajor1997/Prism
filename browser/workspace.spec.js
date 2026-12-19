@@ -17,6 +17,27 @@ test("unlock, create application and campaign, scope products and record financi
   await page.getByLabel("Campaign name").fill("Browser launch");
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page.getByText("Browser launch · draft")).toBeVisible();
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Launch announcement");
+  await page
+    .getByLabel("Content body", { exact: true })
+    .fill("A new perspective on your business.");
+  await page.getByRole("button", { name: "Save content draft" }).click();
+  const content = page
+    .locator(".content-item")
+    .filter({ hasText: "Launch announcement" });
+  await expect(content).toContainText("draft");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await expect(content).toContainText("review");
+  await content.getByLabel("Next action").selectOption("approved");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await expect(content).toContainText("approved");
+  await content.getByLabel("Next action").selectOption("scheduled");
+  await content.getByLabel("Schedule (UTC)").fill("2099-12-01T12:00");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await page.getByLabel("Reporting month").fill("2099-12");
+  await expect(content).toContainText("2099-12-01T12:00:00Z");
+  await page.getByLabel("Reporting month").fill("2026-12");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
   await page.getByLabel("Amount (USD)").fill("125.50");
   await page.getByLabel("Date", { exact: true }).fill("2026-12-18");

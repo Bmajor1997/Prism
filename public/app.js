@@ -212,6 +212,27 @@ function render() {
     if (page === "Finance")
       html += `<section class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
   }
+  if (page === "Marketing") {
+    const options = state.products
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Campaign briefs</h3>${
+      state.campaigns
+        .filter((c) => !product || c.product === product)
+        .map(
+          (c) =>
+            `<h4>${esc(c.name)}</h4><form data-form="campaign-brief"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Objective<textarea name="objective" maxlength="1000">${esc(c.objective)}</textarea></label><label>Audience<textarea name="audience" maxlength="1000">${esc(c.audience)}</textarea></label><label>Budget (USD cents)<input name="budget" type="number" min="0" step="1" value="${c.budget ?? ""}"></label><label>Start date<input name="starts" type="date" value="${esc(c.starts || "")}"></label><label>End date<input name="ends" type="date" value="${esc(c.ends || "")}"></label><button>Save brief</button></form>`,
+        )
+        .join("") || "<p>Create a campaign above to add its brief.</p>"
+    }</section>`;
+    html += `<section class="panel"><h3>Create content</h3><p>Standalone drafts are supported. Campaign associations must match the product.</p><form data-form="content"><label>Content product<select name="product">${options}</select></label><label>Campaign<select name="campaign"><option value="">Standalone</option>${state.campaigns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label><label>Title<input name="title" required maxlength="200"></label><label>Content body<textarea name="body" maxlength="5000" required></textarea></label><label>Platform<select name="platform">${["email", "instagram", "linkedin", "youtube", "tiktok", "facebook", "other"].map((p) => `<option>${p}</option>`).join("")}</select></label><button>Save content draft</button></form></section>`;
+    const items = (state.content || []).filter(
+      (c) =>
+        (!product || c.product === product) &&
+        (!c.scheduled || c.scheduled.startsWith(month)),
+    );
+    html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${items.map((c) => `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`).join("") || "<p>No content in this product and reporting month.</p>"}</section>`;
+  }
   $("content").innerHTML = html;
   if ($("profit-report"))
     $("profit-report").onclick = async () => {
@@ -285,6 +306,10 @@ function render() {
             delete data.amount;
           }
           try {
+            if (f.dataset.form === "campaign-brief")
+              data.budget = data.budget === "" ? null : Number(data.budget);
+            if (f.dataset.form === "content-status" && data.scheduled)
+              data.scheduled += ":00Z";
             if (data.events) data.events = JSON.parse(data.events);
             for (const key of ["gross", "refunds", "cents", "fees"])
               if (key in data) data[key] = Number(data[key]);

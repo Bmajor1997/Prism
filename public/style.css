@@ -224,3 +224,12 @@ form {
 a {
   color: #216857;
 }
+
+.content-item {
+  border-top: 1px solid #d3ded8;
+  padding: 18px 0;
+}
+.content-copy {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
