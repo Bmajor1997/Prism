@@ -45,6 +45,8 @@ export function migrate(db) {
  CREATE TABLE ai_usage(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),month TEXT NOT NULL,model TEXT NOT NULL,input_tokens INTEGER,output_tokens INTEGER,cost_micro_usd INTEGER NOT NULL,status TEXT NOT NULL);`,
     `ALTER TABLE integrations ADD COLUMN last_attempt TEXT;
  CREATE TABLE development_snapshots(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,synced TEXT NOT NULL,payload TEXT NOT NULL);`,
+    `CREATE TABLE media_assets(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,tags TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,data BLOB NOT NULL,created TEXT NOT NULL);
+ CREATE INDEX media_product_created ON media_assets(product,created);`,
   ];
   migrations.forEach((sql, i) => {
     if (

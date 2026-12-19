@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 test("unlock, create application and campaign, scope products and record financial data", async ({
@@ -360,4 +361,34 @@ test("product development snapshot renders sampled workflow health and source li
   await expect(
     page.getByRole("heading", { name: "Product development · owner/repo" }),
   ).toHaveCount(0);
+});
+
+test("Studio uploads a validated image and downloads a real export", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  const buffer = await sharp({
+    create: { width: 20, height: 10, channels: 3, background: "#216857" },
+  })
+    .png()
+    .toBuffer();
+  await page.getByLabel("Asset name").fill("Browser image asset");
+  await page
+    .getByLabel("Image file")
+    .setInputFiles({ name: "asset.png", mimeType: "image/png", buffer });
+  await page.getByRole("button", { name: "Upload image" }).click();
+  const asset = page
+    .locator(".asset-item")
+    .filter({ hasText: "Browser image asset" });
+  await expect(asset).toBeVisible();
+  await expect(asset.getByRole("img")).toHaveJSProperty("naturalWidth", 20);
+  const download = page.waitForEvent("download");
+  await asset.getByRole("link", { name: "Download sanitized image" }).click();
+  expect((await download).suggestedFilename()).toBe("prism-asset.webp");
+  await page.getByLabel("Search assets").fill("no matching asset");
+  await expect(asset).not.toBeVisible();
 });

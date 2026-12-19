@@ -365,7 +365,61 @@ function render() {
       })
       .join("");
   }
+  if (page === "Studio") {
+    const options = state.products
+      .filter((p) => !product || p.id === product)
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Image asset library</h3><p>Upload static PNG, JPEG or WebP up to 2 MiB and 16 megapixels. Images are re-encoded, metadata removed, and limited to 2048 pixels on either side. Originals are not retained. Up to 100 assets / 50 MiB per business.</p><form id="asset-upload"><label>Asset product<select name="product">${options}</select></label><label>Asset name<input name="name" maxlength="200" required></label><label>Tags<input name="tags" maxlength="300"></label><label>Image file<input name="file" type="file" accept="image/png,image/jpeg,image/webp" required></label><button>Upload image</button></form><p id="asset-status" role="status"></p><label>Search assets<input id="asset-search" type="search" maxlength="200"></label><div class="asset-grid">${
+      (state.assets || [])
+        .filter((a) => !product || a.product === product)
+        .map(
+          (a) =>
+            `<article class="asset-item" data-asset-text="${esc((a.name + " " + a.tags).toLowerCase())}"><img src="/api/asset?id=${encodeURIComponent(a.id)}" alt="${esc(a.name)}" loading="lazy"><h4>${esc(a.name)}</h4><p>${esc(a.tags)} · ${a.width}×${a.height} · ${a.bytes} bytes</p><a href="/api/asset?id=${encodeURIComponent(a.id)}&download=1">Download sanitized image</a><details><summary>Export crop presets</summary><p>Presets use a center crop; preview before publishing.</p>${["square", "portrait", "landscape"].map((p) => `<a href="/api/asset?id=${encodeURIComponent(a.id)}&preset=${p}&download=1">${p} WebP</a>`).join(" · ")}</details></article>`,
+        )
+        .join("") || "<p>No image assets saved for this product.</p>"
+    }</div></section>`;
+  }
   $("content").innerHTML = html;
+  if ($("asset-upload"))
+    $("asset-upload").onsubmit = async (e) => {
+      e.preventDefault();
+      const values = new FormData(e.target),
+        file = values.get("file");
+      if (file.size > 2 * 1024 * 1024) {
+        $("asset-status").textContent = "Image exceeds 2 MiB.";
+        return;
+      }
+      try {
+        $("asset-status").textContent = "Validating image…";
+        const base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        await api("assets/upload", {
+          product: values.get("product"),
+          name: values.get("name"),
+          tags: values.get("tags"),
+          base64,
+        });
+        await load();
+      } catch (e) {
+        $("asset-status").textContent = e.message;
+      }
+    };
+  if ($("asset-search"))
+    $("asset-search").oninput = (e) =>
+      document
+        .querySelectorAll(".asset-item")
+        .forEach(
+          (item) =>
+            (item.hidden = !item.dataset.assetText.includes(
+              e.target.value.toLowerCase(),
+            )),
+        );
+
   if ($("cost-report"))
     $("cost-report").onclick = async () => {
       try {

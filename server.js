@@ -1,3 +1,4 @@
+import { uploadAsset, assetBytes } from "./assets.js";
 import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
 import {
   createRecurring,
@@ -220,6 +221,21 @@ const server = http.createServer(async (req, res) => {
         return res.end("{}");
       }
       res.setHeader("Content-Type", "application/json");
+      if (req.method === "GET" && url.pathname === "/api/asset") {
+        const data = await assetBytes(
+          db,
+          url.searchParams.get("id"),
+          url.searchParams.get("preset"),
+        );
+        res.setHeader("Content-Type", "image/webp");
+        res.setHeader(
+          "Content-Disposition",
+          url.searchParams.has("download")
+            ? 'attachment; filename="prism-asset.webp"'
+            : "inline",
+        );
+        return res.end(data);
+      }
       if (req.method === "GET" && url.pathname === "/api/report") {
         return res.end(
           JSON.stringify(
@@ -271,6 +287,11 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            assets: db
+              .prepare(
+                "SELECT id,product,name,tags,width,height,bytes,created FROM media_assets ORDER BY created DESC",
+              )
+              .all(),
             development: db
               .prepare(
                 "SELECT product,repository,synced,payload FROM development_snapshots",
@@ -347,7 +368,11 @@ const server = http.createServer(async (req, res) => {
         let body = "";
         for await (const chunk of req) {
           body += chunk;
-          if (body.length > 8192) throw Error("Request too large");
+          if (
+            body.length >
+            (url.pathname === "/api/assets/upload" ? 2900000 : 8192)
+          )
+            throw Error("Request too large");
         }
         const v = JSON.parse(body);
         const id = randomUUID();
@@ -356,7 +381,11 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/ai/conversation") {
+        if (url.pathname === "/api/assets/upload") {
+          const assetId = await uploadAsset(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: assetId }));
+        } else if (url.pathname === "/api/ai/conversation") {
           const conversationId = createConversation(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: conversationId }));
