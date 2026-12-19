@@ -29,6 +29,9 @@ export function migrate(db) {
     `CREATE TABLE brand_kits(product TEXT PRIMARY KEY REFERENCES products(id),color TEXT NOT NULL,typography TEXT NOT NULL,tone TEXT NOT NULL,description TEXT NOT NULL,updated TEXT NOT NULL);
  CREATE TABLE creative_projects(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,format TEXT NOT NULL,script TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'draft',updated TEXT NOT NULL);
  CREATE TABLE creative_scenes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES creative_projects(id),position INTEGER NOT NULL,title TEXT NOT NULL,narration TEXT NOT NULL,duration INTEGER NOT NULL CHECK(duration BETWEEN 1 AND 600),UNIQUE(project,position));`,
+    `CREATE TABLE feedback(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),type TEXT NOT NULL CHECK(type IN ('bug','feature','support','review')),title TEXT NOT NULL,body TEXT NOT NULL,priority TEXT NOT NULL CHECK(priority IN ('low','normal','high','urgent')),status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','triaged','planned','resolved')),source TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
+ CREATE TABLE feedback_notes(id TEXT PRIMARY KEY,feedback TEXT NOT NULL REFERENCES feedback(id),body TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE INDEX feedback_product_status ON feedback(product,status,priority);`,
   ];
   migrations.forEach((sql, i) => {
     if (

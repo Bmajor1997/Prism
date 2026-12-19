@@ -258,7 +258,50 @@ function render() {
     );
     html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${items.map((c) => `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`).join("") || "<p>No content in this product and reporting month.</p>"}</section>`;
   }
+  if (page === "Products") {
+    const options = state.products
+      .filter((p) => !product || p.id === product)
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Customer feedback</h3><p>Record feedback manually with source attribution. Avoid customer secrets and unnecessary personal data. No support messages are sent.</p><form data-form="feedback/create"><label>Feedback product<select name="product">${options}</select></label><label>Feedback type<select name="type">${["bug", "feature", "support", "review"].map((t) => `<option>${t}</option>`).join("")}</select></label><label>Feedback title<input name="title" required maxlength="200"></label><label>Feedback details<textarea name="body" required maxlength="5000"></textarea></label><label>Priority<select name="priority">${["low", "normal", "high", "urgent"].map((t) => `<option ${t === "normal" ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Source reference<input name="source" maxlength="300" placeholder="Review ID, ticket or manual report"></label><button>Record feedback</button></form></section>`;
+    const rows = (state.feedback || []).filter(
+      (f) => !product || f.product === product,
+    );
+    html += `<section class="panel"><h3>Feedback inbox</h3><p>${rows.filter((f) => f.status !== "resolved").length} open · ${rows.filter((f) => f.priority === "urgent" && f.status !== "resolved").length} urgent · ${rows.filter((f) => f.status === "resolved").length} resolved</p><label>Show feedback<select id="feedback-filter"><option value="all">All feedback</option><option value="open">Unresolved</option><option value="urgent">Urgent</option><option value="resolved">Resolved</option></select></label>${
+      rows
+        .map(
+          (f) =>
+            `<article class="feedback-item" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p><form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form><details><summary>Internal notes</summary>${(
+              state.feedbackNotes || []
+            )
+              .filter((n) => n.feedback === f.id)
+              .map(
+                (n) =>
+                  `<p class="content-copy">${esc(n.body)}</p><small>${esc(n.created)}</small>`,
+              )
+              .join(
+                "",
+              )}<form data-form="feedback/note"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Internal note<textarea name="body" maxlength="2000" required></textarea></label><button>Add internal note</button></form></details></article>`,
+        )
+        .join("") || "<p>No customer feedback recorded for this product.</p>"
+    }</section>`;
+  }
   $("content").innerHTML = html;
+  if ($("feedback-filter"))
+    $("feedback-filter").onchange = (e) =>
+      document.querySelectorAll(".feedback-item").forEach((item) => {
+        const choice = e.target.value;
+        item.hidden = !(
+          choice === "all" ||
+          (choice === "open" && item.dataset.feedbackStatus !== "resolved") ||
+          (choice === "resolved" &&
+            item.dataset.feedbackStatus === "resolved") ||
+          (choice === "urgent" &&
+            item.dataset.feedbackPriority === "urgent" &&
+            item.dataset.feedbackStatus !== "resolved")
+        );
+      });
+
   document.querySelectorAll("[data-export]").forEach(
     (button) =>
       (button.onclick = async () => {

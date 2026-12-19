@@ -50,6 +50,34 @@ test("unlock, create application and campaign, scope products and record financi
   await expect(
     page.getByLabel("Product", { exact: true }).first(),
   ).not.toHaveValue("");
+  await page
+    .getByLabel("Feedback title", { exact: true })
+    .fill("Urgent browser bug");
+  await page
+    .getByLabel("Feedback details")
+    .fill("The customer cannot complete checkout.");
+  await page.getByLabel("Priority", { exact: true }).selectOption("urgent");
+  await page.getByRole("button", { name: "Record feedback" }).click();
+  const feedback = page
+    .locator(".feedback-item")
+    .filter({ hasText: "Urgent browser bug" });
+  await expect(feedback).toContainText("urgent");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Customer feedback needs attention: Urgent browser bug",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await feedback.getByLabel("Feedback status").selectOption("resolved");
+  await feedback.getByRole("button", { name: "Update feedback" }).click();
+  await expect(feedback).toContainText("resolved");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Customer feedback needs attention: Urgent browser bug",
+    }),
+  ).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("status")).toContainText("Unlock");
 });

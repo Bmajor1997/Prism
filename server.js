@@ -1,3 +1,4 @@
+import { createFeedback, updateFeedback, addFeedbackNote } from "./feedback.js";
 import {
   saveBrand,
   createProject,
@@ -245,6 +246,12 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            feedback: db
+              .prepare("SELECT * FROM feedback ORDER BY updated DESC")
+              .all(),
+            feedbackNotes: db
+              .prepare("SELECT * FROM feedback_notes ORDER BY created")
+              .all(),
             brands: db.prepare("SELECT * FROM brand_kits").all(),
             creativeProjects: db
               .prepare("SELECT * FROM creative_projects ORDER BY updated DESC")
@@ -292,7 +299,15 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/studio/brand") {
+        if (url.pathname === "/api/feedback/create") {
+          const feedbackId = createFeedback(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: feedbackId }));
+        } else if (url.pathname === "/api/feedback/update") {
+          updateFeedback(db, v);
+        } else if (url.pathname === "/api/feedback/note") {
+          addFeedbackNote(db, v);
+        } else if (url.pathname === "/api/studio/brand") {
           saveBrand(db, v);
         } else if (url.pathname === "/api/studio/create") {
           const projectId = createProject(db, v);
