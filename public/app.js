@@ -46,7 +46,7 @@ async function load() {
         .join("");
     $("product").value = selected;
     $("status").textContent =
-      `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscribers unavailable`;
+      `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscription coverage: observed webhooks only`;
     render();
     if (!$("ai-panel").hidden) renderAI();
   } catch (e) {
@@ -141,6 +141,12 @@ function render() {
     rows
       .filter((e) => e.date.startsWith(prefix) && e.kind === kind)
       .reduce((n, e) => n + e.cents, 0);
+  const subscriptionProducts = (state.subscriptions?.products || []).filter(
+    (s) => !product || s.product === product,
+  );
+  const payingObserved = subscriptionProducts.some((s) => s.paying !== null)
+    ? subscriptionProducts.reduce((n, s) => n + (s.paying ?? 0), 0)
+    : null;
   const revenue = sum(month, "revenue"),
     profit = revenue - sum(month, "expense");
   const products = `<section class="panel"><h3>Applications</h3><div class="products">${state.products.map((p) => `<button data-product="${esc(p.id)}">◈ ${esc(p.name)}<br><small>Open product headquarters →</small></button>`).join("")}</div><form data-form="products"><label>Application name<input name="name" required maxlength="80"></label><button>Add Application</button></form></section>`;
@@ -148,7 +154,11 @@ function render() {
   let html = "";
   if (["Home", "Products", "Finance", "Intelligence"].includes(page)) {
     html = `<div class="cards">${[
-      ["Paying subscribers", "Unavailable", "Connect a subscription provider"],
+      [
+        "Paying subscriptions",
+        payingObserved === null ? "Unavailable" : String(payingObserved),
+        "Observed production records only · not unique customers",
+      ],
       ["Monthly revenue", money(revenue), "Recorded revenue · USD"],
       [
         "Actual annual revenue",
@@ -425,6 +435,9 @@ function render() {
         .join("") ||
       "<p>Record a usage cost owned by Prism itself before allocating it.</p>"
     }</section>`;
+  }
+  if (page === "Products" || page === "Finance") {
+    html += `<section class="panel"><h3>Subscription visibility</h3><p>${esc(state.subscriptions?.coverage || "No lifecycle records available.")}</p><p>Current observed state as of ${esc(state.subscriptions?.asOf || "unavailable")}; independent of historical reporting month.</p><div class="table-scroll"><table><caption>Observed subscription lifecycle by product</caption><thead><tr><th scope="col">Product</th><th scope="col">Paying</th><th scope="col">Trials</th><th scope="col">Cancelling</th><th scope="col">Expired</th><th scope="col">Billing issues</th></tr></thead><tbody>${subscriptionProducts.map((s) => `<tr><th scope="row">${esc(state.products.find((p) => p.id === s.product)?.name || s.product)}</th><td>${s.paying === null ? "Unavailable" : s.paying}</td><td>${s.trials === null ? "Unavailable" : s.trials}</td><td>${s.observed ? s.cancelling : "Unavailable"}</td><td>${s.observed ? s.expired : "Unavailable"}</td><td>${s.observed ? s.billingIssues : "Unavailable"}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
   $("content").innerHTML = html;
   if ($("chart-form"))

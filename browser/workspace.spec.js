@@ -505,3 +505,53 @@ test("revenue chart accepts custom ranges and reports unavailable periods honest
     page.getByRole("heading", { name: "Applications" }),
   ).toBeVisible();
 });
+
+test("subscription cards show partial observed counts and unavailable unobserved products", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    state.subscriptions = {
+      asOf: "2026-12-18T12:00:00Z",
+      coverage: "Observed production records only; not reconciled.",
+      products: state.products.map((p) => ({
+        product: p.id,
+        observed: p.id === "relish" ? 3 : 0,
+        paying: p.id === "relish" ? 2 : null,
+        trials: p.id === "relish" ? 1 : null,
+        cancelling: 0,
+        expired: 0,
+        billingIssues: 0,
+      })),
+    };
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await expect(
+    page
+      .locator(".card")
+      .filter({ hasText: "Paying subscriptions" })
+      .locator("strong"),
+  ).toHaveText("2");
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await expect(
+    page.getByRole("table", {
+      name: "Observed subscription lifecycle by product",
+    }),
+  ).toContainText("Unavailable");
+  await page
+    .getByLabel("Product", { exact: true })
+    .first()
+    .selectOption("votic");
+  await expect(
+    page
+      .locator(".card")
+      .filter({ hasText: "Paying subscriptions" })
+      .locator("strong"),
+  ).toHaveText("Unavailable");
+});

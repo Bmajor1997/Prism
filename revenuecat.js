@@ -1,3 +1,4 @@
+import { updateSubscription } from "./subscriptions.js";
 export function normalize(event) {
   if (
     !event ||
@@ -62,6 +63,7 @@ export function ingest(db, product, event) {
         row.currency,
         row.basis,
       );
+    updateSubscription(db, product, event);
     db.exec("COMMIT");
     return row;
   } catch (e) {

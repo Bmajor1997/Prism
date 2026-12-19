@@ -1,3 +1,4 @@
+import { subscriptionSummary } from "./subscriptions.js";
 import { saveAllocation } from "./allocations.js";
 import { readSettings, saveSettings } from "./settings.js";
 import { uploadAsset, assetBytes } from "./assets.js";
@@ -289,6 +290,7 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            subscriptions: subscriptionSummary(db),
             sharedCosts: db
               .prepare(
                 "SELECT id,category,supplier,cents,reference,date FROM cost_usage WHERE product IS NULL ORDER BY date DESC",

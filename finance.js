@@ -1,3 +1,4 @@
+import { updateSubscription } from "./subscriptions.js";
 import { allocationSummary } from "./allocations.js";
 import { normalize } from "./revenuecat.js";
 import { validDate } from "./domain.js";
@@ -9,6 +10,7 @@ export function importHistory(db, product, events) {
   try {
     let inserted = 0;
     for (const { event, row } of rows) {
+      updateSubscription(db, product, event);
       const seen = db
         .prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)")
         .run(product, event.id);
