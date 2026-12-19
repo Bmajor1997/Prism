@@ -286,6 +286,30 @@ function render() {
         .join("") || "<p>No customer feedback recorded for this product.</p>"
     }</section>`;
   }
+  if (page === "Intelligence") {
+    const options = state.products
+      .filter((p) => !product || p.id === product)
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Research and competitors</h3><p>Record sources and separate verified observations from estimates and AI interpretations. Verification labels are your own assessment; Prism does not verify claims automatically.</p><form data-form="intelligence/note"><label>Research product<select name="product">${options}</select></label><label>Note kind<select name="kind"><option>research</option><option>competitor</option></select></label><label>Research title<input name="title" required maxlength="200"></label><label>Research findings<textarea name="body" required maxlength="5000"></textarea></label><label>Source URL<input name="source" type="url" maxlength="2000"></label><label>Evidence label<select name="evidence"><option>unverified</option><option>verified</option><option>estimate</option><option>ai</option></select></label><button>Save research note</button></form>${(
+      state.research || []
+    )
+      .filter((r) => !product || r.product === product)
+      .map(
+        (r) =>
+          `<article class="research-note"><h4>${esc(r.title)}</h4><p>${esc(r.kind)} · ${esc(r.evidence)} · ${esc(r.updated)}</p><p class="content-copy">${esc(r.body)}</p>${r.source ? `<a href="${esc(r.source)}" target="_blank" rel="noreferrer">Open source</a>` : "<p>No source supplied.</p>"}</article>`,
+      )
+      .join("")}</section>`;
+    html += `<section class="panel"><h3>Growth experiments</h3><p>Track a hypothesis and success metric. Results are observations; no statistical significance is inferred.</p><form data-form="intelligence/experiment"><label>Experiment product<select name="product">${options}</select></label><label>Experiment title<input name="title" maxlength="200" required></label><label>Hypothesis<textarea name="hypothesis" maxlength="2000" required></textarea></label><label>Success metric<input name="metric" maxlength="200" required></label><button>Create experiment</button></form>${(
+      state.experiments || []
+    )
+      .filter((e) => !product || e.product === product)
+      .map(
+        (e) =>
+          `<article class="growth-experiment"><h4>${esc(e.title)}</h4><p>${esc(e.hypothesis)}</p><p>Success metric: ${esc(e.metric)}</p><p>Current status: ${esc(e.status)}</p><form data-form="intelligence/result"><input type="hidden" name="id" value="${esc(e.id)}"><input type="hidden" name="product" value="${esc(e.product)}"><label>Experiment status<select name="status" aria-label="Experiment status">${["planned", "running", "completed", "stopped"].map((status) => `<option ${status === e.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><label>Results<textarea name="result" aria-label="Results" maxlength="3000">${esc(e.result)}</textarea></label><button>Save experiment results</button></form></article>`,
+      )
+      .join("")}</section>`;
+  }
   $("content").innerHTML = html;
   if ($("feedback-filter"))
     $("feedback-filter").onchange = (e) =>

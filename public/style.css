@@ -264,3 +264,9 @@ ol {
   border-left: 3px solid #aa4537;
   padding-left: 16px;
 }
+
+.research-note,
+.growth-experiment {
+  border-top: 1px solid #ccd8d0;
+  padding: 18px 0;
+}

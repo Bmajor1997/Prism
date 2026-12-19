@@ -1,3 +1,8 @@
+import {
+  createNote,
+  createExperiment,
+  updateExperiment,
+} from "./intelligence.js";
 import { createFeedback, updateFeedback, addFeedbackNote } from "./feedback.js";
 import {
   saveBrand,
@@ -246,6 +251,12 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            research: db
+              .prepare("SELECT * FROM intelligence_notes ORDER BY updated DESC")
+              .all(),
+            experiments: db
+              .prepare("SELECT * FROM growth_experiments ORDER BY updated DESC")
+              .all(),
             feedback: db
               .prepare("SELECT * FROM feedback ORDER BY updated DESC")
               .all(),
@@ -299,7 +310,17 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/feedback/create") {
+        if (url.pathname === "/api/intelligence/note") {
+          const noteId = createNote(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: noteId }));
+        } else if (url.pathname === "/api/intelligence/experiment") {
+          const experimentId = createExperiment(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: experimentId }));
+        } else if (url.pathname === "/api/intelligence/result") {
+          updateExperiment(db, v);
+        } else if (url.pathname === "/api/feedback/create") {
           const feedbackId = createFeedback(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: feedbackId }));

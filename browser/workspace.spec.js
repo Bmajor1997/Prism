@@ -154,3 +154,44 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   expect(exported.scenes[0].narration).toBe("Welcome to Prism.");
   expect(exported.mediaRendered).toBe(false);
 });
+
+test("Intelligence saves research and experiment observations", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Intelligence", exact: true }).click();
+  await page
+    .getByLabel("Research title")
+    .fill("Browser competitor observation");
+  await page
+    .getByLabel("Research findings")
+    .fill("Public pricing needs further investigation.");
+  await page.getByLabel("Source URL").fill("https://example.com/pricing");
+  await page.getByRole("button", { name: "Save research note" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser competitor observation" }),
+  ).toBeVisible();
+  await page.getByLabel("Experiment title").fill("Browser positioning test");
+  await page
+    .getByLabel("Hypothesis", { exact: true })
+    .fill("Clearer copy improves signups.");
+  await page.getByLabel("Success metric").fill("Signup conversion");
+  await page.getByRole("button", { name: "Create experiment" }).click();
+  const experiment = page
+    .locator(".growth-experiment")
+    .filter({ hasText: "Browser positioning test" });
+  await expect(experiment).toBeVisible();
+  await experiment
+    .getByLabel("Experiment status", { exact: true })
+    .selectOption("completed");
+  await experiment
+    .getByLabel("Results", { exact: true })
+    .fill("Observed no change; no significance claim.");
+  await experiment
+    .getByRole("button", { name: "Save experiment results" })
+    .click();
+  await expect(experiment.getByText("Current status: completed")).toBeVisible();
+});

@@ -32,6 +32,9 @@ export function migrate(db) {
     `CREATE TABLE feedback(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),type TEXT NOT NULL CHECK(type IN ('bug','feature','support','review')),title TEXT NOT NULL,body TEXT NOT NULL,priority TEXT NOT NULL CHECK(priority IN ('low','normal','high','urgent')),status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','triaged','planned','resolved')),source TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
  CREATE TABLE feedback_notes(id TEXT PRIMARY KEY,feedback TEXT NOT NULL REFERENCES feedback(id),body TEXT NOT NULL,created TEXT NOT NULL);
  CREATE INDEX feedback_product_status ON feedback(product,status,priority);`,
+    `CREATE TABLE intelligence_notes(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT NOT NULL CHECK(kind IN ('research','competitor')),title TEXT NOT NULL,body TEXT NOT NULL,source TEXT NOT NULL,evidence TEXT NOT NULL CHECK(evidence IN ('unverified','verified','estimate','ai')),updated TEXT NOT NULL);
+ CREATE TABLE growth_experiments(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,hypothesis TEXT NOT NULL,metric TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'planned',result TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL);
+ CREATE INDEX intelligence_product_kind ON intelligence_notes(product,kind);`,
   ];
   migrations.forEach((sql, i) => {
     if (
