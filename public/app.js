@@ -1,3 +1,8 @@
+import { monthRange, revenueReport } from "./reporting.js";
+let chartGrain = "daily",
+  chartRange = "month",
+  chartStart = "",
+  chartEnd = "";
 import { searchRecords, compareProducts } from "./discovery.js";
 let hosted = false;
 let token = "",
@@ -154,24 +159,7 @@ function render() {
         (a) =>
           `<article class="card">${a[0]}<strong>${a[1]}</strong><small>${a[2]}</small></article>`,
       )
-      .join(
-        "",
-      )}</div><section class="panel"><h3>Revenue performance</h3><p>Daily recorded revenue · ${esc(month)} · comparisons unavailable</p><svg viewBox="0 0 900 190" role="img" aria-label="Daily revenue bar chart">${Array.from(
-      { length: 31 },
-      (_, i) => {
-        const v = sum(month + "-" + String(i + 1).padStart(2, "0"), "revenue");
-        const max = Math.max(
-          1,
-          ...Array.from({ length: 31 }, (_, j) =>
-            sum(month + "-" + String(j + 1).padStart(2, "0"), "revenue"),
-          ),
-        );
-        const h = (v / max) * 150;
-        return `<rect x="${i * 29}" y="${170 - h}" width="18" height="${h}" fill="#388776"><title>Day ${i + 1}: ${money(v)}</title></rect>`;
-      },
-    ).join(
-      "",
-    )}</svg>${rows.length ? "" : "<p>No financial records yet. Add records in Finance.</p>"}</section>`;
+      .join("")}</div>${revenueChart(state.entries, product, month)}`;
     if (page !== "Finance") html += products;
     if (page === "Finance")
       html += `<section class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
@@ -433,6 +421,17 @@ function render() {
     }</section>`;
   }
   $("content").innerHTML = html;
+  if ($("chart-form"))
+    $("chart-form").onsubmit = (e) => {
+      e.preventDefault();
+      const values = new FormData(e.target);
+      chartGrain = values.get("grain");
+      chartRange = values.get("range");
+      chartStart = values.get("start");
+      chartEnd = values.get("end");
+      render();
+    };
+
   if ($("asset-upload"))
     $("asset-upload").onsubmit = async (e) => {
       e.preventDefault();
@@ -879,3 +878,45 @@ $("open-notifications").onclick = () => {
   notificationHistory();
   $("notification-dialog").showModal();
 };
+
+function revenueChart(entries, product, month) {
+  let report, error;
+  try {
+    let range = monthRange(month);
+    if (chartRange === "year")
+      range = {
+        start: month.slice(0, 4) + "-01-01",
+        end: month.slice(0, 4) + "-12-31",
+      };
+    if (chartRange === "custom") range = { start: chartStart, end: chartEnd };
+    report = revenueReport(entries, { product, ...range, grain: chartGrain });
+  } catch (e) {
+    error = e.message;
+  }
+  const controls = `<form id="chart-form"><label>Chart granularity<select name="grain" aria-label="Chart granularity">${["daily", "weekly", "monthly", "annual"].map((value) => `<option ${value === chartGrain ? "selected" : ""}>${value}</option>`).join("")}</select></label><label>Chart date range<select name="range" aria-label="Chart date range">${[
+    ["month", "Reporting month"],
+    ["year", "Reporting year"],
+    ["custom", "Custom range"],
+  ]
+    .map(
+      ([value, label]) =>
+        `<option value="${value}" ${value === chartRange ? "selected" : ""}>${label}</option>`,
+    )
+    .join(
+      "",
+    )}</select></label><label>Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label>Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button>Apply chart range</button></form>`;
+  if (error)
+    return `<section class="panel"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
+  const max = Math.max(1, ...report.buckets.map((b) => b.cents ?? 0)),
+    width = 900 / report.buckets.length;
+  return `<section class="panel"><h3>Revenue performance</h3>${controls}<p>${esc(report.start)} to ${esc(report.end)} · ${esc(chartGrain)} · ${esc(report.coverage)}</p><p id="revenue-range-total">Selected recorded revenue: ${report.total === null ? "Unavailable" : money(report.total)}</p><p>Previous ${esc(report.previousStart)} to ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} · Change: ${report.change === null ? "Unavailable" : money(report.change)}${report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)"}</p><p>Chart controls affect this chart only; metric cards and finance forms still use the reporting month.</p><svg viewBox="0 0 900 190" role="img" aria-label="Recorded revenue performance chart">${report.buckets
+    .map((b, i) => {
+      const height = ((b.cents ?? 0) / max) * 150;
+      return b.cents === null
+        ? ""
+        : `<rect x="${i * width + width * 0.1}" y="${170 - height}" width="${width * 0.8}" height="${Math.max(height, 2)}" fill="#388776" tabindex="0" aria-label="${esc(b.label)}: ${money(b.cents)}"><title>${esc(b.label)}: ${money(b.cents)} · ${b.records} records</title></rect>`;
+    })
+    .join(
+      "",
+    )}</svg><details><summary>Accessible chart data</summary><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+}

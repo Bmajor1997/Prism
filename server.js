@@ -690,6 +690,7 @@ const server = http.createServer(async (req, res) => {
       "/": "index.html",
       "/app.js": "app.js",
       "/discovery.js": "discovery.js",
+      "/reporting.js": "reporting.js",
       "/style.css": "style.css",
     }[url.pathname];
     if (!file) {

@@ -467,3 +467,31 @@ test("shared invoice allocation persists and conserves the original expense", as
   expect((await relish.json()).allocatedSharedCosts).toBe(51);
   expect((await votic.json()).allocatedSharedCosts).toBe(50);
 });
+
+test("revenue chart accepts custom ranges and reports unavailable periods honestly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page
+    .getByLabel("Chart date range", { exact: true })
+    .selectOption("custom");
+  await page.getByLabel("Chart start", { exact: true }).fill("2026-12-18");
+  await page.getByLabel("Chart end", { exact: true }).fill("2026-12-18");
+  await page.getByRole("button", { name: "Apply chart range" }).click();
+  await expect(page.locator("#revenue-range-total")).toContainText("$125.50");
+  await page
+    .getByLabel("Chart granularity", { exact: true })
+    .selectOption("annual");
+  await page.getByLabel("Chart start", { exact: true }).fill("2098-01-01");
+  await page.getByLabel("Chart end", { exact: true }).fill("2098-12-31");
+  await page.getByRole("button", { name: "Apply chart range" }).click();
+  await expect(page.locator("#revenue-range-total")).toContainText(
+    "Unavailable",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Applications" }),
+  ).toBeVisible();
+});
