@@ -48,6 +48,7 @@ export function migrate(db) {
     `CREATE TABLE media_assets(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,tags TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,data BLOB NOT NULL,created TEXT NOT NULL);
  CREATE INDEX media_product_created ON media_assets(product,created);`,
     `CREATE TABLE workspace_settings(id INTEGER PRIMARY KEY CHECK(id=1),value TEXT NOT NULL);`,
+    `CREATE TABLE shared_allocations(cost TEXT NOT NULL REFERENCES cost_usage(id),product TEXT NOT NULL REFERENCES products(id),bps INTEGER NOT NULL CHECK(bps BETWEEN 1 AND 10000),PRIMARY KEY(cost,product));`,
   ];
   migrations.forEach((sql, i) => {
     if (

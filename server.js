@@ -1,3 +1,4 @@
+import { saveAllocation } from "./allocations.js";
 import { readSettings, saveSettings } from "./settings.js";
 import { uploadAsset, assetBytes } from "./assets.js";
 import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
@@ -288,6 +289,14 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            sharedCosts: db
+              .prepare(
+                "SELECT id,category,supplier,cents,reference,date FROM cost_usage WHERE product IS NULL ORDER BY date DESC",
+              )
+              .all(),
+            sharedAllocations: db
+              .prepare("SELECT * FROM shared_allocations")
+              .all(),
             settings: readSettings(db),
             assets: db
               .prepare(
@@ -383,7 +392,9 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/settings") {
+        if (url.pathname === "/api/costs/allocate") {
+          saveAllocation(db, v);
+        } else if (url.pathname === "/api/settings") {
           saveSettings(db, v);
         } else if (url.pathname === "/api/assets/upload") {
           const assetId = await uploadAsset(db, v);

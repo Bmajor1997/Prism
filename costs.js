@@ -1,3 +1,4 @@
+import { allocationSummary } from "./allocations.js";
 import { randomUUID } from "node:crypto";
 import { validDate } from "./domain.js";
 import { notify } from "./notifications.js";
@@ -118,14 +119,28 @@ export function costSummary(db, month, product) {
       "SELECT cents FROM entries WHERE kind='expense' AND date LIKE ? AND (?='' OR product=?)",
     )
     .all(month + "%", product, product);
+  const allocation = allocationSummary(db, month);
+  const allocated = product
+    ? allocation.rows
+        .filter((r) => r.product === product)
+        .reduce((n, r) => n + r.cents, 0)
+    : 0;
   const total =
+    allocated +
     usage.reduce((n, r) => n + r.cents, 0) +
     manual.reduce((n, r) => n + r.cents, 0);
   const budgets = db
     .prepare("SELECT * FROM cost_budgets WHERE month=?")
     .all(month)
     .map((b) => {
+      const allocatedForScope =
+        b.scope === "prism"
+          ? -allocation.total
+          : allocation.rows
+              .filter((r) => r.product === b.scope)
+              .reduce((n, r) => n + r.cents, 0);
       const actual =
+        allocatedForScope +
         db
           .prepare(
             "SELECT COALESCE(sum(cents),0) n FROM cost_usage WHERE date LIKE ? AND ((?='prism' AND product IS NULL) OR product=?)",
@@ -157,6 +172,15 @@ export function costSummary(db, month, product) {
     prismOwnCosts: usage
       .filter((r) => r.product === null)
       .reduce((n, r) => n + r.cents, 0),
+    allocatedSharedCosts: allocated,
+    allocationRows: allocation.rows.filter(
+      (r) => !product || r.product === product,
+    ),
+    unallocatedPrismCosts: product
+      ? 0
+      : usage
+          .filter((r) => r.product === null)
+          .reduce((n, r) => n + r.cents, 0) - allocation.total,
     usage,
     budgets,
     basis:

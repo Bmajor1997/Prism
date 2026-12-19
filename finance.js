@@ -1,3 +1,4 @@
+import { allocationSummary } from "./allocations.js";
 import { normalize } from "./revenuecat.js";
 import { validDate } from "./domain.js";
 export function importHistory(db, product, events) {
@@ -82,6 +83,11 @@ export function financials(db, month, product) {
       "SELECT COALESCE(sum(cents),0) n FROM cost_usage WHERE date LIKE ? AND (?='' OR product=?)",
     )
     .get(month + "%", product, product).n;
+  const allocatedSharedCosts = product
+    ? allocationSummary(db, month)
+        .rows.filter((r) => r.product === product)
+        .reduce((n, r) => n + r.cents, 0)
+    : 0;
   const fees = payouts.reduce((n, r) => n + r.fees, 0);
   const checks = db
     .prepare(
@@ -113,9 +119,10 @@ export function financials(db, month, product) {
     refunds,
     recordedExpenses: expenses,
     recordedUsageCosts: usageCosts,
+    allocatedSharedCosts,
     recordedFees: fees,
     estimatedProfitBeforeTax: ledger.length
-      ? gross - refunds - expenses - fees - usageCosts
+      ? gross - refunds - expenses - fees - usageCosts - allocatedSharedCosts
       : null,
     paidOut: payouts.reduce((n, r) => n + r.cents, 0),
     checks,

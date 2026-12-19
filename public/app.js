@@ -414,6 +414,24 @@ function render() {
         .join("") || "<p>No image assets saved for this product.</p>"
     }</div></section>`;
   }
+  if (page === "Finance") {
+    html += `<section class="panel"><h3>Shared expense allocation</h3><p>Allocate a recorded Prism invoice across products. Percentages must total 100%; cent rounding is deterministic. Allocations change product reporting, not combined business costs. All shared invoices are shown regardless of the product filter.</p>${
+      (state.sharedCosts || [])
+        .map(
+          (cost) =>
+            `<article class="shared-cost"><h4>${esc(cost.reference)}</h4><p>${esc(cost.supplier)} · ${money(cost.cents)} · ${esc(cost.date)}</p><form data-form="costs/allocate"><input type="hidden" name="id" value="${esc(cost.id)}">${state.products
+              .map((p) => {
+                const allocation = (state.sharedAllocations || []).find(
+                  (a) => a.cost === cost.id && a.product === p.id,
+                );
+                return `<label>${esc(p.name)} allocation (%)<input name="share_${esc(p.id)}" type="number" min="0" max="100" step="0.01" value="${allocation ? allocation.bps / 100 : 0}"></label>`;
+              })
+              .join("")}<button>Save allocation</button></form></article>`,
+        )
+        .join("") ||
+      "<p>Record a usage cost owned by Prism itself before allocating it.</p>"
+    }</section>`;
+  }
   $("content").innerHTML = html;
   if ($("asset-upload"))
     $("asset-upload").onsubmit = async (e) => {
@@ -589,6 +607,19 @@ function render() {
               data.scheduled += ":00Z";
             if (f.dataset.form === "costs/usage")
               data.units = data.units === "" ? null : Number(data.units);
+            if (f.dataset.form === "costs/allocate") {
+              data.shares = Object.entries(data)
+                .filter(
+                  ([key, value]) =>
+                    key.startsWith("share_") && Number(value) > 0,
+                )
+                .map(([key, value]) => ({
+                  product: key.slice(6),
+                  bps: Math.round(Number(value) * 100),
+                }));
+              for (const key of Object.keys(data))
+                if (key.startsWith("share_")) delete data[key];
+            }
             if (data.events) data.events = JSON.parse(data.events);
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);

@@ -432,3 +432,38 @@ test("workspace settings persist and notification history includes resolved feed
   await expect(page.locator("#settings-status")).toContainText("saved");
   await page.getByRole("button", { name: "Close settings" }).click();
 });
+
+test("shared invoice allocation persists and conserves the original expense", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  const usage = page.locator('form[data-form="costs/usage"]');
+  await usage.getByLabel("Supplier").fill("Shared hosting provider");
+  await usage.getByLabel("Recorded cost (USD cents)").fill("101");
+  await usage.getByLabel("Invoice reference").fill("Browser shared invoice");
+  await usage.getByLabel("Cost date").fill("2026-12-18");
+  await usage.getByRole("button", { name: "Record usage cost" }).click();
+  const invoice = page
+    .locator(".shared-cost")
+    .filter({ hasText: "Browser shared invoice" });
+  await expect(invoice).toBeVisible();
+  await invoice.getByLabel("Relish allocation (%)", { exact: true }).fill("50");
+  await invoice.getByLabel("Votic allocation (%)", { exact: true }).fill("50");
+  const saved = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/allocate"),
+  );
+  await invoice.getByRole("button", { name: "Save allocation" }).click();
+  expect((await saved).ok()).toBeTruthy();
+  const relish = await page.request.get(
+    "/api/costs?month=2026-12&product=relish",
+  );
+  const votic = await page.request.get(
+    "/api/costs?month=2026-12&product=votic",
+  );
+  expect((await relish.json()).allocatedSharedCosts).toBe(51);
+  expect((await votic.json()).allocatedSharedCosts).toBe(50);
+});
