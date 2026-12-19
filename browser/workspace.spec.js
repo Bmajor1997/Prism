@@ -298,3 +298,66 @@ test("Prism AI saves conversation notes without a configured paid provider", asy
     page.getByRole("heading", { name: "Prism AI", exact: true }),
   ).toBeVisible();
 });
+
+test("product development snapshot renders sampled workflow health and source links", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    state.development = [
+      {
+        product: "relish",
+        repository: "owner/repo",
+        synced: "2026-12-18T12:00:00Z",
+        snapshot: {
+          health: "attention",
+          coverage: "Recent public samples only.",
+          pulls: [
+            {
+              id: "1",
+              title: "Review launch change",
+              url: "https://github.com/owner/repo/pull/1",
+              state: "open",
+              draft: true,
+            },
+          ],
+          issues: [],
+          workflows: [
+            {
+              id: "2",
+              title: "Release checks",
+              url: "https://github.com/owner/repo/actions/runs/2",
+              status: "completed",
+              conclusion: "failure",
+            },
+          ],
+        },
+      },
+    ];
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product development · owner/repo" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Workflow health: attention/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review launch change" }),
+  ).toHaveAttribute("href", "https://github.com/owner/repo/pull/1");
+  await expect(
+    page.getByRole("link", { name: "Release checks" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Product", { exact: true })
+    .first()
+    .selectOption("votic");
+  await expect(
+    page.getByRole("heading", { name: "Product development · owner/repo" }),
+  ).toHaveCount(0);
+});

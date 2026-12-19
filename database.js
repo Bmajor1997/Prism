@@ -43,6 +43,8 @@ export function migrate(db) {
     `CREATE TABLE ai_conversations(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),title TEXT NOT NULL,created TEXT NOT NULL);
  CREATE TABLE ai_messages(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),role TEXT NOT NULL CHECK(role IN ('user','assistant')),body TEXT NOT NULL,created TEXT NOT NULL);
  CREATE TABLE ai_usage(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),month TEXT NOT NULL,model TEXT NOT NULL,input_tokens INTEGER,output_tokens INTEGER,cost_micro_usd INTEGER NOT NULL,status TEXT NOT NULL);`,
+    `ALTER TABLE integrations ADD COLUMN last_attempt TEXT;
+ CREATE TABLE development_snapshots(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,synced TEXT NOT NULL,payload TEXT NOT NULL);`,
   ];
   migrations.forEach((sql, i) => {
     if (

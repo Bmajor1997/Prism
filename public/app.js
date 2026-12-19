@@ -208,13 +208,13 @@ function render() {
         .join("") || "<p>No authenticated RevenueCat deliveries received.</p>"
     }</section>`;
   if (page === "Products" || page === "Intelligence") {
-    html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases. Latest 30 releases per repository; manual sync.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
+    html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases, pull requests, issues and workflow samples. Manual sync; five-minute cooldown after each attempt.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
       state.integrations || []
     )
       .filter((i) => !product || i.product === product)
       .map(
         (i) =>
-          `<article><h4>${esc(i.repository)}</h4><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync releases</button></form></article>`,
+          `<article><h4>${esc(i.repository)}</h4><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync development activity</button></form></article>`,
       )
       .join("")}${(state.events || [])
       .filter((e) => !product || e.product === product)
@@ -346,6 +346,24 @@ function render() {
       )
       .join("")}</section>`;
     html += `<section class="panel"><h3>Operating costs and budgets</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
+  }
+  if (page === "Products" || page === "Intelligence") {
+    html += (state.development || [])
+      .filter((d) => !product || d.product === product)
+      .map((d) => {
+        const snapshot = d.snapshot;
+        return `<section class="panel"><h3>Product development · ${esc(d.repository)}</h3><p>Workflow health: ${esc(snapshot.health.replaceAll("_", " "))} · Snapshot ${esc(d.synced)}</p><p>${esc(snapshot.coverage)} This is observational data, not a deployment or test-quality guarantee.</p>${[
+          ["Open pull requests (sample)", snapshot.pulls],
+          ["Open issues (sample)", snapshot.issues],
+          ["Recent workflow runs", snapshot.workflows],
+        ]
+          .map(
+            ([title, rows]) =>
+              `<h4>${title}</h4><ul>${rows.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.title)}</a> · ${esc(r.status || r.state)} ${esc(r.conclusion || "")} ${r.draft ? "· draft" : ""}</li>`).join("") || "<li>No records returned in this snapshot.</li>"}</ul>`,
+          )
+          .join("")}</section>`;
+      })
+      .join("");
   }
   $("content").innerHTML = html;
   if ($("cost-report"))

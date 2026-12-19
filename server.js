@@ -31,7 +31,7 @@ import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
 import { ingest, report } from "./revenuecat.js";
 import { migrate } from "./database.js";
-import { releases } from "./github.js";
+import { developmentSnapshot, validRepository } from "./github.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -271,6 +271,16 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            development: db
+              .prepare(
+                "SELECT product,repository,synced,payload FROM development_snapshots",
+              )
+              .all()
+              .map((row) => ({
+                ...row,
+                snapshot: JSON.parse(row.payload),
+                payload: undefined,
+              })),
             ai: {
               enabled: aiConfig().enabled,
               model: aiConfig().model,
@@ -504,14 +514,13 @@ const server = http.createServer(async (req, res) => {
             JSON.stringify({ webhook: "/webhooks/revenuecat/" + connectorId }),
           );
         } else if (url.pathname === "/api/integrations/github") {
-          if (
-            typeof v.repository !== "string" ||
-            !/^[-a-zA-Z0-9_.]+\/[-a-zA-Z0-9_.]+$/.test(v.repository)
-          )
-            throw Error("Invalid repository");
+          if (!validRepository(v.repository)) throw Error("Invalid repository");
           db.prepare(
             "INSERT INTO integrations(product,repository) VALUES (?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,last_sync=NULL,error=NULL",
           ).run(v.product, v.repository);
+          db.prepare("DELETE FROM development_snapshots WHERE product=?").run(
+            v.product,
+          );
           db.prepare("DELETE FROM development_events WHERE product=?").run(
             v.product,
           );
@@ -521,16 +530,36 @@ const server = http.createServer(async (req, res) => {
             .get(v.product);
           if (!integration) throw Error("Missing integration");
           if (
-            integration.last_sync &&
-            Date.now() - Date.parse(integration.last_sync) < 60000
+            integration.last_attempt &&
+            Date.now() - Date.parse(integration.last_attempt) < 300000
           ) {
             res.writeHead(429);
             return res.end("{}");
           }
           try {
-            const events = await releases(integration.repository);
+            db.prepare(
+              "UPDATE integrations SET last_attempt=? WHERE product=?",
+            ).run(new Date().toISOString(), v.product);
+            const snapshot = await developmentSnapshot(integration.repository);
+            const events = snapshot.releases;
             db.exec("BEGIN IMMEDIATE");
             try {
+              if (
+                db
+                  .prepare(
+                    "SELECT repository FROM integrations WHERE product=?",
+                  )
+                  .get(v.product)?.repository !== integration.repository
+              )
+                throw Error("Integration changed during synchronization");
+              db.prepare(
+                "INSERT INTO development_snapshots VALUES (?,?,?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,synced=excluded.synced,payload=excluded.payload",
+              ).run(
+                v.product,
+                integration.repository,
+                new Date().toISOString(),
+                JSON.stringify(snapshot),
+              );
               for (const event of events)
                 db.prepare(
                   "INSERT INTO development_events VALUES (?,?,?,?,?) ON CONFLICT(product,source_id) DO UPDATE SET title=excluded.title,url=excluded.url,published=excluded.published",
