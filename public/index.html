@@ -16,7 +16,8 @@
       <header>
         <span>BUSINESS OVERVIEW</span>
         <div>
-          <button id="logout">Lock workspace</button
+          <button id="open-search">Search · Ctrl K</button
+          ><button id="logout">Lock workspace</button
           ><button id="theme">Change theme</button
           ><button id="login">Unlock workspace</button>
         </div>
@@ -76,6 +77,23 @@
       </section>
       <div id="content"></div>
     </main>
+    <dialog id="search-dialog" aria-labelledby="search-heading">
+      <h2 id="search-heading">Search Prism</h2>
+      <p>
+        Search saved records in this business. Use the product selector to
+        narrow results.
+      </p>
+      <label
+        >Search records<input
+          id="search-query"
+          type="search"
+          maxlength="200"
+          autocomplete="off"
+      /></label>
+      <p id="search-summary" role="status">Enter at least two characters.</p>
+      <div id="search-results"></div>
+      <form method="dialog"><button>Close search</button></form>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

@@ -270,3 +270,38 @@ ol {
   border-top: 1px solid #ccd8d0;
   padding: 18px 0;
 }
+
+dialog {
+  max-width: 720px;
+  width: calc(100% - 32px);
+  max-height: 85vh;
+  border: 1px solid #aabeb3;
+  border-radius: 12px;
+  padding: 24px;
+  color: #182326;
+}
+dialog::backdrop {
+  background: rgb(10 30 25 / 55%);
+}
+.search-result {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin: 8px 0;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.dark dialog {
+  background: #233632;
+  color: #e7eeea;
+}
+header > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+header {
+  gap: 16px;
+  flex-wrap: wrap;
+}

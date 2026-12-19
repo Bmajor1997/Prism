@@ -195,3 +195,35 @@ test("Intelligence saves research and experiment observations", async ({
     .click();
   await expect(experiment.getByText("Current status: completed")).toBeVisible();
 });
+
+test("global keyboard search navigates scoped records and comparison preserves unavailable data", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await page.keyboard.press("Control+k");
+  await expect(
+    page.getByRole("dialog", { name: "Search Prism" }),
+  ).toBeVisible();
+  await page.getByLabel("Search records").fill("Studio browser film");
+  await page
+    .getByRole("button", { name: /Studio browser film · Creative project/ })
+    .click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Studio browser film" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Intelligence", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product comparison" }),
+  ).toBeVisible();
+  const table = page.getByRole("table", {
+    name: "Monthly manual financial comparison",
+  });
+  await expect(table).toContainText("Unavailable");
+  await page.getByRole("button", { name: "Search · Ctrl K" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});

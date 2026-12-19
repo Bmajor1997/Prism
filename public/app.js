@@ -1,3 +1,4 @@
+import { searchRecords, compareProducts } from "./discovery.js";
 let hosted = false;
 let token = "",
   state = { products: [], entries: [], campaigns: [] },
@@ -310,6 +311,10 @@ function render() {
       )
       .join("")}</section>`;
   }
+  if (page === "Intelligence") {
+    const comparison = compareProducts(state.products, state.entries, month);
+    html += `<section class="panel"><h3>Product comparison</h3><p>Manual USD records for ${esc(month)}. All products are shown for comparison, independently of the global product filter. Missing records are unavailable. These totals exclude the separate RevenueCat ledger and taxes.</p><div class="table-scroll"><table><caption>Monthly manual financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Revenue</th><th scope="col">Expenses</th><th scope="col">Estimated profit</th></tr></thead><tbody>${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
+  }
   $("content").innerHTML = html;
   if ($("feedback-filter"))
     $("feedback-filter").onchange = (e) =>
@@ -471,3 +476,59 @@ fetch("/api/config")
       load();
     }
   });
+
+function search() {
+  const results = searchRecords(
+    state,
+    $("search-query").value,
+    $("product").value,
+  );
+  $("search-summary").textContent =
+    $("search-query").value.trim().length < 2
+      ? "Enter at least two characters."
+      : results.length
+        ? `${results.length} results (up to 30 shown)`
+        : "No matching saved records.";
+  $("search-results").replaceChildren();
+  for (const result of results) {
+    const button = document.createElement("button");
+    button.className = "search-result";
+    button.textContent =
+      result.title +
+      " · " +
+      result.type +
+      " · " +
+      (state.products.find((p) => p.id === result.product)?.name || "Product");
+    button.onclick = () => {
+      $("search-dialog").close();
+      $("product").value = result.product;
+      page = result.page;
+      render();
+      const heading = [
+        ...document.querySelectorAll("#content h3,#content h4"),
+      ].find((h) => h.textContent === result.title);
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+        heading.scrollIntoView({ block: "center", behavior: "instant" });
+      } else {
+        $("content").tabIndex = -1;
+        $("content").focus();
+      }
+    };
+    $("search-results").append(button);
+  }
+}
+$("open-search").onclick = () => {
+  $("search-query").value = "";
+  search();
+  $("search-dialog").showModal();
+  $("search-query").focus();
+};
+$("search-query").oninput = search;
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (!$("search-dialog").open) $("open-search").click();
+  }
+});
