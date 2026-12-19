@@ -407,6 +407,8 @@ function render() {
               if (key in data) data[key] = Number(data[key]);
             await api(f.dataset.form, data);
             await load();
+            $("status").textContent =
+              "Local records loaded · Saved " + f.dataset.form;
           } catch (e) {
             $("status").textContent = e.message;
           }

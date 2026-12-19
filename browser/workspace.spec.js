@@ -125,6 +125,7 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
     .getByLabel("Script", { exact: true })
     .fill("A clearer business perspective.");
   await project.getByRole("button", { name: "Save script" }).click();
+  await expect(page.getByRole("status")).toContainText("Saved studio/project");
   await expect(project.getByLabel("Script", { exact: true })).toHaveValue(
     "A clearer business perspective.",
   );
