@@ -326,3 +326,26 @@ header {
 .asset-item p {
   overflow-wrap: anywhere;
 }
+
+.compact main {
+  padding-top: 18px;
+}
+.compact .panel,
+.compact .card {
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.notification-item {
+  padding: 14px 0;
+  border-bottom: 1px solid #ccd8d0;
+}
+fieldset {
+  border: 1px solid #aabeb3;
+  border-radius: 7px;
+}
+dialog form {
+  margin: 16px 0;
+}
+dialog input[type="checkbox"] {
+  width: auto;
+}

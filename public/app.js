@@ -92,6 +92,34 @@ $("nav").onclick = (e) => {
   }
 };
 function render() {
+  const preferences = state.settings || {};
+  document.body.classList.toggle("compact", preferences.compact === true);
+  if (preferences.theme)
+    document.body.classList.toggle(
+      "dark",
+      preferences.theme === "dark" ||
+        (preferences.theme === "system" &&
+          matchMedia("(prefers-color-scheme: dark)").matches),
+    );
+  $("open-notifications").textContent =
+    "Notifications" +
+    ((state.notifications || []).filter(
+      (n) =>
+        n.active &&
+        !n.read &&
+        !n.dismissed &&
+        preferences[n.severity] !== false,
+    ).length
+      ? " · " +
+        (state.notifications || []).filter(
+          (n) =>
+            n.active &&
+            !n.read &&
+            !n.dismissed &&
+            preferences[n.severity] !== false,
+        ).length
+      : "");
+
   document
     .querySelectorAll("[data-page]")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === page));
@@ -148,7 +176,10 @@ function render() {
     if (page === "Finance")
       html += `<section class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
   }
-  if (page === "Home" || page === "Marketing")
+  if (
+    (page === "Home" && state.settings?.marketing !== false) ||
+    page === "Marketing"
+  )
     html += `<section class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
@@ -186,12 +217,15 @@ function render() {
       })
       .join("");
   }
-  if (page === "Home")
+  if (page === "Home" && state.settings?.activity !== false)
     html += `<section class="panel"><h3>Priority activity</h3>${
       (state.notifications || [])
         .filter(
           (n) =>
-            !n.dismissed && n.active && (!product || n.product === product),
+            !n.dismissed &&
+            n.active &&
+            state.settings?.[n.severity] !== false &&
+            (!product || n.product === product),
         )
         .map(
           (n) =>
@@ -736,3 +770,81 @@ function renderAI() {
       }
     };
 }
+
+$("open-settings").onclick = () => {
+  const form = $("settings-form"),
+    preferences = state.settings || {
+      theme: "system",
+      marketing: true,
+      activity: true,
+      compact: false,
+      warning: true,
+      critical: true,
+      info: true,
+    };
+  for (const [key, value] of Object.entries(preferences)) {
+    const input = form.elements.namedItem(key);
+    if (!input) continue;
+    if (input.type === "checkbox") input.checked = value;
+    else input.value = value;
+  }
+  $("settings-status").textContent = "";
+  $("settings-dialog").showModal();
+};
+$("settings-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const values = new FormData(e.target),
+    preferences = { theme: values.get("theme") };
+  for (const key of [
+    "marketing",
+    "activity",
+    "compact",
+    "warning",
+    "critical",
+    "info",
+  ])
+    preferences[key] = values.has(key);
+  try {
+    await api("settings", preferences);
+    await load();
+    $("settings-status").textContent = "Workspace settings saved.";
+  } catch (e) {
+    $("settings-status").textContent = e.message;
+  }
+};
+function notificationHistory() {
+  const product = $("product").value;
+  const rows = (state.notifications || []).filter(
+    (n) => !product || n.product === product,
+  );
+  $("notification-history").innerHTML =
+    rows
+      .map(
+        (n) =>
+          `<article class="notification-item"><h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(n.updated)}</p><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
+      )
+      .join("") || "<p>No notification history for this product.</p>";
+  $("notification-history")
+    .querySelectorAll("[data-notification]")
+    .forEach(
+      (button) =>
+        (button.onclick = async () => {
+          try {
+            await api("notifications", {
+              key: button.dataset.notification,
+              product: button.dataset.product,
+              action: button.dataset.action,
+            });
+            await load();
+            notificationHistory();
+            $("notification-status").textContent = "Notification updated.";
+          } catch (e) {
+            $("notification-status").textContent = e.message;
+          }
+        }),
+    );
+}
+$("open-notifications").onclick = () => {
+  notificationHistory();
+  $("notification-dialog").showModal();
+};

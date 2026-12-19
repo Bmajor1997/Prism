@@ -1,3 +1,4 @@
+import { readSettings, saveSettings } from "./settings.js";
 import { uploadAsset, assetBytes } from "./assets.js";
 import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
 import {
@@ -287,6 +288,7 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            settings: readSettings(db),
             assets: db
               .prepare(
                 "SELECT id,product,name,tags,width,height,bytes,created FROM media_assets ORDER BY created DESC",
@@ -381,7 +383,9 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/assets/upload") {
+        if (url.pathname === "/api/settings") {
+          saveSettings(db, v);
+        } else if (url.pathname === "/api/assets/upload") {
           const assetId = await uploadAsset(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: assetId }));

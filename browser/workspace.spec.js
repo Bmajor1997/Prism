@@ -392,3 +392,43 @@ test("Studio uploads a validated image and downloads a real export", async ({
   await page.getByLabel("Search assets").fill("no matching asset");
   await expect(asset).not.toBeVisible();
 });
+
+test("workspace settings persist and notification history includes resolved feedback", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Saved theme", { exact: true }).selectOption("dark");
+  await page.getByLabel("Show Home marketing summary").uncheck();
+  await page.getByRole("button", { name: "Save workspace settings" }).click();
+  await expect(page.locator("#settings-status")).toContainText("saved");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(page.locator("body")).toHaveClass(/dark/);
+  await expect(
+    page.getByRole("heading", { name: "Marketing workspace" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Revenue performance" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Notification history" }),
+  ).toBeVisible();
+  await expect(page.locator("#notification-history")).toContainText(
+    "Urgent browser bug",
+  );
+  await expect(page.locator("#notification-history")).toContainText("Resolved");
+  await page.getByRole("button", { name: "Close notifications" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel("Saved theme", { exact: true })).toHaveValue(
+    "dark",
+  );
+  await page.getByLabel("Saved theme", { exact: true }).selectOption("system");
+  await page.getByLabel("Show Home marketing summary").check();
+  await page.getByRole("button", { name: "Save workspace settings" }).click();
+  await expect(page.locator("#settings-status")).toContainText("saved");
+  await page.getByRole("button", { name: "Close settings" }).click();
+});

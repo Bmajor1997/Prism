@@ -16,7 +16,9 @@
       <header>
         <span>BUSINESS OVERVIEW</span>
         <div>
-          <button id="open-ai">Prism AI</button
+          <button id="open-settings">Settings</button
+          ><button id="open-notifications">Notifications</button
+          ><button id="open-ai">Prism AI</button
           ><button id="open-search">Search · Ctrl K</button
           ><button id="logout">Lock workspace</button
           ><button id="theme">Change theme</button
@@ -100,6 +102,49 @@
       <p id="search-summary" role="status">Enter at least two characters.</p>
       <div id="search-results"></div>
       <form method="dialog"><button>Close search</button></form>
+    </dialog>
+    <dialog id="settings-dialog" aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Workspace settings</h2>
+      <p>
+        Saved for this business. Core metrics, revenue chart and applications
+        remain on Home.
+      </p>
+      <form id="settings-form">
+        <label
+          >Saved theme<select name="theme" aria-label="Saved theme">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select></label
+        ><label
+          ><input name="marketing" type="checkbox" />Show Home marketing
+          summary</label
+        ><label
+          ><input name="activity" type="checkbox" />Show Home priority
+          activity</label
+        ><label><input name="compact" type="checkbox" />Compact spacing</label>
+        <fieldset>
+          <legend>Home alert visibility</legend>
+          <label><input name="critical" type="checkbox" />Critical alerts</label
+          ><label><input name="warning" type="checkbox" />Warning alerts</label
+          ><label
+            ><input name="info" type="checkbox" />Informational alerts</label
+          >
+        </fieldset>
+        <button>Save workspace settings</button>
+      </form>
+      <p id="settings-status" role="status"></p>
+      <form method="dialog"><button>Close settings</button></form>
+    </dialog>
+    <dialog id="notification-dialog" aria-labelledby="notification-heading">
+      <h2 id="notification-heading">Notification history</h2>
+      <p>
+        Latest 100 stored alerts in the selected product. History includes
+        resolved and dismissed alerts regardless of Home visibility preferences.
+      </p>
+      <div id="notification-history"></div>
+      <p id="notification-status" role="status"></p>
+      <form method="dialog"><button>Close notifications</button></form>
     </dialog>
     <script type="module" src="/app.js"></script>
   </body>
