@@ -1,3 +1,4 @@
+import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
 import {
   createRecurring,
   postRecurring,
@@ -87,7 +88,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/config") {
       res.setHeader("Content-Type", "application/json");
-      return res.end(JSON.stringify({ hosted }));
+      return res.end(JSON.stringify({ hosted, aiEnabled: aiConfig().enabled }));
     }
     if (
       url.pathname.startsWith("/webhooks/revenuecat/") &&
@@ -270,6 +271,19 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            ai: {
+              enabled: aiConfig().enabled,
+              model: aiConfig().model,
+              conversations: db
+                .prepare("SELECT * FROM ai_conversations ORDER BY created DESC")
+                .all(),
+              messages: db
+                .prepare("SELECT * FROM ai_messages ORDER BY rowid")
+                .all(),
+              usage: db
+                .prepare("SELECT * FROM ai_usage ORDER BY rowid DESC LIMIT 30")
+                .all(),
+            },
             recurring: db
               .prepare("SELECT * FROM recurring_expenses ORDER BY name")
               .all(),
@@ -332,7 +346,15 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/costs/recurring") {
+        if (url.pathname === "/api/ai/conversation") {
+          const conversationId = createConversation(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: conversationId }));
+        } else if (url.pathname === "/api/ai/note") {
+          saveNote(db, v);
+        } else if (url.pathname === "/api/ai/ask") {
+          return res.end(JSON.stringify(await ask(db, v)));
+        } else if (url.pathname === "/api/costs/recurring") {
           const expenseId = createRecurring(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: expenseId }));

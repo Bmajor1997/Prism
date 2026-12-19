@@ -40,6 +40,9 @@ export function migrate(db) {
  CREATE TABLE cost_usage(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),category TEXT NOT NULL,supplier TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),units INTEGER,reference TEXT NOT NULL,date TEXT NOT NULL,UNIQUE(product,reference));
  CREATE UNIQUE INDEX prism_usage_reference ON cost_usage(reference) WHERE product IS NULL;
  CREATE TABLE cost_budgets(scope TEXT NOT NULL,month TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),PRIMARY KEY(scope,month));`,
+    `CREATE TABLE ai_conversations(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),title TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE ai_messages(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),role TEXT NOT NULL CHECK(role IN ('user','assistant')),body TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE ai_usage(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),month TEXT NOT NULL,model TEXT NOT NULL,input_tokens INTEGER,output_tokens INTEGER,cost_micro_usd INTEGER NOT NULL,status TEXT NOT NULL);`,
   ];
   migrations.forEach((sql, i) => {
     if (

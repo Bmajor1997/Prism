@@ -269,3 +269,32 @@ test("recurring expense posts exactly once and appears in recorded costs", async
   );
   expect((await after.json()).total).toBe(500);
 });
+
+test("Prism AI saves conversation notes without a configured paid provider", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Prism AI", exact: true }).click();
+  await page.getByLabel("Conversation title").fill("Browser business ideas");
+  await page.getByRole("button", { name: "Create conversation" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser business ideas" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Message", { exact: true })
+    .fill("Draft a launch plan later.");
+  await page.getByRole("button", { name: "Save local note" }).click();
+  await expect(
+    page.getByText("Draft a launch plan later.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Ask Prism AI" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Prism AI", exact: true }),
+  ).toBeVisible();
+});

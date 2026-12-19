@@ -43,6 +43,7 @@ async function load() {
     $("status").textContent =
       `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscribers unavailable`;
     render();
+    if (!$("ai-panel").hidden) renderAI();
   } catch (e) {
     $("status").textContent = e.message;
   }
@@ -68,7 +69,10 @@ $("login").onclick = () => {
     });
 };
 $("theme").onclick = () => document.body.classList.toggle("dark");
-$("product").onchange = render;
+$("product").onchange = () => {
+  render();
+  if (!$("ai-panel").hidden) renderAI();
+};
 $("month").onchange = render;
 const pages = [
   "Home",
@@ -580,3 +584,83 @@ document.addEventListener("keydown", (event) => {
     if (!$("search-dialog").open) $("open-search").click();
   }
 });
+
+let aiConversation = "";
+$("open-ai").onclick = () => {
+  $("ai-panel").hidden = !$("ai-panel").hidden;
+  if (!$("ai-panel").hidden) {
+    renderAI();
+    $("ai-panel").scrollIntoView({ block: "start" });
+  }
+};
+function renderAI() {
+  const data = state.ai || {
+    enabled: false,
+    conversations: [],
+    messages: [],
+    usage: [],
+  };
+  const product = $("product").value;
+  const conversations = data.conversations.filter(
+    (c) => !product || c.product === product,
+  );
+  const current = conversations.find((c) => c.id === aiConversation);
+  $("ai-panel").innerHTML =
+    `<h2 id="ai-heading">Prism AI</h2><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>${
+      current
+        ? `<h3>${esc(current.title)}</h3>${data.messages
+            .filter((m) => m.conversation === current.id)
+            .map(
+              (m) =>
+                `<article><h4>${m.role === "assistant" ? "Prism AI · generated reply" : "You · saved note/message"}</h4><p class="content-copy">${esc(m.body)}</p></article>`,
+            )
+            .join(
+              "",
+            )}<form id="ai-message"><label>Message<textarea name="body" maxlength="3000" required></textarea></label><label><input name="authorize" type="checkbox">Authorize sending conversation text to the configured provider; API charges may apply</label><button name="action" value="note">Save local note</button><button name="action" value="ask" ${!data.enabled ? "disabled" : ""}>Ask Prism AI</button></form>`
+        : ""
+    }<h3>Recent usage</h3>${
+      data.usage
+        .slice(0, 10)
+        .map(
+          (u) =>
+            `<p>${esc(u.model)} · ${esc(u.status)} · ${u.input_tokens ?? "unknown"} input / ${u.output_tokens ?? "unknown"} output tokens · $${(u.cost_micro_usd / 1000000).toFixed(6)} ${u.status !== "completed" ? "reserved estimate" : ""}</p>`,
+        )
+        .join("") || "<p>No provider requests recorded.</p>"
+    }<p id="ai-status" role="status"></p>`;
+  $("ai-create").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const result = await api(
+        "ai/conversation",
+        Object.fromEntries(new FormData(e.target)),
+      );
+      aiConversation = result.id;
+      await load();
+    } catch (e) {
+      $("ai-status").textContent = e.message;
+    }
+  };
+  $("ai-conversation").onchange = (e) => {
+    aiConversation = e.target.value;
+    renderAI();
+  };
+  if ($("ai-message"))
+    $("ai-message").onsubmit = async (e) => {
+      e.preventDefault();
+      const values = Object.fromEntries(new FormData(e.target));
+      try {
+        $("ai-status").textContent = "Saving/requesting…";
+        const action = e.submitter.value;
+        await api("ai/" + action, {
+          id: current.id,
+          product: current.product || "",
+          body: values.body,
+          authorize: values.authorize === "on",
+        });
+        await load();
+      } catch (e) {
+        $("ai-status").textContent =
+          e.message + " Provider calls are never retried automatically.";
+      }
+    };
+}
