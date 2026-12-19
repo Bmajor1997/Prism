@@ -1,3 +1,4 @@
+import { refreshHealth, updateNotification } from "./notifications.js";
 import { firebaseProject } from "./firebase.js";
 import { importHistory, payout, financials } from "./finance.js";
 import { identity } from "./identity.js";
@@ -90,6 +91,11 @@ const server = http.createServer(async (req, res) => {
         connector.tenant === "legacy" ? null : connector.tenant,
       );
       ingest(tenantDB, connector.product, event);
+      tenantDB
+        .prepare(
+          "INSERT INTO webhook_health VALUES (?,?,1) ON CONFLICT(product) DO UPDATE SET last_received=excluded.last_received,deliveries=webhook_health.deliveries+1",
+        )
+        .run(connector.product, new Date().toISOString());
       return res.end("{}");
     }
     if (url.pathname.startsWith("/api/")) {
@@ -212,12 +218,19 @@ const server = http.createServer(async (req, res) => {
         );
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
+        refreshHealth(db);
         const products = db.prepare("SELECT * FROM products").all();
         const entries = db.prepare("SELECT * FROM entries").all();
         const campaigns = db.prepare("SELECT * FROM campaigns").all();
         return res.end(
           JSON.stringify({
             products,
+            notifications: db
+              .prepare(
+                "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
+              )
+              .all(),
+            webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
             integrations: db.prepare("SELECT * FROM integrations").all(),
@@ -255,7 +268,9 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/integrations/firebase") {
+        if (url.pathname === "/api/notifications") {
+          updateNotification(db, v.key, v.product, v.action);
+        } else if (url.pathname === "/api/integrations/firebase") {
           if (
             !vault ||
             !/^[a-f0-9]{64}$/.test(vault) ||

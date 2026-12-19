@@ -157,8 +157,26 @@ function render() {
     html =
       '<section class="panel"><h3>Prism Studio</h3><p>Creative production is planned. No media generation providers are connected.</p></section>';
   if (page === "Home")
-    html +=
-      '<section class="panel"><h3>Priority activity</h3><p>No external activity sources connected.</p></section>';
+    html += `<section class="panel"><h3>Priority activity</h3>${
+      (state.notifications || [])
+        .filter(
+          (n) =>
+            !n.dismissed && n.active && (!product || n.product === product),
+        )
+        .map(
+          (n) =>
+            `<article><h4>${esc(n.title)}</h4><p>${esc(n.severity)} · ${n.read ? "Read" : "Unread"} · ${esc(n.updated)}</p><form data-form="notifications"><input type="hidden" name="key" value="${esc(n.key)}"><input type="hidden" name="product" value="${esc(n.product)}"><label>Notification action<select name="action"><option value="read">Mark read</option><option value="dismiss">Dismiss</option></select></label><button>Update notification</button></form></article>`,
+        )
+        .join("") || "<p>No active integration alerts.</p>"
+    }<h4>RevenueCat delivery health</h4>${
+      (state.webhookHealth || [])
+        .filter((h) => !product || h.product === product)
+        .map(
+          (h) =>
+            `<p>${esc(state.products.find((p) => p.id === h.product)?.name || h.product)} · Last delivery ${esc(h.last_received)} · ${h.deliveries} authenticated requests (includes retries)</p>`,
+        )
+        .join("") || "<p>No authenticated RevenueCat deliveries received.</p>"
+    }</section>`;
   if (page === "Products" || page === "Intelligence") {
     html += `<section class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases. Latest 30 releases per repository; manual sync.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
       state.integrations || []
