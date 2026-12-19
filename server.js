@@ -1,3 +1,9 @@
+import {
+  addContact,
+  updateConsent,
+  saveEmailTemplate,
+  draftFromTemplate,
+} from "./audience.js";
 import { subscriptionSummary } from "./subscriptions.js";
 import { saveAllocation } from "./allocations.js";
 import { readSettings, saveSettings } from "./settings.js";
@@ -290,6 +296,15 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            contacts: db
+              .prepare("SELECT * FROM audience_contacts ORDER BY created DESC")
+              .all(),
+            consentEvents: db
+              .prepare("SELECT * FROM consent_events ORDER BY created")
+              .all(),
+            emailTemplates: db
+              .prepare("SELECT * FROM email_templates ORDER BY created DESC")
+              .all(),
             subscriptions: subscriptionSummary(db),
             sharedCosts: db
               .prepare(
@@ -394,7 +409,21 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/costs/allocate") {
+        if (url.pathname === "/api/audience/contact") {
+          const contactId = addContact(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contactId }));
+        } else if (url.pathname === "/api/audience/consent") {
+          updateConsent(db, v);
+        } else if (url.pathname === "/api/audience/template") {
+          const templateId = saveEmailTemplate(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: templateId }));
+        } else if (url.pathname === "/api/audience/draft") {
+          const contentId = draftFromTemplate(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contentId }));
+        } else if (url.pathname === "/api/costs/allocate") {
           saveAllocation(db, v);
         } else if (url.pathname === "/api/settings") {
           saveSettings(db, v);

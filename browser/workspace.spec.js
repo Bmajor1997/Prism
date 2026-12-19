@@ -555,3 +555,44 @@ test("subscription cards show partial observed counts and unavailable unobserved
       .locator("strong"),
   ).toHaveText("Unavailable");
 });
+
+test("email preparation records consent and creates a template-based draft without sending", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await page.getByLabel("Contact email").fill("browser@example.com");
+  await page.getByLabel("Audience tags").fill("beta");
+  await page.getByRole("button", { name: "Add audience contact" }).click();
+  const contact = page
+    .locator(".audience-contact")
+    .filter({ hasText: "browser@example.com" });
+  await expect(contact).toBeVisible();
+  await contact
+    .getByLabel("New consent status", { exact: true })
+    .selectOption("subscribed");
+  await contact.getByLabel("New consent source").fill("Test permission form");
+  const consent = page.waitForResponse((r) =>
+    r.url().endsWith("/api/audience/consent"),
+  );
+  await contact.getByRole("button", { name: "Record consent change" }).click();
+  expect((await consent).ok()).toBeTruthy();
+  await expect(contact.locator("p").first()).toContainText("subscribed");
+  await page.getByLabel("Email template name").fill("Browser welcome template");
+  await page.getByLabel("Email subject").fill("Browser welcome subject");
+  await page.getByLabel("Email template body").fill("Welcome to our product.");
+  await page.getByRole("button", { name: "Save email template" }).click();
+  const template = page
+    .locator(".email-template")
+    .filter({ hasText: "Browser welcome template" });
+  await expect(template).toBeVisible();
+  await template.getByRole("button", { name: "Create email draft" }).click();
+  await expect(
+    page
+      .locator(".content-item")
+      .filter({ hasText: "Browser welcome subject" }),
+  ).toContainText("draft");
+});

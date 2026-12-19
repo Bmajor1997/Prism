@@ -439,7 +439,59 @@ function render() {
   if (page === "Products" || page === "Finance") {
     html += `<section class="panel"><h3>Subscription visibility</h3><p>${esc(state.subscriptions?.coverage || "No lifecycle records available.")}</p><p>Current observed state as of ${esc(state.subscriptions?.asOf || "unavailable")}; independent of historical reporting month.</p><div class="table-scroll"><table><caption>Observed subscription lifecycle by product</caption><thead><tr><th scope="col">Product</th><th scope="col">Paying</th><th scope="col">Trials</th><th scope="col">Cancelling</th><th scope="col">Expired</th><th scope="col">Billing issues</th></tr></thead><tbody>${subscriptionProducts.map((s) => `<tr><th scope="row">${esc(state.products.find((p) => p.id === s.product)?.name || s.product)}</th><td>${s.paying === null ? "Unavailable" : s.paying}</td><td>${s.trials === null ? "Unavailable" : s.trials}</td><td>${s.observed ? s.cancelling : "Unavailable"}</td><td>${s.observed ? s.expired : "Unavailable"}</td><td>${s.observed ? s.billingIssues : "Unavailable"}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
+  if (page === "Marketing") {
+    const options = state.products
+      .filter((p) => !product || p.id === product)
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    const contacts = (state.contacts || []).filter(
+      (c) => !product || c.product === product,
+    );
+    html += `<section class="panel"><h3>Email audience</h3><p>Manual contacts and consent records only. No email is sent. Consent labels are your recorded evidence, not verified permission or deliverability.</p><form data-form="audience/contact"><label>Contact product<select name="product">${options}</select></label><label>Contact email<input name="email" type="email" required maxlength="254"></label><label>Contact name<input name="name" maxlength="200"></label><label>Audience tags<input name="tags" maxlength="300" placeholder="launch,beta"></label><label>Initial consent<select name="status" aria-label="Initial consent"><option>pending</option><option>subscribed</option><option>unsubscribed</option></select></label><label>Consent source<input name="source" maxlength="500" placeholder="Form reference or permission record"></label><button>Add audience contact</button></form><p>${contacts.filter((c) => c.status === "subscribed").length} subscribed · ${contacts.filter((c) => c.status === "pending").length} pending · ${contacts.filter((c) => c.status === "unsubscribed").length} unsubscribed</p><label>Segment tag<input id="audience-tag" type="search" placeholder="Exact tag, e.g. beta"></label><label>Consent filter<select id="audience-status" aria-label="Consent filter"><option value="">All consent states</option><option>subscribed</option><option>pending</option><option>unsubscribed</option></select></label><p id="audience-count" role="status"></p>${contacts
+      .map(
+        (c) =>
+          `<article class="audience-contact" data-tags="${esc(c.tags)}" data-consent="${esc(c.status)}"><h4>${esc(c.email)}</h4><p>${esc(c.name)} · ${esc(c.status)} · ${esc(c.tags)}</p><form data-form="audience/consent"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>New consent status<select name="status" aria-label="New consent status">${["pending", "subscribed", "unsubscribed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><label>New consent source<input name="source" maxlength="500"></label><button>Record consent change</button></form><details><summary>Consent history</summary>${(
+            state.consentEvents || []
+          )
+            .filter((e) => e.contact === c.id)
+            .map(
+              (e) =>
+                `<p>${esc(e.status)} · ${esc(e.source || "No source recorded")} · ${esc(e.created)}</p>`,
+            )
+            .join("")}</details></article>`,
+      )
+      .join("")}</section>`;
+    html += `<section class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label><label>Email template name<input name="name" maxlength="200" required></label><label>Email subject<input name="subject" maxlength="200" required></label><label>Email template body<textarea name="body" maxlength="4000" required></textarea></label><button>Save email template</button></form>${(
+      state.emailTemplates || []
+    )
+      .filter((t) => !product || t.product === product)
+      .map(
+        (t) =>
+          `<article class="email-template"><h4>${esc(t.name)}</h4><p>${esc(t.subject)}</p><p class="content-copy">${esc(t.body)}</p><form data-form="audience/draft"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="product" value="${esc(t.product)}"><button>Create email draft</button></form></article>`,
+      )
+      .join("")}</section>`;
+  }
   $("content").innerHTML = html;
+  if ($("audience-tag")) {
+    const filter = () => {
+      const tag = $("audience-tag").value.trim().toLowerCase(),
+        status = $("audience-status").value;
+      let count = 0;
+      document.querySelectorAll(".audience-contact").forEach((item) => {
+        item.hidden = !!(
+          (tag && !item.dataset.tags.split(",").includes(tag)) ||
+          (status && item.dataset.consent !== status)
+        );
+        if (!item.hidden) count++;
+      });
+      $("audience-count").textContent =
+        count + " matching contacts; no delivery is scheduled.";
+    };
+    $("audience-tag").oninput = filter;
+    $("audience-status").onchange = filter;
+    filter();
+  }
+
   if ($("chart-form"))
     $("chart-form").onsubmit = (e) => {
       e.preventDefault();

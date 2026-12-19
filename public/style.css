@@ -349,3 +349,12 @@ dialog form {
 dialog input[type="checkbox"] {
   width: auto;
 }
+
+.audience-contact,
+.email-template {
+  border-top: 1px solid #ccd8d0;
+  padding: 18px 0;
+}
+.audience-contact h4 {
+  overflow-wrap: anywhere;
+}
