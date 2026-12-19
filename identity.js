@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
 import { digest, equal, passwordHash, verify } from "./security.js";
+import { authLimiter } from "./auth-limits.js";
 export function identity(directory, hosted) {
   const db = new DatabaseSync(directory + "/identity.sqlite");
   db.exec(
     `CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,recovery TEXT NOT NULL);CREATE TABLE IF NOT EXISTS login_sessions(hash TEXT PRIMARY KEY,user TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS connectors(id TEXT PRIMARY KEY,tenant TEXT NOT NULL,product TEXT NOT NULL,secret TEXT NOT NULL,app TEXT NOT NULL,UNIQUE(tenant,product));PRAGMA foreign_keys=ON;`,
   );
-  const attempts = new Map();
+  const allowAttempt = authLimiter(process.env.PRISM_TRUSTED_PROXY_IPS);
   const cookie = (res, value, age) =>
     res.setHeader(
       "Set-Cookie",
@@ -48,14 +49,7 @@ export function identity(directory, hosted) {
         res.end("{}");
         return true;
       }
-      const ip = req.socket.remoteAddress;
-      const bucket = attempts.get(ip) || { n: 0, end: Date.now() + 60000 };
-      if (bucket.end < Date.now()) {
-        bucket.n = 0;
-        bucket.end = Date.now() + 60000;
-      }
-      attempts.set(ip, bucket);
-      if (++bucket.n > 10) {
+      if (!allowAttempt(req, path)) {
         res.writeHead(429);
         res.end("{}");
         return true;

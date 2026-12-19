@@ -11,6 +11,74 @@ test.afterEach(async ({ context }) => {
     reusableCookies = cookies;
 });
 
+test("financial responses stay with their selected context and newest request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  for (const [endpoint, button, output] of [
+    ["report", "provider-report", "report-output"],
+    ["financials", "profit-report", "profit-output"],
+    ["costs", "cost-report", "cost-output"],
+  ]) {
+    let release, arrived;
+    const waiting = new Promise((resolve) => {
+      arrived = resolve;
+    });
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/" + endpoint + "?*", async (route) => {
+      arrived();
+      await gate;
+      await route.fulfill({ json: { marker: "old-context" } });
+    });
+    await page.locator("#" + button).click();
+    await waiting;
+    await page.locator("#month").fill("2026-01");
+    await page.locator("#month").dispatchEvent("change");
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/" + endpoint,
+    );
+    release();
+    await response;
+    await expect(page.locator("#" + output)).toBeEmpty();
+    await page.unroute("**/api/" + endpoint + "?*");
+
+    let count = 0;
+    const firstWaiting = new Promise((resolve) => {
+      arrived = resolve;
+    });
+    const firstGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/" + endpoint + "?*", async (route) => {
+      const current = ++count;
+      if (current === 1) {
+        arrived();
+        await firstGate;
+      }
+      await route.fulfill({
+        json: { marker: current === 1 ? "older" : "newest" },
+      });
+    });
+    await page.locator("#" + button).click();
+    await firstWaiting;
+    await page.locator("#" + button).click();
+    await expect(page.locator("#" + output)).toContainText("newest");
+    const oldResponse = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/" + endpoint,
+    );
+    release();
+    await oldResponse;
+    await expect(page.locator("#" + output)).toContainText("newest");
+    await page.unroute("**/api/" + endpoint + "?*");
+  }
+});
+
 test("unlock, create application and campaign, scope products and record financial data", async ({
   page,
 }) => {

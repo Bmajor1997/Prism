@@ -42,7 +42,7 @@ import {
   transitionContent,
 } from "./marketing.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
-import { firebaseProject } from "./firebase.js";
+import { syncFirebase } from "./firebase.js";
 import { importHistory, payout, financials } from "./finance.js";
 import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
@@ -536,32 +536,7 @@ const server = http.createServer(async (req, res) => {
             "INSERT INTO firebase_connections(product,project,credential) VALUES (?,?,?) ON CONFLICT(product) DO UPDATE SET project=excluded.project,credential=excluded.credential,last_sync=NULL,status='not_synced',snapshot=NULL",
           ).run(v.product, v.project, seal(v.accessToken, vault, v.product));
         } else if (url.pathname === "/api/integrations/firebase-sync") {
-          const c = db
-            .prepare("SELECT * FROM firebase_connections WHERE product=?")
-            .get(v.product);
-          if (!c) throw Error("Missing Firebase connection");
-          try {
-            const result = await firebaseProject(
-              c.project,
-              unseal(c.credential, vault, v.product),
-            );
-            db.prepare(
-              "UPDATE firebase_connections SET snapshot=?,last_sync=?,status=? WHERE product=?",
-            ).run(
-              JSON.stringify(result),
-              new Date().toISOString(),
-              "connected",
-              v.product,
-            );
-          } catch (e) {
-            db.prepare(
-              "UPDATE firebase_connections SET status=? WHERE product=?",
-            ).run(
-              "Sync failed; refresh access token or check permissions",
-              v.product,
-            );
-            throw e;
-          }
+          await syncFirebase(db, v.product, vault);
         } else if (url.pathname === "/api/finance/import") {
           return res.end(
             JSON.stringify(importHistory(db, v.product, v.events)),

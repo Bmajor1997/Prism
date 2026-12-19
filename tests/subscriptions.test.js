@@ -28,6 +28,31 @@ const event = {
   event_timestamp_ms: now - 10000,
   expiration_at_ms: now + 100000,
 };
+test("purchase evidence survives reversed lifecycle delivery and history import", () => {
+  const cancel = {
+    ...event,
+    id: "cancel",
+    type: "CANCELLATION",
+    event_timestamp_ms: now - 1000,
+  };
+  delete cancel.price;
+  for (const importEvents of [false, true]) {
+    const results = [];
+    for (const events of [
+      [event, cancel],
+      [cancel, event],
+    ]) {
+      const db = setup();
+      if (importEvents) importHistory(db, "a", events);
+      else for (const e of events) ingest(db, "a", e);
+      results.push(subscriptionSummary(db, now).products[0]);
+      db.close();
+    }
+    assert.deepEqual(results[0], results[1]);
+    assert.equal(results[0].paying, 1);
+    assert.equal(results[0].cancelling, 1);
+  }
+});
 test("observed subscriptions deduplicate renewals, isolate products and reject stale expiration", () => {
   const db = setup();
   ingest(db, "a", event);

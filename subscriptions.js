@@ -61,6 +61,33 @@ export function updateSubscription(db, product, event) {
     updated,
     event.id,
   );
+  // Payment evidence has its own clock: an older purchase arriving after a
+  // cancellation must still establish paid access without reverting lifecycle.
+  if (
+    ["INITIAL_PURCHASE", "RENEWAL"].includes(event.type) &&
+    (trial || event.is_family_share === true || Number.isFinite(event.price))
+  ) {
+    db.prepare(
+      `INSERT INTO subscription_payments VALUES (?,?,?,?,?,?) ON CONFLICT(product,store,original_transaction) DO UPDATE SET paying=excluded.paying,updated_ms=excluded.updated_ms,last_event=excluded.last_event WHERE excluded.updated_ms>subscription_payments.updated_ms OR (excluded.updated_ms=subscription_payments.updated_ms AND excluded.last_event>subscription_payments.last_event)`,
+    ).run(
+      product,
+      event.store,
+      event.original_transaction_id,
+      paying,
+      updated,
+      event.id,
+    );
+  }
+  db.prepare(
+    `UPDATE subscription_records SET paying=COALESCE((SELECT paying FROM subscription_payments WHERE product=? AND store=? AND original_transaction=?),paying) WHERE product=? AND store=? AND original_transaction=?`,
+  ).run(
+    product,
+    event.store,
+    event.original_transaction_id,
+    product,
+    event.store,
+    event.original_transaction_id,
+  );
 }
 export function subscriptionSummary(db, now = Date.now()) {
   const rows = db.prepare("SELECT * FROM subscription_records").all();

@@ -102,7 +102,30 @@ $("nav").onclick = (e) => {
     render();
   }
 };
+let renderGeneration = 0;
+function bindReport(buttonId, outputId, path) {
+  const button = $(buttonId),
+    output = $(outputId),
+    generation = renderGeneration;
+  if (!button) return;
+  let latest = 0;
+  button.onclick = async () => {
+    const request = ++latest;
+    const current = () =>
+      generation === renderGeneration &&
+      request === latest &&
+      output.isConnected;
+    output.textContent = "Loading report…";
+    try {
+      const result = await api(path);
+      if (current()) output.textContent = JSON.stringify(result, null, 2);
+    } catch (error) {
+      if (current()) output.textContent = error.message;
+    }
+  };
+}
 function render() {
+  renderGeneration++;
   const preferences = state.settings || {};
   document.body.classList.toggle("compact", preferences.compact === true);
   if (preferences.theme)
@@ -618,23 +641,14 @@ function render() {
             )),
         );
 
-  if ($("cost-report"))
-    $("cost-report").onclick = async () => {
-      try {
-        $("cost-output").textContent = JSON.stringify(
-          await api(
-            "costs?month=" +
-              encodeURIComponent(month) +
-              "&product=" +
-              encodeURIComponent(product),
-          ),
-          null,
-          2,
-        );
-      } catch (e) {
-        $("cost-output").textContent = e.message;
-      }
-    };
+  bindReport(
+    "cost-report",
+    "cost-output",
+    "costs?month=" +
+      encodeURIComponent(month) +
+      "&product=" +
+      encodeURIComponent(product),
+  );
 
   if ($("feedback-filter"))
     $("feedback-filter").onchange = (e) =>
@@ -675,38 +689,22 @@ function render() {
       }),
   );
 
-  if ($("profit-report"))
-    $("profit-report").onclick = async () => {
-      try {
-        $("profit-output").textContent = JSON.stringify(
-          await api(
-            "financials?month=" +
-              encodeURIComponent(month) +
-              "&product=" +
-              encodeURIComponent(product),
-          ),
-          null,
-          2,
-        );
-      } catch (e) {
-        $("profit-output").textContent = e.message;
-      }
-    };
-
-  if ($("provider-report"))
-    $("provider-report").onclick = async () => {
-      try {
-        const r = await api(
-          "report?month=" +
-            encodeURIComponent(month) +
-            "&product=" +
-            encodeURIComponent(product),
-        );
-        $("report-output").textContent = JSON.stringify(r, null, 2);
-      } catch (e) {
-        $("report-output").textContent = e.message;
-      }
-    };
+  bindReport(
+    "profit-report",
+    "profit-output",
+    "financials?month=" +
+      encodeURIComponent(month) +
+      "&product=" +
+      encodeURIComponent(product),
+  );
+  bindReport(
+    "provider-report",
+    "report-output",
+    "report?month=" +
+      encodeURIComponent(month) +
+      "&product=" +
+      encodeURIComponent(product),
+  );
   if ($("rc-form"))
     $("rc-form").onsubmit = async (e) => {
       e.preventDefault();
