@@ -315,7 +315,53 @@ function render() {
     const comparison = compareProducts(state.products, state.entries, month);
     html += `<section class="panel"><h3>Product comparison</h3><p>Manual USD records for ${esc(month)}. All products are shown for comparison, independently of the global product filter. Missing records are unavailable. These totals exclude the separate RevenueCat ledger and taxes.</p><div class="table-scroll"><table><caption>Monthly manual financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Revenue</th><th scope="col">Expenses</th><th scope="col">Estimated profit</th></tr></thead><tbody>${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
+  if (page === "Finance") {
+    const options = state.products
+      .filter((p) => !product || p.id === product)
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    const categories = [
+      "hosting",
+      "ai",
+      "marketing",
+      "media",
+      "email",
+      "software",
+      "storage",
+      "other",
+    ]
+      .map((c) => `<option>${c}</option>`)
+      .join("");
+    html += `<section class="panel"><h3>Recurring expenses</h3><p>Templates do not affect profit until posted. Posting the same template/month again never duplicates its expense.</p><form data-form="costs/recurring"><label>Expense product<select name="product">${options}</select></label><label>Recurring expense name<input name="name" required maxlength="200"></label><label>Monthly amount (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Category<select name="category">${categories}</select></label><label>First month<input name="starts" type="month" required></label><label>Last month (optional)<input name="ends" type="month"></label><button>Create recurring expense</button></form>${(
+      state.recurring || []
+    )
+      .filter((r) => !product || r.product === product)
+      .map(
+        (r) =>
+          `<article class="recurring-item"><h4>${esc(r.name)}</h4><p>${money(r.cents)} monthly · ${esc(r.category)}</p><form data-form="costs/post"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><label>Posting month<input name="month" type="month" value="${esc(month)}" required></label><button>Post monthly expense</button></form></article>`,
+      )
+      .join("")}</section>`;
+    html += `<section class="panel"><h3>Operating costs and budgets</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
+  }
   $("content").innerHTML = html;
+  if ($("cost-report"))
+    $("cost-report").onclick = async () => {
+      try {
+        $("cost-output").textContent = JSON.stringify(
+          await api(
+            "costs?month=" +
+              encodeURIComponent(month) +
+              "&product=" +
+              encodeURIComponent(product),
+          ),
+          null,
+          2,
+        );
+      } catch (e) {
+        $("cost-output").textContent = e.message;
+      }
+    };
+
   if ($("feedback-filter"))
     $("feedback-filter").onchange = (e) =>
       document.querySelectorAll(".feedback-item").forEach((item) => {
@@ -431,6 +477,8 @@ function render() {
               data.budget = data.budget === "" ? null : Number(data.budget);
             if (f.dataset.form === "content-status" && data.scheduled)
               data.scheduled += ":00Z";
+            if (f.dataset.form === "costs/usage")
+              data.units = data.units === "" ? null : Number(data.units);
             if (data.events) data.events = JSON.parse(data.events);
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);

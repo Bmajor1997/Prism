@@ -35,6 +35,11 @@ export function migrate(db) {
     `CREATE TABLE intelligence_notes(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT NOT NULL CHECK(kind IN ('research','competitor')),title TEXT NOT NULL,body TEXT NOT NULL,source TEXT NOT NULL,evidence TEXT NOT NULL CHECK(evidence IN ('unverified','verified','estimate','ai')),updated TEXT NOT NULL);
  CREATE TABLE growth_experiments(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,hypothesis TEXT NOT NULL,metric TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'planned',result TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL);
  CREATE INDEX intelligence_product_kind ON intelligence_notes(product,kind);`,
+    `CREATE TABLE recurring_expenses(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),category TEXT NOT NULL,starts TEXT NOT NULL,ends TEXT);
+ CREATE TABLE recurring_posts(template TEXT NOT NULL REFERENCES recurring_expenses(id),month TEXT NOT NULL,entry TEXT NOT NULL REFERENCES entries(id),PRIMARY KEY(template,month));
+ CREATE TABLE cost_usage(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),category TEXT NOT NULL,supplier TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),units INTEGER,reference TEXT NOT NULL,date TEXT NOT NULL,UNIQUE(product,reference));
+ CREATE UNIQUE INDEX prism_usage_reference ON cost_usage(reference) WHERE product IS NULL;
+ CREATE TABLE cost_budgets(scope TEXT NOT NULL,month TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),PRIMARY KEY(scope,month));`,
   ];
   migrations.forEach((sql, i) => {
     if (

@@ -227,3 +227,41 @@ test("global keyboard search navigates scoped records and comparison preserves u
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
+
+test("recurring expense posts exactly once and appears in recorded costs", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  const form = page.locator('form[data-form="costs/recurring"]');
+  await form
+    .getByLabel("Recurring expense name")
+    .fill("Browser recurring hosting");
+  await form.getByLabel("Monthly amount (USD cents)").fill("500");
+  await form.getByLabel("First month").fill("2026-12");
+  await form.getByRole("button", { name: "Create recurring expense" }).click();
+  const item = page
+    .locator(".recurring-item")
+    .filter({ hasText: "Browser recurring hosting" });
+  await expect(item).toBeVisible();
+  const product = await item.locator('input[name="product"]').inputValue();
+  await item.getByLabel("Posting month").fill("2026-12");
+  await item.getByRole("button", { name: "Post monthly expense" }).click();
+  await expect(page.getByRole("status")).toContainText("Changes saved");
+  const first = await page.request.get(
+    "/api/costs?month=2026-12&product=" + product,
+  );
+  expect((await first.json()).total).toBe(500);
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/post"),
+  );
+  await item.getByRole("button", { name: "Post monthly expense" }).click();
+  expect((await (await response).json()).duplicate).toBe(true);
+  const after = await page.request.get(
+    "/api/costs?month=2026-12&product=" + product,
+  );
+  expect((await after.json()).total).toBe(500);
+});

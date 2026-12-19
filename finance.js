@@ -77,6 +77,11 @@ export function financials(db, month, product) {
     )
     .all(month + "%", product, product)
     .reduce((n, r) => n + r.cents, 0);
+  const usageCosts = db
+    .prepare(
+      "SELECT COALESCE(sum(cents),0) n FROM cost_usage WHERE date LIKE ? AND (?='' OR product=?)",
+    )
+    .get(month + "%", product, product).n;
   const fees = payouts.reduce((n, r) => n + r.fees, 0);
   const checks = db
     .prepare(
@@ -107,9 +112,10 @@ export function financials(db, month, product) {
     gross,
     refunds,
     recordedExpenses: expenses,
+    recordedUsageCosts: usageCosts,
     recordedFees: fees,
     estimatedProfitBeforeTax: ledger.length
-      ? gross - refunds - expenses - fees
+      ? gross - refunds - expenses - fees - usageCosts
       : null,
     paidOut: payouts.reduce((n, r) => n + r.cents, 0),
     checks,

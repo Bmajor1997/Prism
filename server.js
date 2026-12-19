@@ -1,4 +1,11 @@
 import {
+  createRecurring,
+  postRecurring,
+  addUsage,
+  setBudget,
+  costSummary,
+} from "./costs.js";
+import {
   createNote,
   createExperiment,
   updateExperiment,
@@ -235,6 +242,18 @@ const server = http.createServer(async (req, res) => {
           ),
         );
       }
+      if (req.method === "GET" && url.pathname === "/api/costs") {
+        return res.end(
+          JSON.stringify(
+            costSummary(
+              db,
+              url.searchParams.get("month") ||
+                new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
       if (req.method === "GET" && url.pathname === "/api/state") {
         refreshHealth(db);
         const products = db.prepare("SELECT * FROM products").all();
@@ -251,6 +270,9 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            recurring: db
+              .prepare("SELECT * FROM recurring_expenses ORDER BY name")
+              .all(),
             research: db
               .prepare("SELECT * FROM intelligence_notes ORDER BY updated DESC")
               .all(),
@@ -310,7 +332,17 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/intelligence/note") {
+        if (url.pathname === "/api/costs/recurring") {
+          const expenseId = createRecurring(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: expenseId }));
+        } else if (url.pathname === "/api/costs/post") {
+          return res.end(JSON.stringify(postRecurring(db, v)));
+        } else if (url.pathname === "/api/costs/usage") {
+          addUsage(db, v);
+        } else if (url.pathname === "/api/costs/budget") {
+          setBudget(db, v);
+        } else if (url.pathname === "/api/intelligence/note") {
           const noteId = createNote(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: noteId }));
