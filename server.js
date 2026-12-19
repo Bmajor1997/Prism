@@ -1,4 +1,11 @@
 import {
+  saveBrand,
+  createProject,
+  saveProject,
+  addScene,
+  exportProject,
+} from "./studio.js";
+import {
   campaignBrief,
   createContent,
   transitionContent,
@@ -238,6 +245,13 @@ const server = http.createServer(async (req, res) => {
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,
             campaigns,
+            brands: db.prepare("SELECT * FROM brand_kits").all(),
+            creativeProjects: db
+              .prepare("SELECT * FROM creative_projects ORDER BY updated DESC")
+              .all(),
+            scenes: db
+              .prepare("SELECT * FROM creative_scenes ORDER BY position")
+              .all(),
             content: db
               .prepare(
                 "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
@@ -278,7 +292,19 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/campaign-brief") {
+        if (url.pathname === "/api/studio/brand") {
+          saveBrand(db, v);
+        } else if (url.pathname === "/api/studio/create") {
+          const projectId = createProject(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: projectId }));
+        } else if (url.pathname === "/api/studio/project") {
+          saveProject(db, v);
+        } else if (url.pathname === "/api/studio/scene") {
+          addScene(db, v);
+        } else if (url.pathname === "/api/studio/export") {
+          return res.end(JSON.stringify(exportProject(db, v.id, v.product)));
+        } else if (url.pathname === "/api/campaign-brief") {
           campaignBrief(db, v);
         } else if (url.pathname === "/api/content") {
           const contentId = createContent(db, v);

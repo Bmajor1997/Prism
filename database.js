@@ -26,6 +26,9 @@ export function migrate(db) {
  ALTER TABLE campaigns ADD COLUMN ends TEXT;
  CREATE TABLE marketing_content(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),campaign TEXT REFERENCES campaigns(id),title TEXT NOT NULL,body TEXT NOT NULL,platform TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','review','approved','scheduled')),scheduled TEXT,updated TEXT NOT NULL);
  CREATE INDEX marketing_product_schedule ON marketing_content(product,scheduled);`,
+    `CREATE TABLE brand_kits(product TEXT PRIMARY KEY REFERENCES products(id),color TEXT NOT NULL,typography TEXT NOT NULL,tone TEXT NOT NULL,description TEXT NOT NULL,updated TEXT NOT NULL);
+ CREATE TABLE creative_projects(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,format TEXT NOT NULL,script TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'draft',updated TEXT NOT NULL);
+ CREATE TABLE creative_scenes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES creative_projects(id),position INTEGER NOT NULL,title TEXT NOT NULL,narration TEXT NOT NULL,duration INTEGER NOT NULL CHECK(duration BETWEEN 1 AND 600),UNIQUE(project,position));`,
   ];
   migrations.forEach((sql, i) => {
     if (

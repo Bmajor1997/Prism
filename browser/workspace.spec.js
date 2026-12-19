@@ -76,3 +76,52 @@ test("desktop and mobile have no serious accessibility violations or horizontal 
     });
   }
 });
+
+test("Studio creates a script and storyboard and exports real JSON", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.getByRole("status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page
+    .getByLabel("Project title", { exact: true })
+    .fill("Studio browser film");
+  await page.getByRole("button", { name: "Create creative project" }).click();
+  const project = page
+    .locator(".creative-project")
+    .filter({ hasText: "Studio browser film" });
+  await expect(project).toBeVisible();
+  await project
+    .getByLabel("Script", { exact: true })
+    .fill("A clearer business perspective.");
+  await project.getByRole("button", { name: "Save script" }).click();
+  await expect(project.getByLabel("Script", { exact: true })).toHaveValue(
+    "A clearer business perspective.",
+  );
+  await project.getByLabel("Scene title").fill("Opening");
+  await project
+    .getByLabel("Narration", { exact: true })
+    .fill("Welcome to Prism.");
+  await project.getByLabel("Duration (seconds)").fill("12");
+  await project.getByRole("button", { name: "Add scene" }).click();
+  await expect(project).toContainText("12 seconds planned");
+  const downloadPromise = page.waitForEvent("download");
+  await project.getByRole("button", { name: "Export storyboard JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("prism-storyboard.json");
+  const result = await page.request.post("/api/studio/export", {
+    data: {
+      id: await project.locator('input[name="id"]').inputValue(),
+      product: await project
+        .locator('input[name="product"]')
+        .first()
+        .inputValue(),
+    },
+  });
+  expect(result.ok()).toBeTruthy();
+  const exported = await result.json();
+  expect(exported.scenes[0].narration).toBe("Welcome to Prism.");
+  expect(exported.mediaRendered).toBe(false);
+});

@@ -153,9 +153,34 @@ function render() {
       .join(
         "",
       )}<form data-form="campaigns"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Campaign name<input name="name" required maxlength="200"></label><button>Create draft</button></form></section>`;
-  if (page === "Studio")
-    html =
-      '<section class="panel"><h3>Prism Studio</h3><p>Creative production is planned. No media generation providers are connected.</p></section>';
+  if (page === "Studio") {
+    const products = state.products.filter((p) => !product || p.id === product);
+    const options = products
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+      .join("");
+    html = `<section class="panel studio-intro"><h2>Prism Studio</h2><p>Shape your next story. Build a brief, script and storyboard with your product's brand.</p><p>Local planning and JSON export. Image generation, video rendering and media uploads are not connected.</p><form data-form="studio/create"><label>Project product<select name="product">${options}</select></label><label>Project title<input name="title" required maxlength="200"></label><label>Creative format<select name="format"><option>video</option><option>image</option><option>copy</option></select></label><button>Create creative project</button></form></section>`;
+    html += `<section class="panel"><h3>Product brand kits</h3>${
+      products
+        .map((p) => {
+          const kit = (state.brands || []).find((b) => b.product === p.id) || {
+            color: "#216857",
+            typography: "System sans",
+            tone: "",
+            description: "",
+          };
+          return `<details><summary>${esc(p.name)} brand</summary><form data-form="studio/brand"><input type="hidden" name="product" value="${esc(p.id)}"><label>Brand color<input name="color" type="color" value="${esc(kit.color)}"></label><label>Typography<input name="typography" maxlength="100" value="${esc(kit.typography)}"></label><label>Tone of voice<textarea name="tone" maxlength="500">${esc(kit.tone)}</textarea></label><label>Product description<textarea name="description" maxlength="2000">${esc(kit.description)}</textarea></label><button>Save brand kit</button></form></details>`;
+        })
+        .join("") || "<p>Add an application before creating a brand kit.</p>"
+    }</section>`;
+    html += (state.creativeProjects || [])
+      .filter((p) => !product || p.product === product)
+      .map((p) => {
+        const scenes = (state.scenes || []).filter((s) => s.project === p.id);
+        const brand = (state.brands || []).find((b) => b.product === p.product);
+        return `<section class="panel creative-project"><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s) => `<li><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
+      })
+      .join("");
+  }
   if (page === "Home")
     html += `<section class="panel"><h3>Priority activity</h3>${
       (state.notifications || [])
@@ -234,6 +259,30 @@ function render() {
     html += `<section class="panel"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${items.map((c) => `<article class="content-item"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`).join("") || "<p>No content in this product and reporting month.</p>"}</section>`;
   }
   $("content").innerHTML = html;
+  document.querySelectorAll("[data-export]").forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          const result = await api("studio/export", {
+            id: button.dataset.export,
+            product: button.dataset.owner,
+          });
+          const url = URL.createObjectURL(
+            new Blob([JSON.stringify(result, null, 2)], {
+              type: "application/json",
+            }),
+          );
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "prism-storyboard.json";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (e) {
+          $("status").textContent = e.message;
+        }
+      }),
+  );
+
   if ($("profit-report"))
     $("profit-report").onclick = async () => {
       try {
@@ -311,7 +360,7 @@ function render() {
             if (f.dataset.form === "content-status" && data.scheduled)
               data.scheduled += ":00Z";
             if (data.events) data.events = JSON.parse(data.events);
-            for (const key of ["gross", "refunds", "cents", "fees"])
+            for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);
             await api(f.dataset.form, data);
             await load();

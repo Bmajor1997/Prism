@@ -233,3 +233,25 @@ a {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.studio-intro {
+  background: #e8f1ec;
+}
+.dark .studio-intro {
+  background: #25443b;
+}
+details {
+  padding: 14px 0;
+  border-top: 1px solid #ccd8d0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.creative-project textarea {
+  min-width: 240px;
+  min-height: 110px;
+}
+ol {
+  padding-left: 22px;
+}
