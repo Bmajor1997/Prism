@@ -57,21 +57,27 @@ $("logout").onclick = async () => {
   await api(hosted ? "auth/logout" : "logout", {});
   location.reload();
 };
-$("login").onclick = () => {
+$("login").onclick = async () => {
   if (hosted) {
     $("account").hidden = false;
     return;
   }
+  try {
+    await api("state");
+    await load();
+    return;
+  } catch {
+    /* No valid local session: request the workspace key. */
+  }
   token = prompt("Enter your workspace access key") || "";
-  api("session", {})
-    .then(() => {
-      token = "";
-      load();
-    })
-    .catch((e) => {
-      $("status").textContent = e.message;
-      token = "";
-    });
+  try {
+    await api("session", {});
+    token = "";
+    await load();
+  } catch (e) {
+    $("status").textContent = e.message;
+    token = "";
+  }
 };
 $("theme").onclick = () => document.body.classList.toggle("dark");
 $("product").onchange = () => {

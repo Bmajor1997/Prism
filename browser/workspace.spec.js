@@ -1,6 +1,16 @@
 import sharp from "sharp";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+let reusableCookies = [];
+test.beforeEach(async ({ context }) => {
+  if (reusableCookies.length) await context.addCookies(reusableCookies);
+});
+test.afterEach(async ({ context }) => {
+  const cookies = await context.cookies();
+  if (cookies.some((cookie) => cookie.name === "prism_session"))
+    reusableCookies = cookies;
+});
+
 test("unlock, create application and campaign, scope products and record financial data", async ({
   page,
 }) => {
