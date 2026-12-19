@@ -1,0 +1,734 @@
+import sharp from "sharp";
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+let reusableCookies = [];
+test.beforeEach(async ({ context }) => {
+  if (reusableCookies.length) await context.addCookies(reusableCookies);
+});
+test.afterEach(async ({ context }) => {
+  const cookies = await context.cookies();
+  if (cookies.some((cookie) => cookie.name === "prism_session"))
+    reusableCookies = cookies;
+});
+
+test("financial responses stay with their selected context and newest request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  for (const [endpoint, button, output] of [
+    ["report", "provider-report", "report-output"],
+    ["financials", "profit-report", "profit-output"],
+    ["costs", "cost-report", "cost-output"],
+  ]) {
+    let release, arrived;
+    const waiting = new Promise((resolve) => {
+      arrived = resolve;
+    });
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/" + endpoint + "?*", async (route) => {
+      arrived();
+      await gate;
+      await route.fulfill({ json: { marker: "old-context" } });
+    });
+    await page.locator("#" + button).click();
+    await waiting;
+    await page.locator("#month").fill("2026-01");
+    await page.locator("#month").dispatchEvent("change");
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/" + endpoint,
+    );
+    release();
+    await response;
+    await expect(page.locator("#" + output)).toBeEmpty();
+    await page.unroute("**/api/" + endpoint + "?*");
+
+    let count = 0;
+    const firstWaiting = new Promise((resolve) => {
+      arrived = resolve;
+    });
+    const firstGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/" + endpoint + "?*", async (route) => {
+      const current = ++count;
+      if (current === 1) {
+        arrived();
+        await firstGate;
+      }
+      await route.fulfill({
+        json: { marker: current === 1 ? "older" : "newest" },
+      });
+    });
+    await page.locator("#" + button).click();
+    await firstWaiting;
+    await page.locator("#" + button).click();
+    await expect(page.locator("#" + output)).toContainText("newest");
+    const oldResponse = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/api/" + endpoint,
+    );
+    release();
+    await oldResponse;
+    await expect(page.locator("#" + output)).toContainText("newest");
+    await page.unroute("**/api/" + endpoint + "?*");
+  }
+});
+
+test("unlock, create application and campaign, scope products and record financial data", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page
+    .getByLabel("Application name")
+    .fill("Browser Product " + Date.now());
+  await page.getByRole("button", { name: "Add Application" }).click();
+  await expect(
+    page.getByRole("button", { name: /Browser Product/ }),
+  ).toBeVisible();
+  await page.getByLabel("Campaign name").fill("Browser launch");
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByText("Browser launch · draft")).toBeVisible();
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await page.getByLabel("Title", { exact: true }).fill("Launch announcement");
+  await page
+    .getByLabel("Content body", { exact: true })
+    .fill("A new perspective on your business.");
+  await page.getByRole("button", { name: "Save content draft" }).click();
+  const content = page
+    .locator(".content-item")
+    .filter({ hasText: "Launch announcement" });
+  await expect(content).toContainText("draft");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await expect(content).toContainText("review");
+  await content.getByLabel("Next action").selectOption("approved");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await expect(content).toContainText("approved");
+  await content.getByLabel("Next action").selectOption("scheduled");
+  await content.getByLabel("Schedule (UTC)").fill("2099-12-01T12:00");
+  await content.getByRole("button", { name: "Update content" }).click();
+  await page.getByLabel("Reporting month").fill("2099-12");
+  await expect(content).toContainText("2099-12-01T12:00:00Z");
+  await page.getByLabel("Reporting month").fill("2026-12");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await page.getByLabel("Amount (USD)").fill("125.50");
+  await page.getByLabel("Date", { exact: true }).fill("2026-12-18");
+  await page.getByRole("button", { name: "Save record" }).click();
+  await expect(
+    page.getByRole("cell", { name: "$125.50", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.getByRole("button", { name: /Browser Product/ }).click();
+  await expect(
+    page.getByLabel("Product", { exact: true }).first(),
+  ).not.toHaveValue("");
+  await page
+    .getByLabel("Feedback title", { exact: true })
+    .fill("Urgent browser bug");
+  await page
+    .getByLabel("Feedback details")
+    .fill("The customer cannot complete checkout.");
+  await page.getByLabel("Priority", { exact: true }).selectOption("urgent");
+  await page.getByRole("button", { name: "Record feedback" }).click();
+  const feedback = page
+    .locator(".feedback-item")
+    .filter({ hasText: "Urgent browser bug" });
+  await expect(feedback).toContainText("urgent");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Customer feedback needs attention: Urgent browser bug",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await feedback.getByLabel("Feedback status").selectOption("resolved");
+  await feedback.getByRole("button", { name: "Update feedback" }).click();
+  await expect(feedback).toContainText("resolved");
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Customer feedback needs attention: Urgent browser bug",
+    }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("#status")).toContainText("Unlock");
+});
+test("desktop and mobile have no serious accessibility violations or horizontal overflow", async ({
+  page,
+}) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(
+      results.violations.filter((v) =>
+        ["critical", "serious"].includes(v.impact),
+      ),
+    ).toEqual([]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
+    await page.screenshot({
+      path: `test-results/prism-${width}.png`,
+      fullPage: true,
+    });
+  }
+});
+
+test("Studio creates a script and storyboard and exports real JSON", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page
+    .getByLabel("Project title", { exact: true })
+    .fill("Studio browser film");
+  await page.getByRole("button", { name: "Create creative project" }).click();
+  const project = page
+    .locator(".creative-project")
+    .filter({ hasText: "Studio browser film" });
+  await expect(project).toBeVisible();
+  await project
+    .getByLabel("Script", { exact: true })
+    .fill("A clearer business perspective.");
+  await project.getByRole("button", { name: "Save script" }).click();
+  await expect(page.locator("#status")).toContainText("Script saved");
+  await expect(project.getByLabel("Script", { exact: true })).toHaveValue(
+    "A clearer business perspective.",
+  );
+  await project.getByLabel("Scene title", { exact: true }).fill("Opening");
+  await project
+    .getByLabel("Narration", { exact: true })
+    .fill("Welcome to Prism.");
+  await project.getByLabel("Duration (seconds)").fill("12");
+  await project.getByRole("button", { name: "Add scene" }).click();
+  await expect(project).toContainText("12 seconds planned");
+  const downloadPromise = page.waitForEvent("download");
+  await project.getByRole("button", { name: "Export storyboard JSON" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("prism-storyboard.json");
+  const result = await page.request.post("/api/studio/export", {
+    data: {
+      id: await project
+        .locator('form[data-form="studio/project"] input[name="id"]')
+        .inputValue(),
+      product: await project
+        .locator('input[name="product"]')
+        .first()
+        .inputValue(),
+    },
+  });
+  expect(result.ok()).toBeTruthy();
+  const exported = await result.json();
+  expect(exported.scenes[0].narration).toBe("Welcome to Prism.");
+  expect(exported.mediaRendered).toBe(false);
+});
+
+test("Intelligence saves research and experiment observations", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Intelligence", exact: true }).click();
+  await page
+    .getByLabel("Research title")
+    .fill("Browser competitor observation");
+  await page
+    .getByLabel("Research findings")
+    .fill("Public pricing needs further investigation.");
+  await page.getByLabel("Source URL").fill("https://example.com/pricing");
+  await page.getByRole("button", { name: "Save research note" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser competitor observation" }),
+  ).toBeVisible();
+  await page.getByLabel("Experiment title").fill("Browser positioning test");
+  await page
+    .getByLabel("Hypothesis", { exact: true })
+    .fill("Clearer copy improves signups.");
+  await page.getByLabel("Success metric").fill("Signup conversion");
+  await page.getByRole("button", { name: "Create experiment" }).click();
+  const experiment = page
+    .locator(".growth-experiment")
+    .filter({ hasText: "Browser positioning test" });
+  await expect(experiment).toBeVisible();
+  await experiment
+    .getByLabel("Experiment status", { exact: true })
+    .selectOption("completed");
+  await experiment
+    .getByLabel("Results", { exact: true })
+    .fill("Observed no change; no significance claim.");
+  await experiment
+    .getByRole("button", { name: "Save experiment results" })
+    .click();
+  await expect(experiment.getByText("Current status: completed")).toBeVisible();
+});
+
+test("global keyboard search navigates scoped records and comparison preserves unavailable data", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.keyboard.press("Control+k");
+  await expect(
+    page.getByRole("dialog", { name: "Search Prism" }),
+  ).toBeVisible();
+  await page.getByLabel("Search records").fill("Studio browser film");
+  await page
+    .getByRole("button", { name: /Studio browser film · Creative project/ })
+    .click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Studio browser film" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Intelligence", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product comparison" }),
+  ).toBeVisible();
+  const table = page.getByRole("table", {
+    name: "Monthly manual financial comparison",
+  });
+  await expect(table).toContainText("Unavailable");
+  await page.getByRole("button", { name: "Search · Ctrl K" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
+test("recurring expense posts exactly once and appears in recorded costs", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  const form = page.locator('form[data-form="costs/recurring"]');
+  await form
+    .getByLabel("Recurring expense name")
+    .fill("Browser recurring hosting");
+  await form.getByLabel("Monthly amount (USD cents)").fill("500");
+  await form.getByLabel("First month").fill("2026-12");
+  await form.getByRole("button", { name: "Create recurring expense" }).click();
+  const item = page
+    .locator(".recurring-item")
+    .filter({ hasText: "Browser recurring hosting" });
+  await expect(item).toBeVisible();
+  const product = await item.locator('input[name="product"]').inputValue();
+  await item.getByLabel("Posting month").fill("2026-12");
+  const posted = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/post"),
+  );
+  await item.getByRole("button", { name: "Post monthly expense" }).click();
+  expect((await posted).ok()).toBeTruthy();
+  await expect(page.locator("#status")).toContainText("Changes saved");
+  const first = await page.request.get(
+    "/api/costs?month=2026-12&product=" + product,
+  );
+  expect((await first.json()).total).toBe(500);
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/post"),
+  );
+  await item.getByRole("button", { name: "Post monthly expense" }).click();
+  expect((await (await response).json()).duplicate).toBe(true);
+  const after = await page.request.get(
+    "/api/costs?month=2026-12&product=" + product,
+  );
+  expect((await after.json()).total).toBe(500);
+});
+
+test("Prism AI saves conversation notes without a configured paid provider", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Prism AI", exact: true }).click();
+  await page.getByLabel("Conversation title").fill("Browser business ideas");
+  await page.getByRole("button", { name: "Create conversation" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser business ideas" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Message", { exact: true })
+    .fill("Draft a launch plan later.");
+  await page.getByRole("button", { name: "Save local note" }).click();
+  await expect(
+    page.getByText("Draft a launch plan later.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Ask Prism AI" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Prism AI", exact: true }),
+  ).toBeVisible();
+});
+
+test("product development snapshot renders sampled workflow health and source links", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    state.development = [
+      {
+        product: "relish",
+        repository: "owner/repo",
+        synced: "2026-12-18T12:00:00Z",
+        snapshot: {
+          health: "attention",
+          coverage: "Recent public samples only.",
+          pulls: [
+            {
+              id: "1",
+              title: "Review launch change",
+              url: "https://github.com/owner/repo/pull/1",
+              state: "open",
+              draft: true,
+            },
+          ],
+          issues: [],
+          workflows: [
+            {
+              id: "2",
+              title: "Release checks",
+              url: "https://github.com/owner/repo/actions/runs/2",
+              status: "completed",
+              conclusion: "failure",
+            },
+          ],
+        },
+      },
+    ];
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Product development · owner/repo" }),
+  ).toBeVisible();
+  await expect(page.getByText(/Workflow health: attention/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review launch change" }),
+  ).toHaveAttribute("href", "https://github.com/owner/repo/pull/1");
+  await expect(
+    page.getByRole("link", { name: "Release checks" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Product", { exact: true })
+    .first()
+    .selectOption("votic");
+  await expect(
+    page.getByRole("heading", { name: "Product development · owner/repo" }),
+  ).toHaveCount(0);
+});
+
+test("Studio uploads a validated image and downloads a real export", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  const buffer = await sharp({
+    create: { width: 20, height: 10, channels: 3, background: "#216857" },
+  })
+    .png()
+    .toBuffer();
+  await page.getByLabel("Asset name").fill("Browser image asset");
+  await page
+    .getByLabel("Image file")
+    .setInputFiles({ name: "asset.png", mimeType: "image/png", buffer });
+  await page.getByRole("button", { name: "Upload image" }).click();
+  const asset = page
+    .locator(".asset-item")
+    .filter({ hasText: "Browser image asset" });
+  await expect(asset).toBeVisible();
+  await expect(asset.getByRole("img")).toHaveJSProperty("naturalWidth", 20);
+  const download = page.waitForEvent("download");
+  await asset.getByRole("link", { name: "Download sanitized image" }).click();
+  expect((await download).suggestedFilename()).toBe("prism-asset.webp");
+  await page.getByLabel("Search assets").fill("no matching asset");
+  await expect(asset).not.toBeVisible();
+});
+
+test("workspace settings persist and notification history includes resolved feedback", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Saved theme", { exact: true }).selectOption("dark");
+  await page.getByLabel("Show Home marketing summary").uncheck();
+  await page.getByRole("button", { name: "Save workspace settings" }).click();
+  await expect(page.locator("#settings-status")).toContainText("saved");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(page.locator("body")).toHaveClass(/dark/);
+  await expect(
+    page.getByRole("heading", { name: "Marketing workspace" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Revenue performance" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Notification history" }),
+  ).toBeVisible();
+  await expect(page.locator("#notification-history")).toContainText(
+    "Urgent browser bug",
+  );
+  await expect(page.locator("#notification-history")).toContainText("Resolved");
+  await page.getByRole("button", { name: "Close notifications" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel("Saved theme", { exact: true })).toHaveValue(
+    "dark",
+  );
+  await page.getByLabel("Saved theme", { exact: true }).selectOption("system");
+  await page.getByLabel("Show Home marketing summary").check();
+  await page.getByRole("button", { name: "Save workspace settings" }).click();
+  await expect(page.locator("#settings-status")).toContainText("saved");
+  await page.getByRole("button", { name: "Close settings" }).click();
+});
+
+test("shared invoice allocation persists and conserves the original expense", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  const usage = page.locator('form[data-form="costs/usage"]');
+  await usage.getByLabel("Supplier").fill("Shared hosting provider");
+  await usage.getByLabel("Recorded cost (USD cents)").fill("101");
+  await usage.getByLabel("Invoice reference").fill("Browser shared invoice");
+  await usage.getByLabel("Cost date").fill("2026-12-18");
+  await usage.getByRole("button", { name: "Record usage cost" }).click();
+  const invoice = page
+    .locator(".shared-cost")
+    .filter({ hasText: "Browser shared invoice" });
+  await expect(invoice).toBeVisible();
+  await invoice.getByLabel("Relish allocation (%)", { exact: true }).fill("50");
+  await invoice.getByLabel("Votic allocation (%)", { exact: true }).fill("50");
+  const saved = page.waitForResponse((r) =>
+    r.url().endsWith("/api/costs/allocate"),
+  );
+  await invoice.getByRole("button", { name: "Save allocation" }).click();
+  expect((await saved).ok()).toBeTruthy();
+  const relish = await page.request.get(
+    "/api/costs?month=2026-12&product=relish",
+  );
+  const votic = await page.request.get(
+    "/api/costs?month=2026-12&product=votic",
+  );
+  expect((await relish.json()).allocatedSharedCosts).toBe(51);
+  expect((await votic.json()).allocatedSharedCosts).toBe(50);
+});
+
+test("revenue chart accepts custom ranges and reports unavailable periods honestly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page
+    .getByLabel("Chart date range", { exact: true })
+    .selectOption("custom");
+  await page.getByLabel("Chart start", { exact: true }).fill("2026-12-18");
+  await page.getByLabel("Chart end", { exact: true }).fill("2026-12-18");
+  await page.getByRole("button", { name: "Apply chart range" }).click();
+  await expect(page.locator("#revenue-range-total")).toContainText("$125.50");
+  await page
+    .getByLabel("Chart granularity", { exact: true })
+    .selectOption("annual");
+  await page.getByLabel("Chart start", { exact: true }).fill("2098-01-01");
+  await page.getByLabel("Chart end", { exact: true }).fill("2098-12-31");
+  await page.getByRole("button", { name: "Apply chart range" }).click();
+  await expect(page.locator("#revenue-range-total")).toContainText(
+    "Unavailable",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Applications" }),
+  ).toBeVisible();
+});
+
+test("subscription cards show partial observed counts and unavailable unobserved products", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    state.subscriptions = {
+      asOf: "2026-12-18T12:00:00Z",
+      coverage: "Observed production records only; not reconciled.",
+      products: state.products.map((p) => ({
+        product: p.id,
+        observed: p.id === "relish" ? 3 : 0,
+        paying: p.id === "relish" ? 2 : null,
+        trials: p.id === "relish" ? 1 : null,
+        cancelling: 0,
+        expired: 0,
+        billingIssues: 0,
+      })),
+    };
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await expect(
+    page
+      .locator(".card")
+      .filter({ hasText: "Paying subscriptions" })
+      .locator("strong"),
+  ).toHaveText("2");
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await expect(
+    page.getByRole("table", {
+      name: "Observed subscription lifecycle by product",
+    }),
+  ).toContainText("Unavailable");
+  await page
+    .getByLabel("Product", { exact: true })
+    .first()
+    .selectOption("votic");
+  await expect(
+    page
+      .locator(".card")
+      .filter({ hasText: "Paying subscriptions" })
+      .locator("strong"),
+  ).toHaveText("Unavailable");
+});
+
+test("email preparation records consent and creates a template-based draft without sending", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await page.getByLabel("Contact email").fill("browser@example.com");
+  await page.getByLabel("Audience tags").fill("beta");
+  await page.getByRole("button", { name: "Add audience contact" }).click();
+  const contact = page
+    .locator(".audience-contact")
+    .filter({ hasText: "browser@example.com" });
+  await expect(contact).toBeVisible();
+  await contact
+    .getByLabel("New consent status", { exact: true })
+    .selectOption("subscribed");
+  await contact.getByLabel("New consent source").fill("Test permission form");
+  const consent = page.waitForResponse((r) =>
+    r.url().endsWith("/api/audience/consent"),
+  );
+  await contact.getByRole("button", { name: "Record consent change" }).click();
+  expect((await consent).ok()).toBeTruthy();
+  await expect(contact.locator("p").first()).toContainText("subscribed");
+  await page.getByLabel("Email template name").fill("Browser welcome template");
+  await page.getByLabel("Email subject").fill("Browser welcome subject");
+  await page.getByLabel("Email template body").fill("Welcome to our product.");
+  await page.getByRole("button", { name: "Save email template" }).click();
+  const template = page
+    .locator(".email-template")
+    .filter({ hasText: "Browser welcome template" });
+  await expect(template).toBeVisible();
+  await template.getByRole("button", { name: "Create email draft" }).click();
+  await expect(
+    page
+      .locator(".content-item")
+      .filter({ hasText: "Browser welcome subject" }),
+  ).toContainText("draft");
+});
+
+test("campaign images attach and content edits expose prior revisions", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  const campaign = page
+    .locator(".campaign-asset")
+    .filter({ hasText: "Browser launch" });
+  await campaign
+    .getByLabel("Campaign image", { exact: true })
+    .selectOption({ label: "Browser image asset" });
+  await campaign.getByRole("button", { name: "Attach image" }).click();
+  await expect(campaign.locator("li")).toContainText("Browser image asset");
+  const content = page
+    .locator(".content-item")
+    .filter({ hasText: "Browser welcome subject" });
+  await content
+    .getByText("Edit content and revisions", { exact: true })
+    .click();
+  await content
+    .getByLabel("Edit content body", { exact: true })
+    .fill("Edited welcome message.");
+  await content.getByRole("button", { name: "Save content edit" }).click();
+  await expect(content.locator("p.content-copy")).toHaveText(
+    "Edited welcome message.",
+  );
+  await content
+    .getByText("Edit content and revisions", { exact: true })
+    .click();
+  await content.getByRole("button", { name: /View revision/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Saved content revision" }),
+  ).toBeVisible();
+  await expect(page.locator("#revision-output")).toContainText(
+    "Welcome to our product.",
+  );
+  await page.getByRole("button", { name: "Close revision" }).click();
+});
+test("Studio reorders storyboard scenes persistently", async ({ page }) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  const project = page
+    .locator(".creative-project")
+    .filter({ hasText: "Studio browser film" });
+  await project.getByLabel("Scene title", { exact: true }).fill("Outro scene");
+  await project
+    .getByLabel("Narration", { exact: true })
+    .fill("See you next time.");
+  await project.getByLabel("Duration (seconds)").fill("5");
+  await project.getByRole("button", { name: "Add scene" }).click();
+  await expect(project.locator(".story-scene")).toHaveCount(2);
+  const outro = project
+    .locator(".story-scene")
+    .filter({ hasText: "Outro scene" });
+  await outro.getByRole("button", { name: "Move scene up" }).click();
+  await expect(
+    project.locator(".story-scene").first().locator("strong"),
+  ).toHaveText("Outro scene");
+});

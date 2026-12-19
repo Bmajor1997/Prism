@@ -1,0 +1,78 @@
+export function migrate(db) {
+  db.exec(
+    `PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`,
+  );
+  const migrations = [
+    `CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE);
+ CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT CHECK(kind IN ('revenue','expense')) NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS campaigns(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft');`,
+    `CREATE TABLE sessions(hash TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+ CREATE TABLE audit(id INTEGER PRIMARY KEY,action TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE integrations(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,last_sync TEXT,error TEXT);
+ CREATE TABLE development_events(product TEXT NOT NULL REFERENCES products(id),source_id TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL,published TEXT,PRIMARY KEY(product,source_id));
+ CREATE INDEX entries_product_date ON entries(product,date);`,
+    `CREATE TABLE webhook_receipts(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,PRIMARY KEY(product,event));
+ CREATE TABLE provider_ledger(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,transaction_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('revenue','refund')),cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL,currency TEXT NOT NULL,basis TEXT NOT NULL,PRIMARY KEY(product,event),UNIQUE(product,transaction_id,kind));`,
+    `CREATE TABLE firebase_connections(product TEXT PRIMARY KEY REFERENCES products(id),project TEXT NOT NULL,credential TEXT NOT NULL,last_sync TEXT,status TEXT NOT NULL DEFAULT 'not_synced',snapshot TEXT);
+ CREATE TABLE payouts(product TEXT NOT NULL REFERENCES products(id),reference TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),fees INTEGER NOT NULL CHECK(fees>=0),date TEXT NOT NULL,PRIMARY KEY(product,reference));
+ CREATE TABLE reconciliations(product TEXT NOT NULL REFERENCES products(id),month TEXT NOT NULL,expected_gross INTEGER NOT NULL,expected_refunds INTEGER NOT NULL,source TEXT NOT NULL,checked TEXT NOT NULL,PRIMARY KEY(product,month));`,
+    `CREATE TABLE notifications(key TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),severity TEXT NOT NULL,title TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL,read INTEGER NOT NULL DEFAULT 0,dismissed INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1);
+ CREATE INDEX notification_product_updated ON notifications(product,updated);
+ CREATE TABLE webhook_health(product TEXT PRIMARY KEY REFERENCES products(id),last_received TEXT NOT NULL,deliveries INTEGER NOT NULL DEFAULT 0);`,
+    `ALTER TABLE campaigns ADD COLUMN objective TEXT NOT NULL DEFAULT '';
+ ALTER TABLE campaigns ADD COLUMN audience TEXT NOT NULL DEFAULT '';
+ ALTER TABLE campaigns ADD COLUMN budget INTEGER;
+ ALTER TABLE campaigns ADD COLUMN starts TEXT;
+ ALTER TABLE campaigns ADD COLUMN ends TEXT;
+ CREATE TABLE marketing_content(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),campaign TEXT REFERENCES campaigns(id),title TEXT NOT NULL,body TEXT NOT NULL,platform TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','review','approved','scheduled')),scheduled TEXT,updated TEXT NOT NULL);
+ CREATE INDEX marketing_product_schedule ON marketing_content(product,scheduled);`,
+    `CREATE TABLE brand_kits(product TEXT PRIMARY KEY REFERENCES products(id),color TEXT NOT NULL,typography TEXT NOT NULL,tone TEXT NOT NULL,description TEXT NOT NULL,updated TEXT NOT NULL);
+ CREATE TABLE creative_projects(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,format TEXT NOT NULL,script TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'draft',updated TEXT NOT NULL);
+ CREATE TABLE creative_scenes(id TEXT PRIMARY KEY,project TEXT NOT NULL REFERENCES creative_projects(id),position INTEGER NOT NULL,title TEXT NOT NULL,narration TEXT NOT NULL,duration INTEGER NOT NULL CHECK(duration BETWEEN 1 AND 600),UNIQUE(project,position));`,
+    `CREATE TABLE feedback(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),type TEXT NOT NULL CHECK(type IN ('bug','feature','support','review')),title TEXT NOT NULL,body TEXT NOT NULL,priority TEXT NOT NULL CHECK(priority IN ('low','normal','high','urgent')),status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','triaged','planned','resolved')),source TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
+ CREATE TABLE feedback_notes(id TEXT PRIMARY KEY,feedback TEXT NOT NULL REFERENCES feedback(id),body TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE INDEX feedback_product_status ON feedback(product,status,priority);`,
+    `CREATE TABLE intelligence_notes(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),kind TEXT NOT NULL CHECK(kind IN ('research','competitor')),title TEXT NOT NULL,body TEXT NOT NULL,source TEXT NOT NULL,evidence TEXT NOT NULL CHECK(evidence IN ('unverified','verified','estimate','ai')),updated TEXT NOT NULL);
+ CREATE TABLE growth_experiments(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),title TEXT NOT NULL,hypothesis TEXT NOT NULL,metric TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'planned',result TEXT NOT NULL DEFAULT '',updated TEXT NOT NULL);
+ CREATE INDEX intelligence_product_kind ON intelligence_notes(product,kind);`,
+    `CREATE TABLE recurring_expenses(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),category TEXT NOT NULL,starts TEXT NOT NULL,ends TEXT);
+ CREATE TABLE recurring_posts(template TEXT NOT NULL REFERENCES recurring_expenses(id),month TEXT NOT NULL,entry TEXT NOT NULL REFERENCES entries(id),PRIMARY KEY(template,month));
+ CREATE TABLE cost_usage(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),category TEXT NOT NULL,supplier TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),units INTEGER,reference TEXT NOT NULL,date TEXT NOT NULL,UNIQUE(product,reference));
+ CREATE UNIQUE INDEX prism_usage_reference ON cost_usage(reference) WHERE product IS NULL;
+ CREATE TABLE cost_budgets(scope TEXT NOT NULL,month TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),PRIMARY KEY(scope,month));`,
+    `CREATE TABLE ai_conversations(id TEXT PRIMARY KEY,product TEXT REFERENCES products(id),title TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE ai_messages(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),role TEXT NOT NULL CHECK(role IN ('user','assistant')),body TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE ai_usage(id TEXT PRIMARY KEY,conversation TEXT NOT NULL REFERENCES ai_conversations(id),month TEXT NOT NULL,model TEXT NOT NULL,input_tokens INTEGER,output_tokens INTEGER,cost_micro_usd INTEGER NOT NULL,status TEXT NOT NULL);`,
+    `ALTER TABLE integrations ADD COLUMN last_attempt TEXT;
+ CREATE TABLE development_snapshots(product TEXT PRIMARY KEY REFERENCES products(id),repository TEXT NOT NULL,synced TEXT NOT NULL,payload TEXT NOT NULL);`,
+    `CREATE TABLE media_assets(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,tags TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,bytes INTEGER NOT NULL,data BLOB NOT NULL,created TEXT NOT NULL);
+ CREATE INDEX media_product_created ON media_assets(product,created);`,
+    `CREATE TABLE workspace_settings(id INTEGER PRIMARY KEY CHECK(id=1),value TEXT NOT NULL);`,
+    `CREATE TABLE shared_allocations(cost TEXT NOT NULL REFERENCES cost_usage(id),product TEXT NOT NULL REFERENCES products(id),bps INTEGER NOT NULL CHECK(bps BETWEEN 1 AND 10000),PRIMARY KEY(cost,product));`,
+    `CREATE TABLE subscription_records(product TEXT NOT NULL REFERENCES products(id),store TEXT NOT NULL,original_transaction TEXT NOT NULL,tier TEXT NOT NULL,status TEXT NOT NULL,paying INTEGER NOT NULL,expires INTEGER NOT NULL,updated_ms INTEGER NOT NULL,last_event TEXT NOT NULL,PRIMARY KEY(product,store,original_transaction));`,
+    `CREATE TABLE audience_contacts(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),email TEXT NOT NULL,name TEXT NOT NULL,tags TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','subscribed','unsubscribed')),created TEXT NOT NULL,UNIQUE(product,email));
+ CREATE TABLE consent_events(id TEXT PRIMARY KEY,contact TEXT NOT NULL REFERENCES audience_contacts(id),status TEXT NOT NULL,source TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE TABLE email_templates(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),name TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,created TEXT NOT NULL);`,
+    `CREATE TABLE campaign_assets(campaign TEXT NOT NULL REFERENCES campaigns(id),asset TEXT NOT NULL REFERENCES media_assets(id),PRIMARY KEY(campaign,asset));
+ CREATE TABLE content_revisions(id TEXT PRIMARY KEY,content TEXT NOT NULL REFERENCES marketing_content(id),snapshot TEXT NOT NULL,created TEXT NOT NULL);`,
+    `CREATE TABLE subscription_payments(product TEXT NOT NULL REFERENCES products(id),store TEXT NOT NULL,original_transaction TEXT NOT NULL,paying INTEGER NOT NULL,updated_ms INTEGER NOT NULL,last_event TEXT NOT NULL,PRIMARY KEY(product,store,original_transaction));`,
+  ];
+  migrations.forEach((sql, i) => {
+    if (
+      db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
+    )
+      return;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(sql);
+      db.prepare("INSERT INTO schema_migrations VALUES (?,?)").run(
+        i + 1,
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  });
+}

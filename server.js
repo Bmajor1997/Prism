@@ -1,0 +1,769 @@
+import {
+  editContent,
+  contentRevision,
+  attachAsset,
+  editScene,
+  moveScene,
+} from "./creative-workflow.js";
+import {
+  addContact,
+  updateConsent,
+  saveEmailTemplate,
+  draftFromTemplate,
+} from "./audience.js";
+import { subscriptionSummary } from "./subscriptions.js";
+import { saveAllocation } from "./allocations.js";
+import { readSettings, saveSettings } from "./settings.js";
+import { uploadAsset, assetBytes } from "./assets.js";
+import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
+import {
+  createRecurring,
+  postRecurring,
+  addUsage,
+  setBudget,
+  costSummary,
+} from "./costs.js";
+import {
+  createNote,
+  createExperiment,
+  updateExperiment,
+} from "./intelligence.js";
+import { createFeedback, updateFeedback, addFeedbackNote } from "./feedback.js";
+import {
+  saveBrand,
+  createProject,
+  saveProject,
+  addScene,
+  exportProject,
+} from "./studio.js";
+import {
+  campaignBrief,
+  createContent,
+  transitionContent,
+} from "./marketing.js";
+import { refreshHealth, updateNotification } from "./notifications.js";
+import { syncFirebase } from "./firebase.js";
+import { importHistory, payout, financials } from "./finance.js";
+import { identity } from "./identity.js";
+import { seal, unseal, equal } from "./security.js";
+import { ingest, report } from "./revenuecat.js";
+import { migrate } from "./database.js";
+import { developmentSnapshot, validRepository } from "./github.js";
+import http from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync, readFileSync } from "node:fs";
+import {
+  randomUUID,
+  timingSafeEqual,
+  randomBytes,
+  createHash,
+} from "node:crypto";
+import { validDate } from "./domain.js";
+const dataDir = process.env.PRISM_DATA_DIR || "data";
+mkdirSync(dataDir, { recursive: true });
+const legacy = new DatabaseSync(dataDir + "/prism.sqlite");
+migrate(legacy);
+for (const name of ["Relish", "Votic", "Spectra"])
+  legacy
+    .prepare("INSERT OR IGNORE INTO products VALUES (?,?)")
+    .run(name.toLowerCase(), name);
+const hosted = process.env.PRISM_MODE === "hosted";
+const origin = process.env.PRISM_ORIGIN;
+const vault = process.env.PRISM_VAULT_KEY;
+if (
+  hosted &&
+  (!origin ||
+    new URL(origin).protocol !== "https:" ||
+    !/^[a-f0-9]{64}$/.test(vault || ""))
+)
+  throw Error(
+    "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
+  );
+const accounts = identity(dataDir, hosted);
+function tenantDatabase(tenant) {
+  if (!tenant) return legacy;
+  const dir = dataDir + "/tenants";
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(dir + "/" + tenant + ".sqlite");
+  migrate(db);
+  return db;
+}
+const token = process.env.PRISM_TOKEN;
+if (!hosted && (!token || token.length < 24))
+  throw Error("Set PRISM_TOKEN to at least 24 characters");
+const attempts = new Map();
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const server = http.createServer(async (req, res) => {
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  const url = new URL(req.url, "http://localhost");
+  let tenantDB;
+  try {
+    if (url.pathname === "/api/config") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ hosted, aiEnabled: aiConfig().enabled }));
+    }
+    if (
+      url.pathname.startsWith("/webhooks/revenuecat/") &&
+      req.method === "POST"
+    ) {
+      const id = url.pathname.split("/").pop();
+      const connector = accounts.db
+        .prepare("SELECT * FROM connectors WHERE id=?")
+        .get(id);
+      if (
+        !connector ||
+        !vault ||
+        !equal(req.headers.authorization, unseal(connector.secret, vault, id))
+      ) {
+        res.writeHead(401);
+        return res.end("{}");
+      }
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 65536) throw Error("Too large");
+      }
+      const event = JSON.parse(raw).event;
+      if (event?.app_id !== connector.app) throw Error("Wrong app");
+      tenantDB = tenantDatabase(
+        connector.tenant === "legacy" ? null : connector.tenant,
+      );
+      ingest(tenantDB, connector.product, event);
+      tenantDB
+        .prepare(
+          "INSERT INTO webhook_health VALUES (?,?,1) ON CONFLICT(product) DO UPDATE SET last_received=excluded.last_received,deliveries=webhook_health.deliveries+1",
+        )
+        .run(connector.product, new Date().toISOString());
+      return res.end("{}");
+    }
+    if (url.pathname.startsWith("/api/")) {
+      if (
+        req.method === "POST" &&
+        req.headers.origin &&
+        req.headers.origin !== (hosted ? origin : `http://${req.headers.host}`)
+      ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      if (
+        hosted &&
+        req.method === "POST" &&
+        !req.headers.origin &&
+        !url.pathname.startsWith("/api/auth/")
+      ) {
+        res.writeHead(403);
+        return res.end("{}");
+      }
+      if (url.pathname.startsWith("/api/auth/") && req.method === "POST") {
+        if (hosted && req.headers.origin !== origin) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 8192) throw Error("Too large");
+        }
+        res.setHeader("Content-Type", "application/json");
+        if (await accounts.handle(req, res, url.pathname, JSON.parse(raw)))
+          return;
+      }
+      const tenant = accounts.tenant(req);
+      const db = (tenantDB = tenantDatabase(tenant));
+      const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
+      const supplied = Buffer.from(bearer);
+      const expected = Buffer.from(token || randomUUID());
+      const authorized =
+        !hosted &&
+        supplied.length === expected.length &&
+        timingSafeEqual(supplied, expected);
+      if (!hosted && url.pathname === "/api/session" && req.method === "POST") {
+        const key = req.socket.remoteAddress;
+        const bucket = attempts.get(key) || {
+          count: 0,
+          until: Date.now() + 60000,
+        };
+        if (bucket.until < Date.now()) {
+          bucket.count = 0;
+          bucket.until = Date.now() + 60000;
+        }
+        bucket.count++;
+        attempts.set(key, bucket);
+        if (bucket.count > 10) {
+          res.writeHead(429);
+          return res.end("{}");
+        }
+        if (!authorized) {
+          res.writeHead(401);
+          return res.end("{}");
+        }
+        const secret = randomBytes(32).toString("hex");
+        db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
+        db.prepare("INSERT INTO sessions VALUES (?,?)").run(
+          digest(secret),
+          Date.now() + 8 * 3600000,
+        );
+        res.setHeader(
+          "Set-Cookie",
+          `prism_session=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+        );
+        res.setHeader("Content-Type", "application/json");
+        return res.end("{}");
+      }
+      const cookie = req.headers.cookie?.match(
+        /(?:^|; )prism_session=([a-f0-9]{64})(?:;|$)/,
+      )?.[1];
+      const session =
+        cookie &&
+        db
+          .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
+          .get(digest(cookie), Date.now());
+      if (!authorized && !(!hosted && session) && !tenant) {
+        res.writeHead(401);
+        return res.end("Unauthorized");
+      }
+      if (url.pathname === "/api/logout" && req.method === "POST") {
+        if (cookie)
+          db.prepare("DELETE FROM sessions WHERE hash=?").run(digest(cookie));
+        res.setHeader(
+          "Set-Cookie",
+          "prism_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+        );
+        return res.end("{}");
+      }
+      res.setHeader("Content-Type", "application/json");
+      if (req.method === "GET" && url.pathname === "/api/asset") {
+        const data = await assetBytes(
+          db,
+          url.searchParams.get("id"),
+          url.searchParams.get("preset"),
+        );
+        res.setHeader("Content-Type", "image/webp");
+        res.setHeader(
+          "Content-Disposition",
+          url.searchParams.has("download")
+            ? 'attachment; filename="prism-asset.webp"'
+            : "inline",
+        );
+        return res.end(data);
+      }
+      if (req.method === "GET" && url.pathname === "/api/content-revision") {
+        return res.end(
+          JSON.stringify(
+            contentRevision(
+              db,
+              url.searchParams.get("id"),
+              url.searchParams.get("product"),
+            ),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/report") {
+        return res.end(
+          JSON.stringify(
+            report(
+              db,
+              url.searchParams.get("month") ||
+                new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/financials") {
+        const month =
+          url.searchParams.get("month") || new Date().toISOString().slice(0, 7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+          throw Error("Invalid month");
+        return res.end(
+          JSON.stringify(
+            financials(db, month, url.searchParams.get("product") || ""),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/costs") {
+        return res.end(
+          JSON.stringify(
+            costSummary(
+              db,
+              url.searchParams.get("month") ||
+                new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/state") {
+        refreshHealth(db);
+        const products = db.prepare("SELECT * FROM products").all();
+        const entries = db.prepare("SELECT * FROM entries").all();
+        const campaigns = db.prepare("SELECT * FROM campaigns").all();
+        return res.end(
+          JSON.stringify({
+            products,
+            notifications: db
+              .prepare(
+                "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
+              )
+              .all(),
+            webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
+            entries,
+            campaigns,
+            campaignAssets: db.prepare("SELECT * FROM campaign_assets").all(),
+            contentRevisions: db
+              .prepare(
+                "SELECT id,content,created FROM content_revisions ORDER BY rowid DESC LIMIT 100",
+              )
+              .all(),
+            contacts: db
+              .prepare("SELECT * FROM audience_contacts ORDER BY created DESC")
+              .all(),
+            consentEvents: db
+              .prepare("SELECT * FROM consent_events ORDER BY created")
+              .all(),
+            emailTemplates: db
+              .prepare("SELECT * FROM email_templates ORDER BY created DESC")
+              .all(),
+            subscriptions: subscriptionSummary(db),
+            sharedCosts: db
+              .prepare(
+                "SELECT id,category,supplier,cents,reference,date FROM cost_usage WHERE product IS NULL ORDER BY date DESC",
+              )
+              .all(),
+            sharedAllocations: db
+              .prepare("SELECT * FROM shared_allocations")
+              .all(),
+            settings: readSettings(db),
+            assets: db
+              .prepare(
+                "SELECT id,product,name,tags,width,height,bytes,created FROM media_assets ORDER BY created DESC",
+              )
+              .all(),
+            development: db
+              .prepare(
+                "SELECT product,repository,synced,payload FROM development_snapshots",
+              )
+              .all()
+              .map((row) => ({
+                ...row,
+                snapshot: JSON.parse(row.payload),
+                payload: undefined,
+              })),
+            ai: {
+              enabled: aiConfig().enabled,
+              model: aiConfig().model,
+              conversations: db
+                .prepare("SELECT * FROM ai_conversations ORDER BY created DESC")
+                .all(),
+              messages: db
+                .prepare("SELECT * FROM ai_messages ORDER BY rowid")
+                .all(),
+              usage: db
+                .prepare("SELECT * FROM ai_usage ORDER BY rowid DESC LIMIT 30")
+                .all(),
+            },
+            recurring: db
+              .prepare("SELECT * FROM recurring_expenses ORDER BY name")
+              .all(),
+            research: db
+              .prepare("SELECT * FROM intelligence_notes ORDER BY updated DESC")
+              .all(),
+            experiments: db
+              .prepare("SELECT * FROM growth_experiments ORDER BY updated DESC")
+              .all(),
+            feedback: db
+              .prepare("SELECT * FROM feedback ORDER BY updated DESC")
+              .all(),
+            feedbackNotes: db
+              .prepare("SELECT * FROM feedback_notes ORDER BY created")
+              .all(),
+            brands: db.prepare("SELECT * FROM brand_kits").all(),
+            creativeProjects: db
+              .prepare("SELECT * FROM creative_projects ORDER BY updated DESC")
+              .all(),
+            scenes: db
+              .prepare("SELECT * FROM creative_scenes ORDER BY position")
+              .all(),
+            content: db
+              .prepare(
+                "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
+              )
+              .all(),
+            integrations: db.prepare("SELECT * FROM integrations").all(),
+            firebase: db
+              .prepare(
+                "SELECT product,project,last_sync,status,snapshot FROM firebase_connections",
+              )
+              .all(),
+            events: db
+              .prepare(
+                "SELECT * FROM development_events ORDER BY published DESC",
+              )
+              .all(),
+          }),
+        );
+      }
+      if (req.method === "POST") {
+        if (
+          req.headers.origin &&
+          req.headers.origin !==
+            (hosted ? origin : `http://${req.headers.host}`)
+        ) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        let body = "";
+        for await (const chunk of req) {
+          body += chunk;
+          if (
+            body.length >
+            (url.pathname === "/api/assets/upload" ? 2900000 : 8192)
+          )
+            throw Error("Request too large");
+        }
+        const v = JSON.parse(body);
+        const id = randomUUID();
+        if (
+          v.product &&
+          !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
+        )
+          throw Error("Product not found");
+        if (url.pathname === "/api/content-edit") {
+          editContent(db, v);
+        } else if (url.pathname === "/api/campaign-asset") {
+          attachAsset(db, v);
+        } else if (url.pathname === "/api/studio/edit-scene") {
+          editScene(db, v);
+        } else if (url.pathname === "/api/studio/move-scene") {
+          moveScene(db, v);
+        } else if (url.pathname === "/api/audience/contact") {
+          const contactId = addContact(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contactId }));
+        } else if (url.pathname === "/api/audience/consent") {
+          updateConsent(db, v);
+        } else if (url.pathname === "/api/audience/template") {
+          const templateId = saveEmailTemplate(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: templateId }));
+        } else if (url.pathname === "/api/audience/draft") {
+          const contentId = draftFromTemplate(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contentId }));
+        } else if (url.pathname === "/api/costs/allocate") {
+          saveAllocation(db, v);
+        } else if (url.pathname === "/api/settings") {
+          saveSettings(db, v);
+        } else if (url.pathname === "/api/assets/upload") {
+          const assetId = await uploadAsset(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: assetId }));
+        } else if (url.pathname === "/api/ai/conversation") {
+          const conversationId = createConversation(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: conversationId }));
+        } else if (url.pathname === "/api/ai/note") {
+          saveNote(db, v);
+        } else if (url.pathname === "/api/ai/ask") {
+          return res.end(JSON.stringify(await ask(db, v)));
+        } else if (url.pathname === "/api/costs/recurring") {
+          const expenseId = createRecurring(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: expenseId }));
+        } else if (url.pathname === "/api/costs/post") {
+          return res.end(JSON.stringify(postRecurring(db, v)));
+        } else if (url.pathname === "/api/costs/usage") {
+          addUsage(db, v);
+        } else if (url.pathname === "/api/costs/budget") {
+          setBudget(db, v);
+        } else if (url.pathname === "/api/intelligence/note") {
+          const noteId = createNote(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: noteId }));
+        } else if (url.pathname === "/api/intelligence/experiment") {
+          const experimentId = createExperiment(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: experimentId }));
+        } else if (url.pathname === "/api/intelligence/result") {
+          updateExperiment(db, v);
+        } else if (url.pathname === "/api/feedback/create") {
+          const feedbackId = createFeedback(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: feedbackId }));
+        } else if (url.pathname === "/api/feedback/update") {
+          updateFeedback(db, v);
+        } else if (url.pathname === "/api/feedback/note") {
+          addFeedbackNote(db, v);
+        } else if (url.pathname === "/api/studio/brand") {
+          saveBrand(db, v);
+        } else if (url.pathname === "/api/studio/create") {
+          const projectId = createProject(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: projectId }));
+        } else if (url.pathname === "/api/studio/project") {
+          saveProject(db, v);
+        } else if (url.pathname === "/api/studio/scene") {
+          addScene(db, v);
+        } else if (url.pathname === "/api/studio/export") {
+          return res.end(JSON.stringify(exportProject(db, v.id, v.product)));
+        } else if (url.pathname === "/api/campaign-brief") {
+          campaignBrief(db, v);
+        } else if (url.pathname === "/api/content") {
+          const contentId = createContent(db, v);
+          res.writeHead(201);
+          return res.end(JSON.stringify({ id: contentId }));
+        } else if (url.pathname === "/api/content-status") {
+          transitionContent(db, v);
+        } else if (url.pathname === "/api/notifications") {
+          updateNotification(db, v.key, v.product, v.action);
+        } else if (url.pathname === "/api/integrations/firebase") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.project !== "string" ||
+            !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(v.project) ||
+            typeof v.accessToken !== "string" ||
+            v.accessToken.length < 20 ||
+            v.accessToken.length > 4096
+          )
+            throw Error("Invalid Firebase connection");
+          db.prepare(
+            "INSERT INTO firebase_connections(product,project,credential) VALUES (?,?,?) ON CONFLICT(product) DO UPDATE SET project=excluded.project,credential=excluded.credential,last_sync=NULL,status='not_synced',snapshot=NULL",
+          ).run(v.product, v.project, seal(v.accessToken, vault, v.product));
+        } else if (url.pathname === "/api/integrations/firebase-sync") {
+          await syncFirebase(db, v.product, vault);
+        } else if (url.pathname === "/api/finance/import") {
+          return res.end(
+            JSON.stringify(importHistory(db, v.product, v.events)),
+          );
+        } else if (url.pathname === "/api/finance/payout") {
+          payout(db, v);
+        } else if (url.pathname === "/api/finance/reconcile") {
+          if (
+            !/^\d{4}-(0[1-9]|1[0-2])$/.test(v.month) ||
+            ![v.gross, v.refunds].every(
+              (n) => Number.isSafeInteger(n) && n >= 0,
+            ) ||
+            typeof v.source !== "string" ||
+            !v.source.trim() ||
+            v.source.length > 200
+          )
+            throw Error("Invalid reconciliation");
+          db.prepare(
+            "INSERT INTO reconciliations VALUES (?,?,?,?,?,?) ON CONFLICT(product,month) DO UPDATE SET expected_gross=excluded.expected_gross,expected_refunds=excluded.expected_refunds,source=excluded.source,checked=excluded.checked",
+          ).run(
+            v.product,
+            v.month,
+            v.gross,
+            v.refunds,
+            v.source,
+            new Date().toISOString(),
+          );
+        } else if (url.pathname === "/api/integrations/revenuecat") {
+          if (
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            typeof v.secret !== "string" ||
+            v.secret.length < 32 ||
+            v.secret.length > 512 ||
+            typeof v.app !== "string" ||
+            !v.app ||
+            v.app.length > 200
+          )
+            throw Error("Vault key, app ID and strong webhook secret required");
+          const previous = accounts.db
+            .prepare("SELECT id FROM connectors WHERE tenant=? AND product=?")
+            .get(tenant || "legacy", v.product);
+          const connectorId = previous?.id || randomUUID();
+          accounts.db
+            .prepare(
+              "INSERT INTO connectors VALUES (?,?,?,?,?) ON CONFLICT(tenant,product) DO UPDATE SET secret=excluded.secret,app=excluded.app",
+            )
+            .run(
+              connectorId,
+              tenant || "legacy",
+              v.product,
+              seal(v.secret, vault, connectorId),
+              v.app,
+            );
+          res.writeHead(201);
+          return res.end(
+            JSON.stringify({ webhook: "/webhooks/revenuecat/" + connectorId }),
+          );
+        } else if (url.pathname === "/api/integrations/github") {
+          if (!validRepository(v.repository)) throw Error("Invalid repository");
+          db.prepare(
+            "INSERT INTO integrations(product,repository) VALUES (?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,last_sync=NULL,error=NULL",
+          ).run(v.product, v.repository);
+          db.prepare("DELETE FROM development_snapshots WHERE product=?").run(
+            v.product,
+          );
+          db.prepare("DELETE FROM development_events WHERE product=?").run(
+            v.product,
+          );
+        } else if (url.pathname === "/api/integrations/sync") {
+          const integration = db
+            .prepare("SELECT * FROM integrations WHERE product=?")
+            .get(v.product);
+          if (!integration) throw Error("Missing integration");
+          if (
+            integration.last_attempt &&
+            Date.now() - Date.parse(integration.last_attempt) < 300000
+          ) {
+            res.writeHead(429);
+            return res.end("{}");
+          }
+          try {
+            db.prepare(
+              "UPDATE integrations SET last_attempt=? WHERE product=?",
+            ).run(new Date().toISOString(), v.product);
+            const snapshot = await developmentSnapshot(integration.repository);
+            const events = snapshot.releases;
+            db.exec("BEGIN IMMEDIATE");
+            try {
+              if (
+                db
+                  .prepare(
+                    "SELECT repository FROM integrations WHERE product=?",
+                  )
+                  .get(v.product)?.repository !== integration.repository
+              )
+                throw Error("Integration changed during synchronization");
+              db.prepare(
+                "INSERT INTO development_snapshots VALUES (?,?,?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,synced=excluded.synced,payload=excluded.payload",
+              ).run(
+                v.product,
+                integration.repository,
+                new Date().toISOString(),
+                JSON.stringify(snapshot),
+              );
+              for (const event of events)
+                db.prepare(
+                  "INSERT INTO development_events VALUES (?,?,?,?,?) ON CONFLICT(product,source_id) DO UPDATE SET title=excluded.title,url=excluded.url,published=excluded.published",
+                ).run(
+                  v.product,
+                  event.id,
+                  event.title,
+                  event.url,
+                  event.published,
+                );
+              db.prepare(
+                "UPDATE integrations SET last_sync=?,error=NULL WHERE product=?",
+              ).run(new Date().toISOString(), v.product);
+              db.exec("COMMIT");
+            } catch (e) {
+              db.exec("ROLLBACK");
+              throw e;
+            }
+          } catch (e) {
+            db.prepare("UPDATE integrations SET error=? WHERE product=?").run(
+              "GitHub sync failed; verify repository visibility and retry later.",
+              v.product,
+            );
+            throw e;
+          }
+        } else if (url.pathname === "/api/products") {
+          if (
+            typeof v.name !== "string" ||
+            !v.name.trim() ||
+            v.name.length > 80
+          )
+            throw Error("Invalid product name");
+          db.prepare("INSERT INTO products VALUES (?,?)").run(
+            id,
+            v.name.trim(),
+          );
+        } else if (url.pathname === "/api/campaigns") {
+          if (
+            typeof v.name !== "string" ||
+            !v.name.trim() ||
+            v.name.length > 200
+          )
+            throw Error("Invalid campaign");
+          db.prepare(
+            "INSERT INTO campaigns(id,product,name) VALUES (?,?,?)",
+          ).run(id, v.product, v.name.trim());
+        } else if (url.pathname === "/api/campaign-status") {
+          if (!["draft", "active", "completed"].includes(v.status))
+            throw Error("Invalid status");
+          const changed = db
+            .prepare("UPDATE campaigns SET status=? WHERE id=? AND product=?")
+            .run(v.status, v.id, v.product);
+          if (changed.changes !== 1)
+            throw Error("Campaign not found for product");
+        } else if (url.pathname === "/api/entries") {
+          if (
+            !Number.isSafeInteger(v.cents) ||
+            v.cents < 0 ||
+            !validDate(v.date)
+          )
+            throw Error("Invalid amount or date");
+          db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
+            id,
+            v.product,
+            v.kind,
+            v.cents,
+            v.date,
+          );
+        } else {
+          res.writeHead(404);
+          return res.end("{}");
+        }
+        db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+          url.pathname,
+          new Date().toISOString(),
+        );
+        res.writeHead(201);
+        return res.end(JSON.stringify({ id }));
+      }
+      res.writeHead(404);
+      return res.end("{}");
+    }
+    const file = {
+      "/": "index.html",
+      "/app.js": "app.js",
+      "/discovery.js": "discovery.js",
+      "/reporting.js": "reporting.js",
+      "/style.css": "style.css",
+    }[url.pathname];
+    if (!file) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.setHeader(
+      "Content-Type",
+      file.endsWith("css")
+        ? "text/css"
+        : file.endsWith("js")
+          ? "text/javascript"
+          : "text/html",
+    );
+    res.end(readFileSync("public/" + file));
+  } catch (e) {
+    res.writeHead(400);
+    res.end(
+      JSON.stringify({
+        error: "Invalid request. Check values and product association.",
+      }),
+    );
+  } finally {
+    if (tenantDB && tenantDB !== legacy) tenantDB.close();
+  }
+});
+server.listen(
+  Number(process.env.PORT || 4310),
+  hosted ? "0.0.0.0" : "127.0.0.1",
+  () => console.log("Prism ready"),
+);
+process.on("SIGTERM", () =>
+  server.close(() => {
+    legacy.close();
+    accounts.db.close();
+    process.exit(0);
+  }),
+);

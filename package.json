@@ -1,0 +1,29 @@
+{
+  "name": "prism",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test domain.test.js tests/*.test.js",
+    "build": "node --check server.js && node --check public/app.js",
+    "test:coverage": "node --test --experimental-test-coverage domain.test.js tests/*.test.js",
+    "test:browser": "playwright test",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "format": "prettier --write ."
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  }
+}
