@@ -1,0 +1,14 @@
+[Unit]
+Description=Prism verified encrypted database backup
+[Service]
+Type=oneshot
+User=prism
+WorkingDirectory=/opt/prism
+EnvironmentFile=/etc/prism/backup.env
+ExecStart=/usr/bin/node scripts/scheduled-backup.js
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=30min
