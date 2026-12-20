@@ -124,7 +124,7 @@ export function recordDevelopmentAlerts(db, product, snapshot) {
   );
   for (const release of snapshot.releases) {
     if (
-      !(Date.parse(release.published) > Date.parse(last.synced)) ||
+      !(Date.parse(release.published) > Date.parse(last.synced) - 300000) ||
       seen.get(product, release.id)
     )
       continue;

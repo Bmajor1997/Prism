@@ -25,3 +25,7 @@ Cancel discovery invalidates the exact running claim and asks the local process 
 ### Scheduled repository samples
 
 Migration 25 stores the interval beside the existing development request ID. The directory worker gives due discovery priority, then checks mapped GitHub repositories in order of oldest attempt. Selection and claim share a SQLite write transaction. An interrupted sample becomes eligible after its interval. The clock starts at the last attempt, including manual requests and failures. A missing resource or discovery error pauses scheduled reads until recovery. The existing identity checks and request IDs protect cache writes. These are bounded samples of recent activity. They cannot establish complete historical counts or test coverage.
+
+### Development notifications
+
+Successful snapshots record critical GitHub workflow failures by product and run. Success on that same run resolves the alert. Missing runs provide no recovery evidence. Repeated observations preserve dismissal and read status. The first release sample seeds history silently. Subsequent samples announce newly seen releases published since the previous snapshot, with five minutes of overlap for timing differences. Delayed or older releases and runs outside the sampled pages may be missed. Open the product's Development section for details. Notifications omit repository names, URLs and provider titles. Replacing or unlinking a repository retires active alerts while preserving the generic history.
