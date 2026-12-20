@@ -758,7 +758,7 @@ function render() {
               )
               .join(
                 "",
-              )}</details><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form></article>`,
+              )}</details><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form>${["approved", "scheduled"].includes(c.status) && ["instagram", "youtube", "tiktok"].includes(c.platform) ? `<details><summary>Manual publishing package</summary><p>Approved copy only. Review the video separately before posting. Nothing is uploaded or published.</p><label>Optional vertical MP4 · up to 100 MiB<input type="file" accept="video/mp4" /></label><button type="button" data-package="${esc(c.id)}">Download ZIP</button><p role="status"></p></details>` : ""}</article>`,
         )
         .join("") || "<p>No content in this product and reporting month.</p>"
     }</section>`;
@@ -1234,6 +1234,24 @@ function render() {
   }
   if (page === "Marketing") {
     const calendar = document.querySelector(".calendar");
+    for (const button of calendar.querySelectorAll("[data-package]")) {
+      const record = state.content.find((c) => c.id === button.dataset.package);
+      button.onclick = async () => {
+        button.disabled = true;
+        const status = button.nextElementSibling;
+        status.textContent = "Preparing package…";
+        try {
+          const { download } = await import("./handoff.js");
+          await download(button, record, api);
+          status.textContent =
+            "Download requested. Publish manually after review.";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+    }
     calendar.insertAdjacentHTML(
       "afterbegin",
       '<select id="mode" aria-label="Content layout"><option>List</option><option>Board</option><option>Calendar</option></select>',

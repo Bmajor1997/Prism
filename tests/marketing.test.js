@@ -6,6 +6,7 @@ import {
   campaignBrief,
   createContent,
   transitionContent,
+  handoff,
 } from "../marketing.js";
 test("campaign briefs validate budgets and dates and reject cross-product changes", () => {
   const db = new DatabaseSync(":memory:");
@@ -78,5 +79,32 @@ test("content requires approval before scheduling and prevents product/campaign 
     db.prepare("SELECT scheduled FROM marketing_content").get().scheduled,
     null,
   );
+  db.close();
+});
+test("manual packages require current product and approval without publishing", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.prepare("INSERT INTO products VALUES (?,?)").run("p", "Product");
+  for (const platform of ["youtube", "instagram", "tiktok", "email"]) {
+    const id = createContent(db, {
+      product: "p",
+      title: "Launch",
+      body: "Preview",
+      platform,
+    });
+    const read = () =>
+      db.prepare("SELECT * FROM marketing_content WHERE id=?").get(id);
+    for (const status of ["review", "approved"]) {
+      assert.throws(() => handoff(db, read()));
+      transitionContent(db, { id, product: "p", status });
+    }
+    const record = read();
+    if (platform === "email") assert.throws(() => handoff(db, record));
+    else assert.equal(handoff(db, record).body, "Preview");
+    assert.throws(() => handoff(db, { ...record, product: "other" }));
+    assert.throws(() => handoff(db, { ...record, updated: "old" }));
+    transitionContent(db, { id, product: "p", status: "draft" });
+    assert.throws(() => handoff(db, record));
+  }
   db.close();
 });

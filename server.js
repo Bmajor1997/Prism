@@ -53,6 +53,7 @@ import {
   campaignBrief,
   createContent,
   transitionContent,
+  handoff,
 } from "./marketing.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
 import { syncFirebase } from "./firebase.js";
@@ -578,6 +579,13 @@ const server = http.createServer(async (req, res) => {
           const contentId = createContent(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: contentId }));
+        } else if (url.pathname === "/api/handoff") {
+          const record = handoff(db, v);
+          db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+            url.pathname,
+            new Date().toISOString(),
+          );
+          return res.end(JSON.stringify(record));
         } else if (url.pathname === "/api/content-status") {
           transitionContent(db, v);
         } else if (url.pathname === "/api/notifications") {
@@ -789,6 +797,7 @@ const server = http.createServer(async (req, res) => {
       "/": "index.html",
       "/editor.js": "editor.js",
       "/connections.js": "connections.js",
+      "/handoff.js": "handoff.js",
       "/statements.js": "statements.js",
       "/workspace.js": "workspace.js",
       "/appearance.js": "appearance.js",

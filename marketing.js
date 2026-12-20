@@ -93,3 +93,20 @@ export function transitionContent(db, v) {
     "UPDATE marketing_content SET status=?,scheduled=?,updated=? WHERE id=? AND product=?",
   ).run(v.status, scheduled, new Date().toISOString(), v.id, v.product);
 }
+
+// Approval covers this saved copy only. Media stays on the owner's device.
+export function handoff(db, v) {
+  const row = db
+    .prepare(
+      "SELECT id,product,campaign,title,body,platform,status,scheduled,updated FROM marketing_content WHERE id=? AND product=?",
+    )
+    .get(v.id, v.product);
+  if (
+    !row ||
+    !["approved", "scheduled"].includes(row.status) ||
+    !["youtube", "instagram", "tiktok"].includes(row.platform) ||
+    ["updated", "platform", "status", "scheduled"].some((k) => v[k] !== row[k])
+  )
+    throw Error("Review the latest approved content");
+  return row;
+}

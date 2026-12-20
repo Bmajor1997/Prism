@@ -243,6 +243,12 @@ Campaigns can attach existing Studio images only from their own product; duplica
 
 Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions, media timeline rendering and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
 
+### Manual social publishing
+
+In Marketing → Content Calendar, choose YouTube, Instagram or TikTok when drafting. Submit for review and approve the saved copy. Open **Manual publishing package** on an approved or locally scheduled item. Download the ZIP with its title, caption, plan and platform instructions. Optionally attach a local portrait MP4 up to 100 MiB and three minutes. These are Prism packaging limits. Browser metadata checks cannot guarantee platform acceptance. Use H.264/AAC for compatibility.
+
+The file stays on this device. Only the saved copy has approval. Review the actual media, rights, hashtags, destination account, disclosure settings and UTC timing before posting in the platform. The package contains business records. Keep it private and discard superseded downloads. Changing status or editing cannot recall copies already downloaded. Prism does not upload, schedule externally or mark the item published.
+
 ### Feedback imports
 
 Under Products → Feedback → Import feedback, verify the destination product and enter a stable source name for the external account or queue. Paste a JSON array of up to 50 records per request (65,536 characters including the request envelope). Use string fields `id`, `title`, `body`, `type` (bug, feature, review or support) and `priority` (low, normal, high or urgent). Omit sensitive details. Imports are atomic. Reusing the same source name and external ID within a product skips the record and preserves triage and notes. Use a distinct source name for each ID namespace. No external account is contacted. Inbox pages show 25 matches after filtering. The browser still receives the full workspace snapshot.
