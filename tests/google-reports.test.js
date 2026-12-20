@@ -4,7 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { migrate } from "../database.js";
 import { seal, digest } from "../security.js";
-import { activityReports, refreshActivity } from "../provider-activity.js";
+import {
+  activityReports,
+  refreshActivity,
+  scheduleActivity,
+  syncDueActivity,
+} from "../provider-activity.js";
 import { normalizeReport } from "../google-reports.js";
 const key = randomBytes(32).toString("hex");
 const site = "sc-domain:example.invalid";
@@ -159,5 +164,75 @@ test("migration 28 preserves previous PostHog snapshots and cascading mapping re
   assert.deepEqual(activityReports(db, true), []);
   db.exec("DELETE FROM provider_mappings");
   assert.deepEqual(activityReports(db), []);
+  db.close();
+});
+
+test("monthly schedules require opt-in, claim once, cross a month boundary and expire", async () => {
+  const { db, input } = setup("googleAnalytics");
+  const day = 86400000,
+    now = Date.parse("2024-02-29T12:00:00Z");
+  const enable = { ...input, confirm: "authorize-30-days", interval: "1" };
+  let reads = 0;
+  const request = async () => {
+    reads++;
+    return Response.json(ga);
+  };
+  const run = (time) =>
+    syncDueActivity(db, key, new AbortController().signal, request, time);
+  assert.equal(await run(now), false);
+  for (const invalid of [
+    { confirm: "" },
+    { interval: "0" },
+    { scope: "b" },
+    { revision: 2 },
+  ])
+    assert.throws(() => scheduleActivity(db, { ...enable, ...invalid }, now));
+  scheduleActivity(db, enable, now);
+  assert.throws(() => scheduleActivity(db, enable, now));
+  const pending = run(now);
+  assert.equal(await run(now), false);
+  assert.equal(await pending, true);
+  assert.equal(await run(now + day - 1), false);
+  assert.equal(await run(now + day), true);
+  assert.deepEqual(
+    activityReports(db, true)
+      .map((r) => r.month)
+      .sort(),
+    ["2024-02", "2024-03"],
+  );
+  assert.equal(await run(now + 30 * day), false);
+  assert.equal(reads, 2);
+  const old = db.prepare("SELECT id FROM report_schedules").get();
+  scheduleActivity(db, enable, now + 31 * day);
+  assert.throws(() => scheduleActivity(db, { ...input, stop: old.id }));
+  const current = db.prepare("SELECT id FROM report_schedules").get();
+  scheduleActivity(db, { ...input, stop: current.id });
+  assert.equal(await run(now + 32 * day), false);
+  scheduleActivity(db, enable, now + 32 * day);
+  db.exec("DELETE FROM provider_mappings");
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM report_schedules").get().n,
+    0,
+  );
+  db.close();
+});
+
+test("an uncertain scheduled result cannot trigger an immediate second charge", async () => {
+  const { db, input } = setup("googleSearch");
+  const now = Date.now();
+  scheduleActivity(
+    db,
+    { ...input, confirm: "authorize-30-days", interval: "7" },
+    now,
+  );
+  let calls = 0;
+  const request = async () => {
+    calls++;
+    throw Error("timeout");
+  };
+  for (const at of [now, now + 3600000, now + 6 * 86400000])
+    await syncDueActivity(db, key, new AbortController().signal, request, at);
+  assert.equal(calls, 1);
+  assert.ok(activityReports(db, true)[0].error);
   db.close();
 });

@@ -206,6 +206,18 @@ export function activityPanels(state, product, month, page) {
                 ["Events", p.events],
                 ["Page views", p.views],
               ];
+      const schedule = state.reportSchedules?.find(
+        (s) =>
+          s.account === a.id &&
+          s.scope === m.scope &&
+          s.resource === m.resource,
+      );
+      const active = schedule?.expires > Date.now();
+      const identity =
+        field("account", a.id) +
+        field("scope", m.scope) +
+        field("resource", m.resource) +
+        field("revision", a.revision);
       panels.push(`<section class="panel" data-view="Analytics|Business analytics|Marketing Analytics">
  <h3>${service}${google ? "" : a.provider === "posthogEU" ? " EU" : " US"} · ${esc(r.name)}</h3>
  <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} ${zone} · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
@@ -225,10 +237,22 @@ export function activityPanels(state, product, month, page) {
    blocked
      ? "<p>Check project access and refresh discovery in Integrations.</p>"
      : `<form data-form="${google ? "google" : "posthog"}-activity">
- ${field("account", a.id) + field("scope", m.scope) + field("resource", m.resource) + field("revision", a.revision) + field("month", month)}
+ ${identity + field("month", month)}
  <label><input type="checkbox" name="consent" value="aggregate" required> Authorize one aggregate query using ${service} quota. Provider charges may apply.</label>
  <button>Refresh ${service} activity</button><small>${google ? "Read-only" : "Requires query:read"} · One request per account every five minutes</small></form>`
  }
+ <details><summary>Automatic reports · ${active ? (schedule.days === 1 ? "Daily" : "Weekly") : schedule ? "Expired" : "Off"}</summary>
+ <p>Refreshes the current month selected by the UTC calendar, regardless of the month being viewed. Stopping prevents future reads. A request already sent may finish.</p>
+ <form data-form="activity-schedule">${identity}
+ ${
+   active
+     ? `${field("stop", schedule.id)}<p>Next eligible · ${schedule.due < schedule.expires ? when(schedule.due) : "No more runs"} · Expires ${when(schedule.expires)}</p><button>Stop automatic reports</button>`
+     : blocked
+       ? "<p>Restore access before scheduling.</p>"
+       : `<label>Report interval<select name="interval"><option value="7">Weekly</option><option value="1">Daily</option></select></label>
+ <label><input type="checkbox" name="confirm" value="authorize-30-days" required> Authorize recurring queries for 30 days, beginning now. Provider charges may apply to each query.</label><button>Schedule reports</button>`
+ }
+ </form></details>
  </section>`);
     }
   }

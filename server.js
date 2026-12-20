@@ -1,7 +1,12 @@
 import { startGoogle, finishGoogle, revokeGoogle } from "./google.js";
 import { workspaceLimiter } from "./auth-limits.js";
 import { history as timelineHistory, saveTimeline } from "./timeline.js";
-import { activityReports, refreshActivity } from "./provider-activity.js";
+import {
+  activityReports,
+  refreshActivity,
+  syncDueActivity,
+  scheduleActivity,
+} from "./provider-activity.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -148,7 +153,9 @@ const worker = startDirectoryWorker(
           .all()
           .map((u) => u.id)
       : [null],
-  syncDueRepository,
+  async (db, key, signal) =>
+    (await syncDueRepository(db, key, signal)) ||
+    (await syncDueActivity(db, key, signal)),
 );
 // Rotate through existing tenant databases without creating empty workspaces.
 let cursor = "";
@@ -477,6 +484,11 @@ const server = http.createServer(async (req, res) => {
               : null,
             products,
             directory: directory(db, vault),
+            reportSchedules: db
+              .prepare(
+                "SELECT id,account,scope,resource,days,due,expires FROM report_schedules",
+              )
+              .all(),
             posthog: activityReports(db),
             googleActivity: activityReports(db, true),
             notifications: db
@@ -655,7 +667,10 @@ const server = http.createServer(async (req, res) => {
           throw Error("Product not found");
         if (url.pathname === "/api/studio/timeline")
           return res.end(JSON.stringify(saveTimeline(db, v)));
-        if (url.pathname === "/api/google-activity") {
+        if (url.pathname === "/api/activity-schedule") {
+          scheduleActivity(db, v);
+          setImmediate(worker.tick);
+        } else if (url.pathname === "/api/google-activity") {
           await refreshActivity(db, vault, v, fetch, Date.now(), true);
         } else if (url.pathname === "/api/posthog-activity") {
           await refreshActivity(db, vault, v);
