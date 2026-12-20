@@ -1,3 +1,9 @@
+async function tab(page, name) {
+  await page
+    .locator("#tabs")
+    .getByRole("button", { name, exact: true })
+    .click();
+}
 import sharp from "sharp";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -19,6 +25,7 @@ test("financial responses stay with their selected context and newest request", 
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Financial reports");
   for (const [endpoint, button, output] of [
     ["report", "provider-report", "report-output"],
     ["financials", "profit-report", "profit-output"],
@@ -86,17 +93,22 @@ test("unlock, create application and campaign, scope products and record financi
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.locator(".applications summary").click();
   await page
     .getByLabel("Application name")
     .fill("Browser Product " + Date.now());
   await page.getByRole("button", { name: "Add Application" }).click();
   await expect(
-    page.getByRole("button", { name: /Browser Product/ }),
+    page.locator(".products").getByRole("button", { name: /Browser Product/ }),
   ).toBeVisible();
+  await page.locator("#campaign-link").click();
+  await page.getByRole("button", { name: "New campaign", exact: true }).click();
   await page.getByLabel("Campaign name").fill("Browser launch");
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page.getByText("Browser launch · draft")).toBeVisible();
   await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await tab(page, "Content calendar");
+  await page.getByRole("button", { name: "New content", exact: true }).click();
   await page.getByLabel("Title", { exact: true }).fill("Launch announcement");
   await page
     .getByLabel("Content body", { exact: true })
@@ -118,17 +130,26 @@ test("unlock, create application and campaign, scope products and record financi
   await expect(content).toContainText("2099-12-01T12:00:00Z");
   await page.getByLabel("Reporting month").fill("2026-12");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Revenue");
   await page.getByLabel("Amount (USD)").fill("125.50");
   await page.getByLabel("Date", { exact: true }).fill("2026-12-18");
   await page.getByRole("button", { name: "Save record" }).click();
   await expect(
     page.getByRole("cell", { name: "$125.50", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Home", exact: true }).click();
-  await page.getByRole("button", { name: /Browser Product/ }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
+  await page
+    .locator(".products")
+    .getByRole("button", { name: /Browser Product/ })
+    .click();
   await expect(
     page.getByLabel("Product", { exact: true }).first(),
   ).not.toHaveValue("");
+  await tab(page, "Feedback");
+  await page.getByRole("button", { name: "New feedback", exact: true }).click();
   await page
     .getByLabel("Feedback title", { exact: true })
     .fill("Urgent browser bug");
@@ -141,17 +162,24 @@ test("unlock, create application and campaign, scope products and record financi
     .locator(".feedback-item")
     .filter({ hasText: "Urgent browser bug" });
   await expect(feedback).toContainText("urgent");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "Customer feedback needs attention: Urgent browser bug",
     }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Products", exact: true }).click();
+  await tab(page, "Feedback");
   await feedback.getByLabel("Feedback status").selectOption("resolved");
   await feedback.getByRole("button", { name: "Update feedback" }).click();
   await expect(feedback).toContainText("resolved");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "Customer feedback needs attention: Urgent browser bug",
@@ -244,6 +272,10 @@ test("Intelligence saves research and experiment observations", async ({
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Intelligence", exact: true }).click();
+  await tab(page, "Research & competitors");
+  await page
+    .getByRole("button", { name: "New research note", exact: true })
+    .click();
   await page
     .getByLabel("Research title")
     .fill("Browser competitor observation");
@@ -255,6 +287,10 @@ test("Intelligence saves research and experiment observations", async ({
   await expect(
     page.getByRole("heading", { name: "Browser competitor observation" }),
   ).toBeVisible();
+  await tab(page, "Growth experiments");
+  await page
+    .getByRole("button", { name: "New experiment", exact: true })
+    .click();
   await page.getByLabel("Experiment title").fill("Browser positioning test");
   await page
     .getByLabel("Hypothesis", { exact: true })
@@ -304,7 +340,7 @@ test("global keyboard search navigates scoped records and comparison preserves u
     name: "Monthly manual financial comparison",
   });
   await expect(table).toContainText("Unavailable");
-  await page.getByRole("button", { name: "Search · Ctrl K" }).click();
+  await page.getByRole("button", { name: "Search Prism" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
@@ -317,6 +353,7 @@ test("recurring expense posts exactly once and appears in recorded costs", async
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Recurring expenses");
   const form = page.locator('form[data-form="costs/recurring"]');
   await form
     .getByLabel("Recurring expense name")
@@ -424,6 +461,7 @@ test("product development snapshot renders sampled workflow health and source li
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Products", exact: true }).click();
+  await tab(page, "Development");
   await expect(
     page.getByRole("heading", { name: "Product development · owner/repo" }),
   ).toBeVisible();
@@ -451,6 +489,7 @@ test("Studio uploads a validated image and downloads a real export", async ({
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await tab(page, "Asset library");
   const buffer = await sharp({
     create: { width: 20, height: 10, channels: 3, background: "#216857" },
   })
@@ -521,12 +560,14 @@ test("shared invoice allocation persists and conserves the original expense", as
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Operating costs");
   const usage = page.locator('form[data-form="costs/usage"]');
   await usage.getByLabel("Supplier").fill("Shared hosting provider");
   await usage.getByLabel("Recorded cost (USD cents)").fill("101");
   await usage.getByLabel("Invoice reference").fill("Browser shared invoice");
   await usage.getByLabel("Cost date").fill("2026-12-18");
   await usage.getByRole("button", { name: "Record usage cost" }).click();
+  await tab(page, "Shared allocation");
   const invoice = page
     .locator(".shared-cost")
     .filter({ hasText: "Browser shared invoice" });
@@ -555,19 +596,23 @@ test("revenue chart accepts custom ranges and reports unavailable periods honest
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.locator(".chart-options summary").click();
   await page
     .getByLabel("Chart date range", { exact: true })
     .selectOption("custom");
   await page.getByLabel("Chart start", { exact: true }).fill("2026-12-18");
   await page.getByLabel("Chart end", { exact: true }).fill("2026-12-18");
   await page.getByRole("button", { name: "Apply chart range" }).click();
+  await page.locator(".chart-data summary").click();
   await expect(page.locator("#revenue-range-total")).toContainText("$125.50");
+  await page.locator(".chart-options summary").click();
   await page
     .getByLabel("Chart granularity", { exact: true })
     .selectOption("annual");
   await page.getByLabel("Chart start", { exact: true }).fill("2098-01-01");
   await page.getByLabel("Chart end", { exact: true }).fill("2098-12-31");
   await page.getByRole("button", { name: "Apply chart range" }).click();
+  await page.locator(".chart-data summary").click();
   await expect(page.locator("#revenue-range-total")).toContainText(
     "Unavailable",
   );
@@ -609,6 +654,7 @@ test("subscription cards show partial observed counts and unavailable unobserved
       .locator("strong"),
   ).toHaveText("2");
   await page.getByRole("button", { name: "Products", exact: true }).click();
+  await tab(page, "Subscriptions");
   await expect(
     page.getByRole("table", {
       name: "Observed subscription lifecycle by product",
@@ -634,6 +680,8 @@ test("email preparation records consent and creates a template-based draft witho
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await tab(page, "Audience");
+  await page.getByRole("button", { name: "New contact", exact: true }).click();
   await page.getByLabel("Contact email").fill("browser@example.com");
   await page.getByLabel("Audience tags").fill("beta");
   await page.getByRole("button", { name: "Add audience contact" }).click();
@@ -651,6 +699,8 @@ test("email preparation records consent and creates a template-based draft witho
   await contact.getByRole("button", { name: "Record consent change" }).click();
   expect((await consent).ok()).toBeTruthy();
   await expect(contact.locator("p").first()).toContainText("subscribed");
+  await tab(page, "Email marketing");
+  await page.getByRole("button", { name: "New template", exact: true }).click();
   await page.getByLabel("Email template name").fill("Browser welcome template");
   await page.getByLabel("Email subject").fill("Browser welcome subject");
   await page.getByLabel("Email template body").fill("Welcome to our product.");
@@ -660,6 +710,7 @@ test("email preparation records consent and creates a template-based draft witho
     .filter({ hasText: "Browser welcome template" });
   await expect(template).toBeVisible();
   await template.getByRole("button", { name: "Create email draft" }).click();
+  await tab(page, "Content calendar");
   await expect(
     page
       .locator(".content-item")
@@ -675,6 +726,7 @@ test("campaign images attach and content edits expose prior revisions", async ({
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Marketing", exact: true }).click();
+  await tab(page, "Creative assets");
   const campaign = page
     .locator(".campaign-asset")
     .filter({ hasText: "Browser launch" });
@@ -683,6 +735,7 @@ test("campaign images attach and content edits expose prior revisions", async ({
     .selectOption({ label: "Browser image asset" });
   await campaign.getByRole("button", { name: "Attach image" }).click();
   await expect(campaign.locator("li")).toContainText("Browser image asset");
+  await tab(page, "Content calendar");
   const content = page
     .locator(".content-item")
     .filter({ hasText: "Browser welcome subject" });
