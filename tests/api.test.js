@@ -7,14 +7,14 @@ import { join } from "node:path";
 test("authenticated API persists records, rejects invalid inputs and enforces product references", async () => {
   const dir = await mkdtemp(join(tmpdir(), "prism-test-"));
   const token = "test-token-for-local-regression-only";
-  const child = spawn(process.execPath, ["server.js"], {
+  const child = spawn(process.execPath, ["tests/server-child.js"], {
     env: {
       ...process.env,
       PORT: "14311",
       PRISM_TOKEN: token,
       PRISM_DATA_DIR: dir,
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   try {
     await new Promise((resolve, reject) => {
@@ -38,6 +38,8 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
         },
         body: body ? JSON.stringify(body) : undefined,
       });
+    for (const path of ["/livez", "/readyz"])
+      assert.equal((await request(path, null, "")).status, 204);
     assert.equal((await request("/api/state", null, "wrong")).status, 401);
     const login = await request("/api/session", {});
     assert.equal(login.status, 200);
@@ -137,8 +139,9 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
     );
     assert.equal((await request("/server.js")).status, 404);
   } finally {
-    child.kill();
-    await new Promise((resolve) => child.once("exit", resolve));
+    if (child.connected) child.disconnect();
+    if (child.exitCode === null && !child.signalCode)
+      await new Promise((resolve) => child.once("exit", resolve));
     await rm(dir, { recursive: true, force: true });
   }
 });

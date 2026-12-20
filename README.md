@@ -78,23 +78,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Six Node tests cover financial aggregation and isolation, annual versus monthly periods, date rollover, authenticated API behavior, product references, campaign statuses, session issuance/revocation, repeated migrations, connector host restrictions and provider errors. Two browser journeys cover product/campaign/finance operations and desktop/mobile accessibility and overflow. Coverage reports do not include the separately spawned API process; no comprehensive coverage percentage is claimed.
+See [production and assurance](OPERATIONS.md) for the required checks, container smoke test and release procedure. The [tracker](IMPLEMENTATION.md) records remaining engineering work.
 
-Assurance runs Windows/Linux formatting, ESLint, tests, syntax validation and dependency audits; Chromium/axe checks with screenshots; actionlint, zizmor and full-history gitleaks. Pinned actions use read-only permissions, jobs have timeouts and the required gate rejects failed/skipped prerequisites. Browser reports and screenshots are retained for 14 days. Recipe, audio and native packaging checks from other projects are not applicable yet. License compliance automation is excluded.
-
-The preceding campaign increment passed [run 50378290832](https://github.com/Bmajor1997/Prism/actions/runs/50378290832). Foundation changes are validated in subsequent PR checks. Branch protection configuration, independent review and desktop packaging remain outstanding. No automatic merge or deployment is enabled.
-
-## Production foundation still required
-
-This increment is not completion of the production foundation. Hosted identity, account recovery, tenant authorization, Secure cookies over configured TLS, credential encryption, restore automation, complete session security coverage, request rate limits beyond login, dependency/static analysis expansion and independent review remain required before public hosting. Current sessions authenticate a single local owner. Do not expose the loopback prototype through a public proxy.
-
-GitHub release visibility is an initial connector, not a complete integration framework. Revenue ingestion needs provenance, provider-level idempotency, reconciliation, refunds, currencies, shared expense allocation and missing-data semantics before automated financial reporting. Financial forms currently support USD manual records only.
-
-## Costs and next milestones
-
-Local runtime has no vendor service fees; hardware, electricity, backups and storage are excluded. GitHub Actions availability/billing depends on the owner's plan. No paid infrastructure is provisioned.
-
-Next: finish hosted account security and shared typed domain architecture; implement a durable job/credential framework; then verified RevenueCat subscription/revenue ingestion and business notifications. Later phases add full campaign scheduling, consent-aware email, approved publishing, Studio brands/assets/media, persistent AI conversations with budgets, attribution, research and mobile/desktop clients. Studio currently displays its planned state. Autonomous repository repair, unsupervised ads, expensive continuous agents and enterprise collaboration are deferred.
+Local operation uses the owner's hardware and storage. Actions minutes and external service charges depend on the owner's plans. No public deployment is authorized.
 
 ## Hosted authentication, isolation, credential vault and recovery
 
@@ -116,7 +102,7 @@ Finance exposes monthly and actual annual gross revenue, refunds and gross less 
 
 References: [RevenueCat webhook setup](https://www.revenuecat.com/docs/integrations/webhooks), [event fields](https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields), [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
-Nine local tests now include hosted account setup/login/recovery, cross-tenant access denial, authenticated webhook ingestion and replay, source-aware reports, vault integrity and refund deduplication. Live HTTPS deployment, provider delivery and credential recovery from actual backups remain unverified. No cloud resources, paid services or external messages were activated. Earlier roadmap notes about these capabilities describe the previous milestone; this section records the current implementation and its limits.
+Local tests cover hosted account setup/login/recovery, cross-tenant access denial, authenticated webhook ingestion and replay, source-aware reports, vault integrity and refund deduplication. Live HTTPS deployment, provider delivery and credential recovery from actual backups remain unverified. No cloud resources, paid services or external messages were activated. Earlier roadmap notes about these capabilities describe the previous milestone; this section records the current implementation and its limits.
 
 ## Firebase, reconciliation, payouts and recovery increment
 

@@ -1599,7 +1599,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 $("open-settings").onclick = () => {
-  $("account-summary").textContent = $("profile").innerText.replace(
+  $("account-summary").textContent = $("profile").innerText.replaceAll(
     "\n",
     " · ",
   );

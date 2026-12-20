@@ -59,6 +59,33 @@ import {
   createHash,
 } from "node:crypto";
 import { validDate } from "./domain.js";
+const mode = process.env.PRISM_MODE ?? "local";
+if (
+  !["hosted", "local"].includes(mode) ||
+  (process.env.NODE_ENV === "production" && mode !== "hosted")
+)
+  throw Error("Invalid Prism mode. Production requires hosted mode.");
+const port = Number(process.env.PORT || 4310);
+if (!Number.isInteger(port) || port < 1 || port > 65535)
+  throw Error("Invalid port");
+function validOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+const hosted = process.env.PRISM_MODE === "hosted";
+const origin = process.env.PRISM_ORIGIN;
+const vault = process.env.PRISM_VAULT_KEY;
+if (hosted && (!validOrigin(origin) || !/^[a-f0-9]{64}$/.test(vault || "")))
+  throw Error(
+    "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
+  );
+const token = process.env.PRISM_TOKEN;
+if (!hosted && (!token || token.length < 24))
+  throw Error("Set PRISM_TOKEN to at least 24 characters");
 const dataDir = process.env.PRISM_DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
 const legacy = new DatabaseSync(dataDir + "/prism.sqlite");
@@ -67,18 +94,6 @@ for (const name of ["Relish", "Votic", "Spectra"])
   legacy
     .prepare("INSERT OR IGNORE INTO products VALUES (?,?)")
     .run(name.toLowerCase(), name);
-const hosted = process.env.PRISM_MODE === "hosted";
-const origin = process.env.PRISM_ORIGIN;
-const vault = process.env.PRISM_VAULT_KEY;
-if (
-  hosted &&
-  (!origin ||
-    new URL(origin).protocol !== "https:" ||
-    !/^[a-f0-9]{64}$/.test(vault || ""))
-)
-  throw Error(
-    "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
-  );
 const accounts = identity(dataDir, hosted);
 function tenantDatabase(tenant) {
   if (!tenant) return legacy;
@@ -88,9 +103,6 @@ function tenantDatabase(tenant) {
   migrate(db);
   return db;
 }
-const token = process.env.PRISM_TOKEN;
-if (!hosted && (!token || token.length < 24))
-  throw Error("Set PRISM_TOKEN to at least 24 characters");
 const attempts = new Map();
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const server = http.createServer(async (req, res) => {
@@ -103,6 +115,19 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   let tenantDB;
   try {
+    if (req.method === "GET" && ["/livez", "/readyz"].includes(url.pathname)) {
+      if (url.pathname === "/readyz") {
+        try {
+          for (const db of [legacy, accounts.db])
+            db.prepare("SELECT count(*) FROM sqlite_schema").get();
+        } catch {
+          res.writeHead(503);
+          return res.end();
+        }
+      }
+      res.writeHead(204);
+      return res.end();
+    }
     if (url.pathname === "/api/config") {
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify({ hosted }));
@@ -746,15 +771,15 @@ const server = http.createServer(async (req, res) => {
     if (tenantDB && tenantDB !== legacy) tenantDB.close();
   }
 });
-server.listen(
-  Number(process.env.PORT || 4310),
-  hosted ? "0.0.0.0" : "127.0.0.1",
-  () => console.log("Prism ready"),
+server.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
+  console.log("Prism ready"),
 );
-process.on("SIGTERM", () =>
+function shutdown() {
   server.close(() => {
     legacy.close();
     accounts.db.close();
     process.exit(0);
-  }),
-);
+  });
+}
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
