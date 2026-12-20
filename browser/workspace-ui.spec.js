@@ -9,8 +9,8 @@ function demo() {
   }));
   const entries = [];
   const weights = [
-    10, 14, 13, 18, 24, 21, 19, 24, 34, 29, 22, 23, 26, 30, 37, 32, 28, 31, 37,
-    45, 42, 38, 40, 47, 55, 52, 45, 49, 58, 61,
+    10, 12, 17, 21, 21, 23, 27, 30, 29, 29, 34, 40, 42, 43, 49, 54, 53, 48, 49,
+    57, 64, 64, 63, 67, 71, 72, 70, 72, 80, 81,
   ];
   const sum = weights.reduce((a, b) => a + b, 0);
   products.forEach(({ id: product }, i) => {
@@ -30,7 +30,8 @@ function demo() {
   });
   entries.push(
     { kind: "expense", date: "2026-06-01", product: "relish", cents: 159000 },
-    { kind: "revenue", date: "2026-03-01", product: "votic", cents: 6626000 },
+    { kind: "revenue", date: "2026-03-01", product: "votic", cents: 5913650 },
+    { kind: "revenue", date: "2026-05-01", product: "votic", cents: 712350 },
   );
   return {
     profile: "ben",
@@ -45,13 +46,13 @@ function demo() {
       })),
     },
     notifications: [
-      "Build completed",
       "Subscription milestone",
+      "Build completed",
       "Crash rate increased",
     ].map((title, i) => ({
       active: true,
       key: "demo" + i,
-      product: products[2 - i].id,
+      product: products[[1, 2, 0][i]].id,
       title,
       severity: i === 2 ? "critical" : "info",
       updated: "2026-06-30T16:00:00Z",
@@ -67,19 +68,26 @@ test("dashboard scope, command palette, rail, mobile navigation and themes", asy
   await page.click("#login");
   await expect(page.locator(".card strong")).toHaveText([
     "1,248",
-    "$8,420.00",
-    "$74,680.00",
-    "$6,830.00",
+    "$8,420",
+    "$74,680",
+    "$6,830",
   ]);
   await expect(page.locator(".card").first().locator("svg")).toHaveCount(0);
   await expect(page.locator(".activity h4").first()).toHaveText(
     "Crash rate increased",
   );
   await expect(page.locator(".plot circle")).toHaveCount(30);
+  await expect(page.locator("#period-label")).toHaveText("This month");
+  await expect(page.locator(".card").nth(1)).toContainText("+18.2%");
+  await expect(page.locator(".products button").first()).toContainText(
+    "$4,120",
+  );
+  await expect(page.locator(".plot > text")).toHaveCount(10);
   await page
     .locator("#subtitle")
     .evaluate((el) => (el.textContent = "Demo data · " + el.textContent));
   for (const [width, height] of [
+    [1188, 796],
     [1920, 1080],
     [1440, 900],
     [768, 1024],
@@ -92,6 +100,14 @@ test("dashboard scope, command palette, rail, mobile navigation and themes", asy
         page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       )
       .toBeTruthy();
+    if (width === 1188) {
+      const bounds = await page.locator(".products").boundingBox();
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
+      const chart = await page.locator(".chart").boundingBox();
+      const row = await page.locator(".performance").boundingBox();
+      expect(chart.width / row.width).toBeGreaterThan(0.64);
+      expect(chart.width / row.width).toBeLessThan(0.7);
+    }
     await page.screenshot({
       animations: "disabled",
       path: info.outputPath("demo-" + width + ".png"),
@@ -122,7 +138,7 @@ test("dashboard scope, command palette, rail, mobile navigation and themes", asy
   await page.click("#bottom [data-page=More]");
   await page.click("#apps [data-app=votic]");
   await expect(page.locator("#product")).toHaveValue("votic");
-  await expect(page.locator(".card strong").nth(1)).toHaveText("$2,860.00");
+  await expect(page.locator(".card strong").nth(1)).toHaveText("$2,860");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.click("#theme");
   await expect(page.locator("body")).not.toHaveClass(/dark/);

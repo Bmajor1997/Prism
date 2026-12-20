@@ -46,4 +46,6 @@ Playwright starts the server against a temporary database. The dashboard test in
 | 768 × 1024  | [Original](screens/before768.png)  | [Redesign](screens/after768.png)  | [Tablet](screens/demo-768.png)                                  |
 | 390 × 844   | [Original](screens/before390.png)  | [Redesign](screens/after390.png)  | [Phone](screens/demo-390.png)                                   |
 
-The captures use Chromium. They do not establish native device compatibility or a pixel match with the external reference. The application remains a browser frontend.
+The [1188 × 796 capture](screens/demo-1188.png) matches the inner workspace dimensions of the supplied Prism image. Compare the four metric cards, the two-column revenue and activity row, and the three headquarters cards. The dashboard keeps alert times, an accessible comparison table, and an explicit label for observed paying subscriptions. The shell fills the browser viewport. The outer device frame and phone controls in the reference are excluded.
+
+The chart plots recorded buckets. Its dates, scale, and curve follow the selected ledger. Missing growth comparisons stay unavailable. The screenshots use Chromium and do not establish native device compatibility. The application remains a browser frontend.

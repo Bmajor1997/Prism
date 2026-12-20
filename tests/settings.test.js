@@ -18,7 +18,10 @@ test("workspace preferences persist in their owning database and discard unknown
   assert.equal(readSettings(a).theme, "dark");
   assert.equal(readSettings(a).marketing, false);
   assert.equal(readSettings(a).secret, undefined);
-  assert.equal(readSettings(b).theme, "system");
+  assert.equal(readSettings(b).theme, "dark");
+  saveSettings(a, { ...defaultSettings, theme: "system" });
+  assert.equal(readSettings(a).theme, "system");
+  assert.equal(readSettings(b).theme, "dark");
   assert.throws(() => saveSettings(a, { ...defaultSettings, theme: "bad" }));
   assert.throws(() =>
     saveSettings(a, { ...defaultSettings, warning: "false" }),

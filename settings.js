@@ -1,5 +1,5 @@
 export const defaultSettings = {
-  theme: "system",
+  theme: "dark",
   marketing: true,
   activity: true,
   compact: false,

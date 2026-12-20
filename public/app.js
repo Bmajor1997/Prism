@@ -18,6 +18,7 @@ import {
   lineChart,
   reportView,
 } from "./ui.js";
+const metricMoney = (cents) => money(cents).replace(/\.00$/, "");
 const money = (n) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     n / 100,
@@ -180,12 +181,12 @@ function go(next, tab = "") {
   window.scrollTo(0, 0);
 }
 const navButton = (n, id = "", label = n) =>
-  `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n === "Prism AI" ? "AI" : n)}<span>${n}</span></button>`;
+  `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n === "Prism AI" ? "AI" : n)}<span>${label === "Overview" ? label : n}</span></button>`;
 $("nav").innerHTML = pages
   .map((n) =>
     n === "Products"
       ? `<div class="product-nav">${navButton(n)}<button id="apps-toggle" aria-expanded="true" aria-controls="apps" aria-label="Show or hide application shortcuts">⌄</button></div><div id="apps"></div>`
-      : navButton(n),
+      : navButton(n, "", n === "Home" ? "Overview" : n),
   )
   .join("");
 $("apps-toggle").onclick = () => {
@@ -221,9 +222,9 @@ for (const [id, name] of Object.entries({
   "open-search": "Search",
 }))
   $(id).innerHTML = icon(name);
-$("open-ai").innerHTML += "<span>Prism AI</span>";
+$("open-ai").innerHTML += "<span>AI</span>";
 $("open-search").innerHTML +=
-  '<span>Search Prism</span><kbd aria-hidden="true"></kbd>';
+  '<span>Search</span><kbd aria-hidden="true"></kbd>';
 $("rail").onclick = () =>
   document.body.classList.toggle(
     matchMedia("(max-width:950px)").matches ? "more" : "rail",
@@ -244,7 +245,18 @@ function shell() {
     "<small>" +
     (hosted ? "Business" : "Local") +
     " workspace</small>";
-  $("crumb").textContent = "Workspace   /   " + page;
+  document.body.classList.toggle("overview", page === "Home");
+  $("crumb").textContent =
+    "Workspace / " + (page === "Home" ? "Overview" : page);
+  const month = $("month").value;
+  $("period-label").textContent =
+    month === new Date().toISOString().slice(0, 7)
+      ? "This month"
+      : new Date(month + "-01T00:00:00Z").toLocaleDateString("en-US", {
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC",
+        });
   $("title").innerHTML =
     page === "Home"
       ? "Good " +
@@ -422,7 +434,8 @@ function render() {
           (s) => s.product === p.id,
         )?.paying;
         const ledger = monthly.filter((e) => e.product === p.id);
-        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span>Paying subscriptions<b>${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span>Monthly revenue<b>${ledger.length ? money(ledger.reduce((n, r) => n + r.cents, 0)) : "Unavailable"}</b></span><small>View headquarters →</small></button>`;
+        const amount = ledger.reduce((n, r) => n + r.cents, 0);
+        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span title="Observed paying subscriptions">Subscriptions<b class="${count == null ? "na" : ""}">${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span title="Monthly recorded revenue">Revenue<b class="${ledger.length ? "" : "na"}">${ledger.length ? metricMoney(amount) : "Unavailable"}</b></span><small>View headquarters</small></button>`;
       })
       .join("") || "<p>No applications loaded.</p>"
   }</div></section>`;
@@ -435,11 +448,11 @@ function render() {
         payingObserved === null
           ? "Unavailable"
           : payingObserved.toLocaleString("en-US"),
-        "Observed only · not unique users",
+        "Observed · not unique users",
       ],
       [
         "Monthly revenue",
-        monthly.length ? money(revenue) : "Unavailable",
+        monthly.length ? metricMoney(revenue) : "Unavailable",
         change === null
           ? "Manual records · USD"
           : `<span class="${change < 0 ? "loss" : "gain"}">${change > 0 ? "+" : ""}${change.toFixed(1)}%</span> vs prior month · manual`,
@@ -447,14 +460,14 @@ function render() {
       [
         "Annual revenue",
         annual.length
-          ? money(sum(month.slice(0, 4), "revenue"))
+          ? metricMoney(sum(month.slice(0, 4), "revenue"))
           : "Unavailable",
-        "Calendar year · manual USD",
+        "Calendar year · manual",
       ],
       [
         "Net profit",
         rows.some((r) => month && r.date.startsWith(month))
-          ? money(profit)
+          ? metricMoney(profit)
           : "Unavailable",
         revenue
           ? `<span class="${profit < 0 ? "loss" : "gain"}">${((profit / revenue) * 100).toFixed(1)}% margin</span> · pre-tax`
@@ -526,7 +539,7 @@ function render() {
         .slice(0, 4)
         .map(
           (n) =>
-            `<article class="${esc(n.severity)}"><button data-target="${n.key.startsWith("feedback") ? "Feedback" : n.key.startsWith("github") ? "Development" : "Infrastructure"}" data-product="${esc(n.product)}">${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} →</button><h4>${esc(n.title)}</h4><p>${esc(n.severity)} · ${n.read ? "Read" : "Unread"} · ${esc(new Date(n.updated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}</p></article>`,
+            `<article class="${esc(n.severity)} ${n.read ? "read" : ""}"><button data-target="${n.key.startsWith("feedback") ? "Feedback" : n.key.startsWith("github") ? "Development" : "Infrastructure"}" data-product="${esc(n.product)}">${esc(state.products.find((p) => p.id === n.product)?.name || "Product")}</button><time datetime="${esc(n.updated)}" title="${esc(n.updated)}">${esc(new Date(n.updated).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</time><h4>${esc(n.title)}</h4><span class="sr">${esc(n.severity)} · ${n.read ? "Read" : "Unread"}</span></article>`,
         )
         .join("") || "<p>No active integration alerts.</p>"
     }</section>`;
@@ -1477,7 +1490,7 @@ function renderAI() {
 $("open-settings").onclick = () => {
   const form = $("settings-form"),
     preferences = state.settings || {
-      theme: "system",
+      theme: "dark",
       marketing: true,
       activity: true,
       compact: false,
@@ -1567,7 +1580,13 @@ function revenueChart(entries, product, month) {
   } catch (e) {
     error = e.message;
   }
-  const controls = `<form id="chart-form"><label>Chart granularity<select name="grain" aria-label="Chart granularity">${["daily", "weekly", "monthly", "annual"].map((value) => `<option ${value === chartGrain ? "selected" : ""}>${value}</option>`).join("")}</select></label><label>Chart date range<select name="range" aria-label="Chart date range">${[
+  const period =
+    chartRange === "month"
+      ? "Monthly"
+      : chartRange === "year"
+        ? "Yearly"
+        : "Custom";
+  const controls = `<details class="chart-options" ${error ? "open" : ""}><summary>${chartGrain} · ${period} ⌄</summary><form id="chart-form"><label>Chart granularity<select name="grain" aria-label="Chart granularity">${["daily", "weekly", "monthly", "annual"].map((value) => `<option ${value === chartGrain ? "selected" : ""}>${value}</option>`).join("")}</select></label><label>Chart date range<select name="range" aria-label="Chart date range">${[
     ["month", "Reporting month"],
     ["year", "Reporting year"],
     ["custom", "Custom range"],
@@ -1578,8 +1597,8 @@ function revenueChart(entries, product, month) {
     )
     .join(
       "",
-    )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form>`;
+    )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form></details>`;
   if (error)
     return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
-  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div><div id="revenue-range-total">${report.total === null ? "Manual USD · No data" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div>${lineChart(report, money)}<details><summary>Accessible chart data</summary><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total">${report.total === null ? "Manual USD · No data" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
 }

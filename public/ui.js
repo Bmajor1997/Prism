@@ -40,31 +40,62 @@ export function lineChart({ buckets, total }, money) {
     points = "",
     dates = "",
     grid = "",
-    last;
+    labels = "";
+  const axis = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 2,
+  });
   for (let i = 0; i <= 4; i++) {
     const y = 15 + i * 46;
-    grid += `<path d="M76 ${y}H690"/><text x="65" y="${y + 5}">${i === 4 ? "$0" : total === null ? "" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 }).format((max * (4 - i)) / 400)}</text>`;
+    grid += `<path d="M76 ${y}H712"/>`;
+    labels += `<text x="0" y="${(y / 240) * 100}%" dy=".32em">${i === 4 ? "$0" : total === null ? "" : axis.format((max * (4 - i)) / 400)}</text>`;
   }
+  // Split at unknown dates and limit the tangents to the adjacent values.
+  // This keeps each curve within the amounts actually reported.
+  const coords = buckets.map(({ cents }, i) => ({
+    x: 76 + 636 * (buckets.length === 1 ? 0.5 : i / (buckets.length - 1)),
+    y: cents === null ? null : 199 - (184 * cents) / max,
+  }));
+  function slope(i) {
+    const before = coords[i - 1]?.y,
+      after = coords[i + 1]?.y,
+      y = coords[i].y;
+    if (before == null || after == null) return 0;
+    const a = y - before,
+      b = after - y;
+    return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+  }
+  let start = 0,
+    path = "";
+  const ticks = new Set(
+    Array.from({ length: 5 }, (_, i) =>
+      Math.round((i * (buckets.length - 1)) / 4),
+    ),
+  );
   buckets.forEach(({ cents, label, records }, i) => {
-    const x =
-        76 + 614 * (buckets.length === 1 ? 0.5 : i / (buckets.length - 1)),
-      y = 199 - (184 * cents) / max;
-    if (i % Math.ceil(buckets.length / 6) === 0)
-      dates += `<text x="${x}" y="228">${label.length === 10 ? new Date(label).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : label}</text>`;
-    if (cents === null) {
-      last = null;
-      return;
+    const { x, y } = coords[i];
+    if (ticks.has(i))
+      dates += `<text text-anchor="${x > 650 ? "end" : x < 100 ? "start" : "middle"}" x="${(x / 730) * 100}%" y="96%">${label.length === 10 ? new Date(label).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : label}</text>`;
+    if (cents === null) return;
+    if (!path) {
+      start = x;
+      path = `M${x} ${y}`;
+    } else {
+      const last = coords[i - 1],
+        third = (x - last.x) / 3;
+      path += `C${last.x + third} ${last.y + slope(i - 1) / 3} ${x - third} ${y - slope(i) / 3} ${x} ${y}`;
     }
-    if (last) {
-      const mid = (last.x + x) / 2,
-        d = `M${last.x} ${last.y}C${mid} ${last.y} ${mid} ${y} ${x} ${y}`;
-      lines += `<path fill="url(#wash)" d="${d}V199H${last.x}Z"/><path fill="none" stroke="currentColor" stroke-width="3" d="${d}"/>`;
-    }
-    last = { x, y };
+    const end = coords[i + 1]?.y == null;
     const tip = `${label} · ${money(cents)} · ${records} records`;
-    points += `<circle cx="${x}" cy="${y}" r="3" tabindex="0" aria-label="${tip}"><title>${tip}</title></circle>`;
+    points += `<circle class="${end && start === x ? "single" : "joined"}" cx="${x}" cy="${y}" r="4" tabindex="0" aria-label="${tip}"><title>${tip}</title></circle>`;
+    if (end) {
+      lines += `<path fill="url(#wash)" d="${path}V199H${start}Z"/><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="${path}"/>`;
+      path = "";
+    }
   });
-  return `<svg class="plot" viewBox="0 0 730 240" role="img" aria-label="Recorded revenue performance chart"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".3"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><g class="grid">${grid}</g>${dates}${lines}${points}${total === null ? '<text x="380" y="99">No recorded revenue in this period</text>' : ""}</svg>`;
+  return `<svg class="plot" role="img" aria-label="Recorded revenue performance chart"><svg viewBox="0 0 730 240" preserveAspectRatio="none"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".37"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><g class="grid">${grid}</g>${lines}${points}</svg>${labels}${dates}${total === null ? '<text x="54%" y="48%" text-anchor="middle">No recorded revenue in this period</text>' : ""}</svg>`;
 }
 export function reportView(value) {
   if (value === null) return "Unavailable";

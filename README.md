@@ -44,7 +44,7 @@ A modular monolith keeps local operation inexpensive. server.js owns the HTTP bo
 
 See [Workspace architecture and visual verification](WORKSPACE.md) for component boundaries, limitations, screenshot comparisons and test instructions. React, shared TypeScript packages, Tauri and native mobile clients remain planned.
 
-Use the sidebar to open a workspace or product headquarters. Use Ctrl+K or Cmd+K to search records and jump between workspaces. Select a product and reporting month in the workspace heading. The theme button previews a change for this session. Save system, light or dark mode in Settings. On phones and tablets, More opens the full navigation.
+Start on Overview. Use the sidebar to open a workspace or product headquarters. New workspaces default to dark mode. Saved theme preferences take precedence. Use Ctrl+K or Cmd+K to search records and jump between workspaces. Select a product and reporting month in the workspace heading. The theme button previews a change for this session. Save system, light or dark mode in Settings. On phones and tablets, More opens the full navigation.
 
 ## Database, backups and retention
 
@@ -229,7 +229,7 @@ Allocation is a management estimate, not a tax or accounting determination. Chan
 
 ## Revenue chart ranges and comparisons
 
-The main revenue chart now supports daily, UTC Monday-based weekly, monthly and annual buckets; reporting-month/year presets; custom inclusive ranges; and previous equal-length-period comparisons. Hover/focus titles and an accessible data table expose recorded values. Product filters apply to both periods. Empty periods/buckets show unavailable rather than a zero-value claim. A previous period without records has no calculated delta/percentage; a zero previous value never produces an infinite percentage. Month boundaries include leap years and real month lengths.
+Open the interval menu beside Revenue performance to change the chart. Expand Chart data & comparison for prior-period totals and the accessible table. The main revenue chart supports daily, UTC Monday-based weekly, monthly and annual buckets; reporting-month/year presets; custom inclusive ranges; and previous equal-length-period comparisons. Hover/focus titles and an accessible data table expose recorded values. Product filters apply to both periods. Empty periods/buckets show unavailable rather than a zero-value claim. A previous period without records has no calculated delta/percentage; a zero previous value never produces an infinite percentage. Month boundaries include leap years and real month lengths.
 
 Chart controls intentionally affect only the revenue chart; metric cards and other finance controls retain the global reporting month and say so. Data is manual recorded revenue only; provider ledger and manual records are not silently combined. Custom ranges are capped at ten years and 400 buckets; choose a coarser granularity for longer periods. Calendar-year revenue remains actual records, not ARR. Saved date presets, full global custom-period context, provider-source reconciliation and downloadable chart exports remain unfinished.
 

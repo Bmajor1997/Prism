@@ -20,9 +20,9 @@ body {
   --mint: #137154;
   --amber: #975800;
   --selected: #efebff;
-  --width: 244px;
-  --pad: 28px;
-  --gap: 18px;
+  --width: clamp(216px, 18vw, 252px);
+  --pad: clamp(24px, 2.15vw, 32px);
+  --gap: 16px;
   --radius: 12px;
   margin: 0;
   background: var(--bg);
@@ -156,9 +156,9 @@ header button,
   gap: 12px;
 }
 h1 {
-  font-size: 24px;
+  font-size: 27px;
   letter-spacing: -0.7px;
-  padding: 22px 12px 32px;
+  padding: 16px 3px 30px;
 }
 h1 svg {
   width: 34px;
@@ -177,11 +177,24 @@ nav {
   padding: 0 13px 10px;
 }
 #utilities:before {
-  content: "Utilities";
+  display: none;
 }
 #utilities {
-  margin-top: auto;
-  padding: 32px 0 16px;
+  border-top: 1px solid var(--line);
+  margin: 16px 6px 0;
+  padding: 12px 0;
+}
+aside nav button {
+  font-size: 15px;
+  gap: 8px;
+  padding: 9px 11px;
+}
+aside nav svg {
+  width: 15px;
+  height: 15px;
+}
+aside nav button:not(.active) {
+  color: color-mix(in srgb, var(--text) 62%, var(--sub));
 }
 nav button,
 header button:where(:not(#login)),
@@ -226,12 +239,13 @@ nav button.active {
   box-shadow: inset 3px 0 var(--violet);
 }
 #apps {
-  padding-left: 24px;
+  padding: 0 0 8px 16px;
 }
 #apps button {
-  font-size: 13px;
+  font-size: 14px;
   width: 100%;
-  padding: 7px 12px;
+  padding: 8px 12px;
+  gap: 13px;
 }
 .badge {
   color: var(--tone, var(--violet));
@@ -251,15 +265,22 @@ nav button.active {
   --tone: var(--amber);
 }
 #apps .badge {
-  font-size: 11px;
-  border-radius: 5px;
-  width: 21px;
-  height: 21px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#apps .badge:before {
+  content: none;
 }
 footer {
-  border-top: 1px solid var(--line);
-  padding: 17px 6px;
+  margin-top: auto;
+  padding: 18px 6px;
   gap: 9px;
+}
+#avatar {
+  border-radius: 50%;
+  font-size: 14px;
 }
 footer button {
   margin-left: auto;
@@ -273,7 +294,6 @@ header {
   position: sticky;
   top: 0;
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
   height: 64px;
   margin: 0 calc(-1 * var(--pad));
   padding: 0 var(--pad);
@@ -291,9 +311,9 @@ header button {
 }
 #open-search {
   margin-left: auto;
-  width: min(26vw, 350px);
+  width: clamp(166px, 14vw, 220px);
   border: 1px solid var(--line);
-  background: var(--side);
+  background: var(--surface);
   font-size: 13px;
 }
 kbd {
@@ -314,16 +334,65 @@ kbd {
 }
 .heading {
   justify-content: space-between;
-  margin: 24px 0 20px;
+  margin: 2px 0 18px;
 }
 .heading p {
-  margin: 3px 0;
+  margin: 3px 0 0;
 }
 .heading select,
-.heading input {
+.heading input,
+.period {
   font-size: 13px;
   height: 39px;
   max-width: 180px;
+}
+.heading select,
+.period {
+  width: clamp(128px, 10vw, 172px);
+  background: var(--surface);
+  color: var(--text);
+}
+.period {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 15px;
+  cursor: pointer;
+}
+.period:after {
+  content: "⌄";
+}
+.period:focus-within {
+  outline: 2px solid var(--violet);
+}
+.period input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.period input:focus-visible {
+  opacity: 1;
+  background: var(--surface);
+}
+.period input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.overview #title {
+  font-size: clamp(30px, 2.7vw, 36px);
+  line-height: 1.25;
+}
+.overview .heading p {
+  font-size: 15px;
 }
 #status {
   font-size: 13px;
@@ -345,6 +414,7 @@ body:has(#login[hidden]) #status:not(.message) {
 }
 .cards {
   grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
 }
 .card,
 .panel,
@@ -356,16 +426,18 @@ dialog {
   padding: 20px;
 }
 .card {
+  padding: 14px 16px;
+  min-height: 118px;
   color: var(--sub);
   font-size: 14px;
 }
 .card strong {
   display: block;
-  font-size: clamp(28px, 2.3vw, 36px);
+  font-size: clamp(31px, 2.7vw, 36px);
   color: var(--text);
   letter-spacing: -1px;
   line-height: 1.2;
-  margin: 10px 0;
+  margin: 1px 0 8px;
 }
 .card strong.na {
   font-size: 22px;
@@ -375,24 +447,34 @@ dialog {
   color: var(--coral);
 }
 .performance {
-  grid-template-columns: 2.08fr 1fr;
+  grid-template-columns: 2.02fr 1fr;
   align-items: stretch;
+}
+.panel.chart,
+.panel.activity {
+  padding: 14px 20px;
 }
 .chart {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  position: relative;
+  gap: 5px;
+}
+.chart h3,
+.activity h3 {
+  font-size: 18px;
+  font-weight: 600;
 }
 .plot {
+  display: block;
   width: 100%;
   color: var(--violet);
   fill: currentColor;
-  max-height: 315px;
   margin: auto;
+  height: clamp(180px, 24vh, 310px);
 }
 .plot text {
-  font-size: 14px;
-  text-anchor: middle;
+  font-size: 12px;
   fill: var(--sub);
 }
 .plot .grid text {
@@ -400,10 +482,40 @@ dialog {
 }
 .grid path {
   stroke: var(--line);
+  stroke-dasharray: 5 6;
 }
-circle:hover,
-circle:focus {
-  r: 6px;
+.plot circle {
+  stroke: transparent;
+  stroke-width: 12px;
+}
+.plot circle.joined {
+  fill: transparent;
+}
+.plot circle:is(:hover, :focus) {
+  fill: currentColor;
+  r: 5px;
+}
+.chart-options summary {
+  list-style: none;
+  text-transform: capitalize;
+  font-size: 13px;
+}
+.chart-options[open] {
+  width: 100%;
+}
+.chart-options[open] summary {
+  padding-bottom: 8px;
+}
+.chart-data summary {
+  font-size: 11px;
+  list-style: none;
+  width: fit-content;
+}
+.chart-data:not([open]) {
+  align-self: end;
+}
+.chart-data > div {
+  margin-top: 10px;
 }
 #chart-form {
   margin: 0;
@@ -435,22 +547,11 @@ summary {
   padding: 3px;
   font-size: 13px;
 }
-.activity article {
-  border-left: 2px solid var(--violet);
-  padding: 4px 10px;
-}
-.activity .critical {
-  border-color: var(--coral);
-}
-.activity .warning {
-  border-color: var(--amber);
-}
-.activity p {
-  font-size: 13px;
-  margin-top: 14px;
-}
 .applications {
-  margin-top: 6px;
+  margin-top: -4px;
+}
+.applications h3 {
+  font-size: 20px;
 }
 .applications summary {
   list-style: none;
@@ -463,31 +564,61 @@ summary {
   grid-template-columns: repeat(3, 1fr);
   margin-top: 14px;
 }
+.products {
+  gap: 12px;
+  margin-top: 9px;
+}
 .products button {
   text-align: left;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+  padding: 16px 17px 12px;
 }
 .products button:hover {
   border-color: var(--violet);
   background: var(--high);
 }
 .products strong {
-  font-size: 18px;
-  margin-bottom: 16px;
+  font-size: 19px;
+  margin-bottom: 12px;
+  grid-column: 1/-1;
+}
+.products .badge {
+  width: 40px;
+  height: 40px;
+  font-size: 22px;
 }
 .products span {
-  display: flex;
-  justify-content: space-between;
-  margin: 6px 0;
   color: var(--sub);
   font-size: 13px;
-  gap: 8px;
 }
 .products b:not(.badge) {
+  display: block;
   color: var(--text);
+  font-size: clamp(22px, 1.95vw, 27px);
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+.products b.na:not(.badge) {
+  font-size: 15px;
+  letter-spacing: 0;
+  margin-top: 5px;
 }
 .products small {
-  margin-top: 15px;
-  color: var(--violet);
+  margin-top: 6px;
+  grid-column: 1/-1;
+  font-size: 11px;
+}
+.products small:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  margin-right: 7px;
 }
 #tabs {
   display: flex;
@@ -638,6 +769,9 @@ img {
     justify-content: center;
     padding-inline: 0;
   }
+  .rail #utilities {
+    margin-inline: 0;
+  }
   .rail footer {
     flex-direction: column;
   }
@@ -736,7 +870,7 @@ img {
     margin: 18px 0;
   }
   .heading > div {
-    max-width: 100%;
+    width: 100%;
   }
   .heading input,
   .heading select {
@@ -770,6 +904,7 @@ img {
     padding: 14px;
   }
   .card {
+    min-height: 108px;
     font-size: 12px;
   }
   .card strong,
@@ -791,9 +926,7 @@ img {
   .activity {
     grid-row: 4;
   }
-  .plot text {
-    font-size: 18px;
-  }
+
   #tabs {
     overflow: auto;
     flex-wrap: nowrap;
@@ -828,7 +961,7 @@ img {
 }
 .panel .launch {
   color: var(--violet);
-  margin: 10px 0;
+  margin: 1px 0 8px;
 }
 th button {
   border: 0;
@@ -870,31 +1003,22 @@ th button:after {
     justify-self: end;
   }
 }
-@media (min-width: 1161px) {
-  .chart .plot {
-    max-height: clamp(185px, 24vh, 300px);
-  }
-  .card {
-    padding: 18px 20px;
-  }
-}
 .badge[data-initial]:before {
   content: attr(data-initial);
 }
 .panel.activity article {
   position: relative;
-  padding: 15px 0 10px 17px;
+  padding: 0 0 0 21px;
   border: 0;
-  border-top: 1px solid var(--line);
-  margin-top: 8px;
+  margin-top: 13px;
 }
 .activity article:before {
   content: "";
   position: absolute;
-  top: 21px;
-  left: 0;
-  width: 7px;
-  height: 7px;
+  top: 6px;
+  left: 1px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: var(--tone, var(--violet));
 }
@@ -904,28 +1028,75 @@ th button:after {
 .activity .warning {
   --tone: var(--amber);
 }
-.activity article p {
-  margin-top: 6px;
-  font-size: 12px;
+.activity .read:before {
+  background: transparent;
+  outline: 1px solid var(--tone, var(--violet));
 }
-.activity article button {
-  padding-top: 0;
+.panel.activity article button {
+  float: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+}
+.panel.activity article button:hover {
+  color: var(--violet);
+}
+.activity article time {
+  float: right;
+  font-size: 11px;
+  color: var(--sub);
+  line-height: 20px;
+}
+.activity article h4 {
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--sub);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 @media (min-width: 1161px) {
-  .heading {
-    margin: 20px 0 16px;
+  .overview .chart .plot {
+    height: clamp(186px, 23.5vh, 300px);
   }
-  .products button {
-    padding: 16px 20px;
+  .overview .performance {
+    min-height: clamp(268px, 33.6vh, 372px);
   }
-  .products strong {
-    margin-bottom: 10px;
-  }
-  .products small {
-    margin-top: 10px;
+  .overview .activity article {
+    margin-top: clamp(12px, 1.6vh, 20px);
   }
 }
-
+@media (max-width: 750px) {
+  .overview #title {
+    font-size: 24px;
+  }
+  .overview .heading p {
+    font-size: 13px;
+  }
+  .period {
+    width: 48%;
+    padding: 0 9px;
+  }
+  .period input {
+    width: 100%;
+  }
+  .panel.chart,
+  .panel.activity {
+    padding: 14px;
+  }
+  .plot {
+    height: 158px;
+  }
+  .plot text {
+    font-size: 10px;
+  }
+}
 .asset-grid,
 .campaign-grid {
   display: grid;

@@ -137,7 +137,10 @@ test("unlock, create application and campaign, scope products and record financi
   await expect(
     page.getByRole("cell", { name: "$125.50", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
   await page
     .locator(".products")
     .getByRole("button", { name: /Browser Product/ })
@@ -159,7 +162,10 @@ test("unlock, create application and campaign, scope products and record financi
     .locator(".feedback-item")
     .filter({ hasText: "Urgent browser bug" });
   await expect(feedback).toContainText("urgent");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "Customer feedback needs attention: Urgent browser bug",
@@ -170,7 +176,10 @@ test("unlock, create application and campaign, scope products and record financi
   await feedback.getByLabel("Feedback status").selectOption("resolved");
   await feedback.getByRole("button", { name: "Update feedback" }).click();
   await expect(feedback).toContainText("resolved");
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page
+    .locator("#nav")
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", {
       name: "Customer feedback needs attention: Urgent browser bug",
@@ -587,19 +596,23 @@ test("revenue chart accepts custom ranges and reports unavailable periods honest
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.locator(".chart-options summary").click();
   await page
     .getByLabel("Chart date range", { exact: true })
     .selectOption("custom");
   await page.getByLabel("Chart start", { exact: true }).fill("2026-12-18");
   await page.getByLabel("Chart end", { exact: true }).fill("2026-12-18");
   await page.getByRole("button", { name: "Apply chart range" }).click();
+  await page.locator(".chart-data summary").click();
   await expect(page.locator("#revenue-range-total")).toContainText("$125.50");
+  await page.locator(".chart-options summary").click();
   await page
     .getByLabel("Chart granularity", { exact: true })
     .selectOption("annual");
   await page.getByLabel("Chart start", { exact: true }).fill("2098-01-01");
   await page.getByLabel("Chart end", { exact: true }).fill("2098-12-31");
   await page.getByRole("button", { name: "Apply chart range" }).click();
+  await page.locator(".chart-data summary").click();
   await expect(page.locator("#revenue-range-total")).toContainText(
     "Unavailable",
   );

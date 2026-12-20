@@ -18,7 +18,7 @@
           <path
             fill="url(#brand)"
             fill-rule="evenodd"
-            d="M18 1L36 33H0ZM18 12L9 28H27ZM18 17L23 26H13Z"
+            d="M18 1L36 33H0ZM18 7L5 30H31Z"
           /></svg
         ><span>Prism</span>
       </h1>
@@ -47,17 +47,17 @@
           aria-label="Search Prism"
           title="Search Prism"
         ></button>
-        <button
-          id="theme"
-          aria-label="Change theme"
-          title="Change theme"
-        ></button>
+        <button id="open-ai" title="Prism AI" aria-label="Prism AI"></button>
         <button
           id="bell"
           aria-label="Open alerts"
           title="Notifications"
         ></button>
-        <button id="open-ai" title="Prism AI" aria-label="Prism AI"></button>
+        <button
+          id="theme"
+          aria-label="Change theme"
+          title="Change theme"
+        ></button>
         <button id="login">Unlock workspace</button>
       </header>
       <section class="heading">
@@ -69,12 +69,14 @@
           <select id="product" aria-label="Product">
             <option value="">All Products</option>
           </select>
-          <input
-            type="month"
-            id="month"
-            aria-label="Reporting month"
-            required
-          />
+          <label class="period"
+            ><span id="period-label"></span
+            ><input
+              type="month"
+              id="month"
+              aria-label="Reporting month"
+              required
+          /></label>
         </div>
       </section>
       <div id="tabs"></div>
