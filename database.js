@@ -65,6 +65,7 @@ export function migrate(db) {
  resource TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL, available INTEGER NOT NULL, PRIMARY KEY(account,resource));
  CREATE TABLE provider_mappings(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,
  PRIMARY KEY(account,scope,resource), FOREIGN KEY(account,resource) REFERENCES provider_resources(account,resource) ON DELETE CASCADE);`,
+    `CREATE TABLE timeline_versions(project TEXT NOT NULL REFERENCES creative_projects(id),version INTEGER NOT NULL,document TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(project,version));`,
   ];
   migrations.forEach((sql, i) => {
     if (

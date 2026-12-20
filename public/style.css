@@ -1798,3 +1798,72 @@ dialog[open],
 .registry ul {
   padding-inline-start: var(--lg);
 }
+.cut-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr) minmax(
+      180px,
+      1fr
+    );
+  gap: var(--lg);
+  margin-block: var(--lg);
+}
+.cut-grid > * {
+  min-width: 0;
+}
+.cut-grid :is(input:not([type="checkbox"]), textarea, select, label) {
+  width: 100%;
+  max-width: 100%;
+  display: block;
+  margin-bottom: var(--sm);
+}
+.cut-controls,
+.tracks {
+  display: flex;
+  gap: var(--sm);
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: var(--md);
+}
+.cut-controls select {
+  max-width: 100%;
+}
+.cut-controls label,
+.library button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.monitor {
+  background: var(--bg);
+  padding: var(--lg);
+  border-radius: var(--soft);
+  min-width: 0;
+}
+.monitor canvas {
+  display: block;
+  width: 100%;
+  height: 360px;
+  object-fit: contain;
+}
+.tracks button {
+  overflow-wrap: anywhere;
+  text-align: left;
+  max-width: 235px;
+}
+.tracks [aria-pressed="true"] {
+  color: var(--violet);
+  border-color: currentColor;
+}
+#cut .failure {
+  color: var(--coral);
+}
+@media (max-width: 1000px) {
+  .cut-grid {
+    grid-template-columns: 1fr;
+  }
+  .monitor {
+    grid-row: 1;
+  }
+  .monitor canvas {
+    height: 260px;
+  }
+}
