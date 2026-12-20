@@ -1780,3 +1780,21 @@ dialog[open],
 #tools button {
   font-size: var(--type-label);
 }
+
+.registry .services {
+  margin-block: var(--lg);
+}
+.registry article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.registry :is(input:not([type="checkbox"]), select, label) {
+  width: 100%;
+  max-width: 100%;
+}
+.registry form {
+  margin-block: var(--md);
+}
+.registry ul {
+  padding-inline-start: var(--lg);
+}

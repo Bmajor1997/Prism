@@ -1,3 +1,4 @@
+import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   editContent,
   contentRevision,
@@ -103,6 +104,25 @@ function tenantDatabase(tenant) {
   migrate(db);
   return db;
 }
+const worker = startDirectoryWorker(
+  vault,
+  (tenant) => {
+    const db = tenantDatabase(tenant);
+    return {
+      db,
+      close() {
+        if (db !== legacy) db.close();
+      },
+    };
+  },
+  () =>
+    hosted
+      ? accounts.db
+          .prepare("SELECT id FROM users ORDER BY id")
+          .all()
+          .map((u) => u.id)
+      : [null],
+);
 const attempts = new Map();
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const server = http.createServer(async (req, res) => {
@@ -337,6 +357,7 @@ const server = http.createServer(async (req, res) => {
                   ?.email.split("@")[0]
               : null,
             products,
+            directory: directory(db, vault),
             notifications: db
               .prepare(
                 "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
@@ -451,7 +472,10 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
-        if (url.pathname === "/api/content-edit") {
+        if (url.pathname === "/api/provider-account") {
+          changeAccount(db, vault, v);
+          setImmediate(worker.tick);
+        } else if (url.pathname === "/api/content-edit") {
           editContent(db, v);
         } else if (url.pathname === "/api/campaign-asset") {
           attachAsset(db, v);
@@ -736,6 +760,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = {
       "/": "index.html",
+      "/connections.js": "connections.js",
       "/workspace.js": "workspace.js",
       "/appearance.js": "appearance.js",
       "/prism.svg": "prism.svg",
@@ -775,6 +800,7 @@ server.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
   console.log("Prism ready"),
 );
 function shutdown() {
+  worker.stop();
   server.close(() => {
     legacy.close();
     accounts.db.close();

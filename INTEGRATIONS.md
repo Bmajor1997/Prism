@@ -1,0 +1,9 @@
+# Read-only discovery
+
+The account directory uses migration 20 in the current tenant database. It is independent of the existing webhook receipt ledger, Firebase metadata and public repository sync. A listing never inserts revenue, sends email or authorizes publishing.
+
+The authenticated provider-account POST supports connect, map, unmap, sync, rotate and disconnect. The server owns endpoint selection. Account IDs are random. AES-GCM credential context includes account ID and provider. The state response uses a column allowlist. Resource IDs are unique within accounts and links are unique by account, scope and resource. The empty scope means the business. Membership never sums reports across links.
+
+Each account has a durable next due time. A single worker claims one directory at a time with a 60-second lease, a random claim and a 45-second request budget. Startup resumes due work. A claim and revision check prevents late successes or failures from affecting replaced accounts. A failed discovery leaves the last successful listing intact. A completed listing marks missing resources unavailable. Manually refresh to see progress. There is no external queue service.
+
+Limits include 20 accounts per tenant, 50 items per page, ten pages per discovery and 4 MiB per response. Redirects are rejected. Pagination reconstructs a request to the fixed host. Network failures retry with backoff before returning to the configured interval. Permission failures wait for the next interval. Quota headers are informational. The worker scans up to ten tenants per tick. This is a small-workspace implementation. Additional work includes incremental report ingestion, provider-specific backoff and revocation, long-running tenant scheduling, notification integration, credential-vault rotation and OAuth renewal. See [owner setup](OWNER.md) and [tracker](IMPLEMENTATION.md).
