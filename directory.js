@@ -426,7 +426,7 @@ export async function syncNext(
 }
 
 // One network job at a time per process. Each tenant owns a separate queue.
-export function startDirectoryWorker(key, open, tenants) {
+export function startDirectoryWorker(key, open, tenants, report) {
   let running = false,
     stopped = false,
     cursor = 0;
@@ -440,13 +440,13 @@ export function startDirectoryWorker(key, open, tenants) {
         const tenant = ids[cursor++ % ids.length];
         const { db, close } = open(tenant);
         try {
+          const signal = AbortSignal.any([
+            shutdown.signal,
+            AbortSignal.timeout(45000),
+          ]);
           if (
-            await syncNext(db, key, {
-              signal: AbortSignal.any([
-                shutdown.signal,
-                AbortSignal.timeout(45000),
-              ]),
-            })
+            (await syncNext(db, key, { signal })) ||
+            (!signal.aborted && (await report?.(db, key, signal)))
           )
             break;
         } finally {
