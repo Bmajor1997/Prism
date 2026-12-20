@@ -79,6 +79,10 @@ export function saveTimeline(db, input) {
     db.prepare(
       "DELETE FROM timeline_versions WHERE project=? AND version<=?",
     ).run(id, version - 11);
+    db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+      "/api/studio/timeline",
+      new Date().toISOString(),
+    );
     db.exec("COMMIT");
     return { version: version + 1 };
   } catch (e) {

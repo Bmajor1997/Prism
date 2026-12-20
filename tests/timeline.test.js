@@ -67,5 +67,21 @@ test("timeline split conserves duration and trim, rejects conflicting and cross-
   assert.equal(versions.length, 12);
   assert.equal(versions[0].version, 14);
   assert.deepEqual(versions[0].document.clips, draft.clips);
+  const count = () =>
+    db
+      .prepare(
+        "SELECT count(*) n FROM audit WHERE action='/api/studio/timeline'",
+      )
+      .get().n;
+  assert.equal(count(), 14);
+  db.exec(
+    "CREATE TRIGGER fail_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'audit unavailable'); END",
+  );
+  assert.throws(
+    () => saveTimeline(db, { ...draft, version: 14 }),
+    /audit unavailable/,
+  );
+  assert.deepEqual(history(db, id, "a"), versions);
+  assert.equal(count(), 14);
   db.close();
 });
