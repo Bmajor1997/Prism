@@ -396,7 +396,9 @@ test("recurring expense posts exactly once and appears in recorded costs", async
     .locator(".recurring-item")
     .filter({ hasText: "Browser recurring hosting" });
   await expect(item).toBeVisible();
-  const product = await item.locator('input[name="product"]').inputValue();
+  const product = await item
+    .locator('form[data-form="costs/post"] input[name="product"]')
+    .inputValue();
   await item.getByLabel("Posting month").fill("2026-12");
   const posted = page.waitForResponse((r) =>
     r.url().endsWith("/api/costs/post"),
@@ -417,6 +419,14 @@ test("recurring expense posts exactly once and appears in recorded costs", async
     "/api/costs?month=2026-12&product=" + product,
   );
   expect((await after.json()).total).toBe(500);
+  await item.getByText("Automatic posting", { exact: true }).click();
+  await item.getByRole("checkbox").check();
+  await item.getByRole("button", { name: "Enable automatic posting" }).click();
+  await expect(item).toContainText("Automatic · next due");
+  await item.getByRole("button", { name: "Stop automatic posting" }).click();
+  await expect(
+    item.getByText("Automatic posting", { exact: true }),
+  ).toBeVisible();
 });
 
 test("retired assistant exposes neither records nor write endpoints", async ({

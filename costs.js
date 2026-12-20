@@ -39,41 +39,130 @@ export function createRecurring(db, v) {
   );
   return id;
 }
-export function postRecurring(db, v) {
-  if (!validMonth(v.month)) throw Error("Invalid month");
+function transaction(db, action) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = action();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+function post(db, row, month) {
+  if (
+    !validMonth(month) ||
+    month < row.starts ||
+    (row.ends && month > row.ends)
+  )
+    throw Error("Expense outside active period");
+  const previous = db
+    .prepare("SELECT entry FROM recurring_posts WHERE template=? AND month=?")
+    .get(row.id, month);
+  if (previous) return { id: previous.entry, duplicate: true };
+  const id = randomUUID();
+  db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
+    id,
+    row.product,
+    "expense",
+    row.cents,
+    month + "-01",
+  );
+  db.prepare("INSERT INTO recurring_posts VALUES (?,?,?)").run(
+    row.id,
+    month,
+    id,
+  );
+  return { id, duplicate: false };
+}
+function template(db, v) {
   const row = db
     .prepare("SELECT * FROM recurring_expenses WHERE id=? AND product=?")
     .get(v.id, v.product);
-  if (!row || v.month < row.starts || (row.ends && v.month > row.ends))
-    throw Error("Expense outside active period");
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const previous = db
-      .prepare("SELECT entry FROM recurring_posts WHERE template=? AND month=?")
-      .get(v.id, v.month);
-    if (previous) {
-      db.exec("COMMIT");
-      return { id: previous.entry, duplicate: true };
-    }
-    const id = randomUUID();
-    db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
-      id,
-      v.product,
-      "expense",
-      row.cents,
-      v.month + "-01",
+  if (!row) throw Error("Expense not found");
+  return row;
+}
+export function postRecurring(db, v) {
+  return transaction(db, () => post(db, template(db, v), v.month));
+}
+
+function nextMonth(month) {
+  const d = new Date(month + "-01T00:00:00Z");
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  return d.toISOString().slice(0, 7);
+}
+
+export function scheduleRecurring(db, v, now = new Date()) {
+  return transaction(db, () => {
+    const row = template(db, v);
+    const earliest = nextMonth(now.toISOString().slice(0, 7));
+    const first = row.starts > earliest ? row.starts : earliest;
+    if (
+      v.action === "enable" &&
+      v.confirm === "yes" &&
+      (!row.ends || first <= row.ends)
+    ) {
+      db.prepare("INSERT INTO recurring_schedules VALUES(?,?,?)").run(
+        row.id,
+        first,
+        randomUUID(),
+      );
+    } else if (v.action === "disable") {
+      if (
+        !db
+          .prepare(
+            "DELETE FROM recurring_schedules WHERE template=? AND authorization=?",
+          )
+          .run(row.id, v.authorization).changes
+      )
+        throw Error("Schedule changed");
+    } else throw Error("Confirm a future schedule");
+    db.prepare("INSERT INTO audit(action,created) VALUES(?,?)").run(
+      "recurring/" + v.action + "/" + row.id,
+      now.toISOString(),
     );
-    db.prepare("INSERT INTO recurring_posts VALUES (?,?,?)").run(
-      v.id,
-      v.month,
-      id,
-    );
-    db.exec("COMMIT");
-    return { id, duplicate: false };
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
+  });
+}
+
+// Bounded catch-up. Each month, cursor and audit entry commit together.
+export function postDue(db, now = new Date()) {
+  const month = now.toISOString().slice(0, 7);
+  const due = db.prepare(
+    "SELECT template FROM recurring_schedules WHERE next_month<=? LIMIT 1",
+  );
+  const next = db.prepare(
+    "SELECT e.*,s.next_month FROM recurring_schedules s JOIN recurring_expenses e ON e.id=s.template WHERE next_month<=? ORDER BY next_month,template LIMIT 1",
+  );
+  let count = 0;
+  while (count < 12 && due.get(month)) {
+    const advanced = transaction(db, () => {
+      const row = next.get(month);
+      if (!row) return false;
+      const result = post(db, row, row.next_month);
+      db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+        "recurring/" +
+          (result.duplicate ? "already-posted" : "automatic") +
+          "/" +
+          row.id +
+          "/" +
+          row.next_month,
+        now.toISOString(),
+      );
+      if (row.ends === row.next_month)
+        db.prepare("DELETE FROM recurring_schedules WHERE template=?").run(
+          row.id,
+        );
+      else
+        db.prepare(
+          "UPDATE recurring_schedules SET next_month=? WHERE template=?",
+        ).run(nextMonth(row.next_month), row.id);
+      return true;
+    });
+    if (!advanced) break;
+    count++;
   }
+  return count;
 }
 export function addUsage(db, v) {
   if (

@@ -171,7 +171,9 @@ Intelligence now compares manual monthly revenue, expenses and estimated pre-tax
 
 ## Recurring expenses and operating-cost controls
 
-Finance supports product-specific monthly recurring templates with active start/end months. Templates are estimates until explicitly posted into recorded expenses; posting is transactional and idempotent per template/month. No scheduler charges money or creates expenses automatically. Current templates cannot be edited or deleted; create only intentional commitments.
+Finance records product-specific monthly templates. Manual posting remains the default. To authorize future ledger entries, open Finance → Recurring expenses → Automatic posting, verify the product and amount, check the confirmation box and enable posting. The first automatic month is the later of next UTC month and the template start. The end month is inclusive. Templates with no remaining future months cannot be enabled. No provider is charged and no payment is made.
+
+The server checks durable schedules once a minute, rotating through five hosted workspaces at a time. It processes up to twelve due months per workspace per pass, oldest first, and catches up after downtime. A manually posted template month is skipped. Each scheduled month advances transactionally with its audit record and any new expense. The worker uses the first day of the month as the ledger date. Refresh the workspace to see background changes. Stop automatic posting cancels all unprocessed months without deleting past expenses. Re-enabling begins a fresh future schedule. Avoid entering the same charge as another expense or imported invoice.
 
 Actual usage costs (hosting, AI, marketing, media, email, software, storage or other) record supplier, invoice reference, optional integer units, USD cents and date. They can belong to a managed product or Prism itself. Duplicate invoice references are rejected within an owner. Avoid entering the same invoice in manual expenses or payout fees as well. Recorded usage is included in provider estimated profit; combined reports include Prism's own costs, while per-product reports do not allocate shared Prism expenses automatically.
 

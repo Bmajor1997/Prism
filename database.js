@@ -76,6 +76,8 @@ CREATE TRIGGER detach_repository AFTER DELETE ON repository_bindings BEGIN
  DELETE FROM integrations WHERE product=OLD.product;
  UPDATE notifications SET active=0 WHERE key='github:'||OLD.product;
 END;`,
+    `CREATE TABLE recurring_schedules(template TEXT PRIMARY KEY REFERENCES recurring_expenses(id),next_month TEXT NOT NULL,authorization TEXT NOT NULL);
+CREATE INDEX recurring_due ON recurring_schedules(next_month,template);`,
   ];
   migrations.forEach((sql, i) => {
     if (
