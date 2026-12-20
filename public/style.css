@@ -76,9 +76,7 @@ select {
 button {
   background: var(--high);
   font-weight: 500;
-  transition:
-    background 0.15s,
-    border-color 0.15s;
+  transition: border-color 0.15s;
 }
 button:hover,
 summary:hover {
@@ -926,4 +924,77 @@ th button:after {
   .products small {
     margin-top: 10px;
   }
+}
+
+.asset-grid,
+.campaign-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--gap);
+}
+.asset-grid article,
+.campaign-grid article {
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--side);
+}
+.campaign-grid article p {
+  font-size: 15px;
+  color: var(--text);
+}
+.asset-grid img {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.ledger-tools {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+#apps-toggle {
+  justify-content: center;
+  position: absolute;
+  right: 0;
+  top: 5px;
+  padding: 7px 12px;
+}
+.product-nav {
+  position: relative;
+}
+.product-nav > button:first-child {
+  width: 100%;
+}
+#apps-toggle[aria-expanded="false"] {
+  transform: rotate(-90deg);
+}
+@media (min-width: 951px) {
+  .rail #apps-toggle {
+    display: none;
+  }
+}
+#ai-panel .content-copy {
+  white-space: pre-wrap;
+  color: var(--text);
+}
+#ai-panel article {
+  background: var(--high);
+  padding: 14px;
+  border-radius: 10px;
+}
+#ai-panel h3 {
+  margin-top: 18px;
+}
+#ai-message label:first-child {
+  width: 100%;
+}
+#ai-panel :is(select, textarea) {
+  width: 100%;
+}
+#ai-panel details {
+  margin-bottom: 12px;
 }

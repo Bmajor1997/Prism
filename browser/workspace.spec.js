@@ -130,7 +130,7 @@ test("unlock, create application and campaign, scope products and record financi
   await expect(content).toContainText("2099-12-01T12:00:00Z");
   await page.getByLabel("Reporting month").fill("2026-12");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
-  await tab(page, "Revenue & expenses");
+  await tab(page, "Revenue");
   await page.getByLabel("Amount (USD)").fill("125.50");
   await page.getByLabel("Date", { exact: true }).fill("2026-12-18");
   await page.getByRole("button", { name: "Save record" }).click();
@@ -551,7 +551,7 @@ test("shared invoice allocation persists and conserves the original expense", as
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
-  await tab(page, "Operating costs & budgets");
+  await tab(page, "Operating costs");
   const usage = page.locator('form[data-form="costs/usage"]');
   await usage.getByLabel("Supplier").fill("Shared hosting provider");
   await usage.getByLabel("Recorded cost (USD cents)").fill("101");

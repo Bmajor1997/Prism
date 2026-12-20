@@ -150,3 +150,32 @@ test("empty state and failed unlock never present sample financial values", asyn
   );
   await expect(page.locator(".plot circle")).toHaveCount(0);
 });
+
+for (const hosted of [false, true])
+  test(`expired ${hosted ? "hosted" : "local"} session returns to sign-in and clears previous records`, async ({
+    page,
+  }) => {
+    let expired = false;
+    await page.route("**/api/config", (r) => r.fulfill({ json: { hosted } }));
+    await page.route("**/api/state", (r) =>
+      r.fulfill(expired ? { status: 401 } : { json: demo() }),
+    );
+    await page.route("**/api/settings", (r) => r.fulfill({ status: 401 }));
+    await page.goto("/");
+    if (!hosted) await page.click("#login");
+    await expect(page.locator("#login")).toBeHidden();
+    await expect(page.locator("#apps")).toContainText("Relish");
+    await page.click("#open-settings");
+    expired = true;
+    await page.getByRole("button", { name: "Save workspace settings" }).click();
+    await expect(page.locator(hosted ? "#account" : "#login")).toBeVisible();
+    await expect(page.locator("#apps")).toBeEmpty();
+    await expect(page.locator(".card strong")).toHaveText(
+      Array(4).fill("Unavailable"),
+    );
+    if (!hosted) {
+      expired = false;
+      await page.click("#login");
+      await expect(page.locator("#apps")).toContainText("Votic");
+    }
+  });

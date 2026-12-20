@@ -32,6 +32,13 @@ async function api(path, body) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  // Drop all cached records, open dialogs and pending UI work on expiry.
+  // Only reset an unlocked page. Hosted mode probes state before sign-in.
+  if (r.status === 401 && $("login").hidden) {
+    document.body.hidden = true;
+    location.reload();
+    throw Error("Session expired. Unlock the workspace again.");
+  }
   if (!r.ok)
     throw Error("Unable to save or load. Verify your token and input.");
   return r.json();
@@ -60,8 +67,13 @@ async function load() {
   }
 }
 $("logout").onclick = async () => {
-  await api(hosted ? "auth/logout" : "logout", {});
-  location.reload();
+  try {
+    await api(hosted ? "auth/logout" : "logout", {});
+    location.reload();
+  } catch (error) {
+    $("status").classList.add("message");
+    $("status").textContent = error.message;
+  }
 };
 $("login").onclick = async () => {
   if (hosted) {
@@ -92,7 +104,11 @@ $("theme").onclick = () =>
 $("product").onchange = () => {
   render();
 };
-$("month").onchange = render;
+$("month").onchange = () => {
+  if (!$("month").value)
+    $("month").value = new Date().toISOString().slice(0, 7);
+  render();
+};
 const pages = [
   "Home",
   "Marketing",
@@ -115,9 +131,11 @@ const sections = {
   Finance: [
     "Overview",
     "Subscriptions",
-    "Revenue & expenses",
+    "Revenue",
+    "Expenses",
     "Recurring expenses",
-    "Operating costs & budgets",
+    "Operating costs",
+    "Budgets",
     "Shared allocation",
     "Financial reports",
   ],
@@ -164,8 +182,16 @@ function go(next, tab = "") {
 const navButton = (n, id = "", label = n) =>
   `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n === "Prism AI" ? "AI" : n)}<span>${n}</span></button>`;
 $("nav").innerHTML = pages
-  .map((n) => navButton(n) + (n === "Products" ? '<div id="apps"></div>' : ""))
+  .map((n) =>
+    n === "Products"
+      ? `<div class="product-nav">${navButton(n)}<button id="apps-toggle" aria-expanded="true" aria-controls="apps" aria-label="Show or hide application shortcuts">⌄</button></div><div id="apps"></div>`
+      : navButton(n),
+  )
   .join("");
+$("apps-toggle").onclick = () => {
+  $("apps").hidden = !$("apps").hidden;
+  $("apps-toggle").setAttribute("aria-expanded", String(!$("apps").hidden));
+};
 $("utilities").innerHTML =
   navButton("Prism AI", "", "Prism AI workspace") +
   navButton("Integrations") +
@@ -290,6 +316,26 @@ function showView() {
   };
   for (const item of document.querySelectorAll(".content-item"))
     item.hidden = view === "Social media" && item.dataset.platform === "email";
+  if ($("ledger")) {
+    const kind = view === "Expenses" ? "expense" : "revenue";
+    const select = document.querySelector(
+      'form[data-form="entries"] select[name=kind]',
+    );
+    select.value = kind;
+    select.onchange = () => {
+      view = select.value === "expense" ? "Expenses" : "Revenue";
+      showView();
+    };
+    const filter = () => {
+      for (const row of $("ledger").querySelectorAll("tr[data-kind]"))
+        row.hidden =
+          row.dataset.kind !== kind ||
+          ($("ledger-scope").selectedIndex === 1 &&
+            !row.dataset.date.startsWith($("month").value));
+    };
+    $("ledger-scope").onchange = filter;
+    filter();
+  }
   const platform = document.querySelector("[name=platform]");
   if (platform) {
     platform.options[0].disabled = view === "Social media";
@@ -422,18 +468,18 @@ function render() {
       .join("")}</div>${revenueChart(state.entries, product, month)}`;
     if (page === "Home" || (page === "Products" && !product)) html += products;
     if (page === "Finance")
-      html += `<section data-view="Revenue & expenses" class="panel"><h3>Record revenue or expense</h3>${entryForm}<table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
+      html += `<section data-view="Revenue|Expenses" class="panel"><h3>Record revenue or expense</h3>${entryForm}<div class="ledger-tools"><label>Ledger dates<select id="ledger-scope"><option>All dates</option><option>Reporting month</option></select></label></div><table id="ledger"><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr data-kind="${esc(r.kind)}" data-date="${esc(r.date)}"><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
   }
   if (page === "Marketing")
-    html += `<section data-view="Campaigns" class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p>${state.campaigns
+    html += `<section data-view="Campaigns" class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p><div class="campaign-grid">${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
-          `<div><p>${esc(c.name)} · ${esc(c.status)}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></div>`,
+          `<article><p>${esc(c.name)} · ${esc(c.status)}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></article>`,
       )
       .join(
         "",
-      )}<form data-form="campaigns"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Campaign name<input name="name" required maxlength="200"></label><button>Create draft</button></form></section>`;
+      )}</div><form data-form="campaigns"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Campaign name<input name="name" required maxlength="200"></label><button>Create draft</button></form></section>`;
   if (page === "Studio") {
     const products = state.products.filter((p) => !product || p.id === product);
     const options = products
@@ -644,7 +690,7 @@ function render() {
           `<article class="recurring-item"><h4>${esc(r.name)}</h4><p>${money(r.cents)} monthly · ${esc(r.category)}</p><form data-form="costs/post"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><label>Posting month<input name="month" type="month" value="${esc(month)}" required></label><button>Post monthly expense</button></form></article>`,
       )
       .join("")}</section>`;
-    html += `<section data-view="Operating costs & budgets|Financial reports" class="panel"><h3>Operating costs and budgets</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
+    html += `<section data-view="Operating costs" class="panel"><h3>Operating costs</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form></section><section class="panel" data-view="Budgets"><h3>Warning budgets</h3><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form></section><section data-view="Operating costs|Budgets|Financial reports" class="panel"><h3>Cost report</h3><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
   }
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
     html += (state.development || [])
@@ -1371,6 +1417,9 @@ function renderAI() {
         : ""
     }<h3>Recent usage</h3>${
       data.usage
+        .filter(
+          (u) => !product || conversations.some((c) => c.id === u.conversation),
+        )
         .slice(0, 10)
         .map(
           (u) =>
@@ -1382,7 +1431,11 @@ function renderAI() {
     if (page === "Prism AI") go("Home");
     else $("ai-panel").hidden = true;
   };
-  $("ai-create").elements.product.value = product;
+  const owner = $("ai-create").elements.product;
+  owner.value = product;
+  if (product)
+    for (const option of [...owner.options])
+      if (option.value !== product) option.remove();
   $("ai-create").onsubmit = async (e) => {
     e.preventDefault();
     try {
