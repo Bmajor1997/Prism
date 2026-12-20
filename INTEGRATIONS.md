@@ -11,3 +11,7 @@ Limits include 20 accounts per tenant, 50 items per page, ten pages per discover
 ### Mapped account notifications
 
 Discovery failures, unavailable mapped resources and discovery overdue by two reporting intervals appear in notification history, once per account and explicitly assigned product. Overdue checks run when loading the workspace. The worker records discovery results and alerts together. Repeated identical failures preserve dismissal. A newly critical credential or permission problem reopens a dismissed warning. Recovery or unlinking resolves the alert. Choose **Manage accounts** in notification history to investigate. Business-only and unmapped accounts show health in Integrations, since notification records require a product. No alerts are sent externally.
+
+### Authenticated GitHub development samples
+
+Migration 22 adds a product-to-repository binding referencing the existing directory mapping. A business-wide mapping alone never grants product access. Selecting a mapped repository explicitly authorizes manual sample reads. Removing the mapping, rotating or disconnecting the account clears dependent development records. Snapshots are local business data and remain visible on failed sync until replaced or unlinked. Removing provider permissions alone cannot recall prior local copies. Unlink in Prism before removing access at GitHub. A restarted process can retry after cooldown. Request identifiers prevent late failures or successes from replacing a newer assignment.

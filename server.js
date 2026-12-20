@@ -64,7 +64,7 @@ import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
 import { ingest, report } from "./revenuecat.js";
 import { migrate } from "./database.js";
-import { developmentSnapshot, validRepository } from "./github.js";
+import { configureRepository, syncRepository } from "./repository.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -454,7 +454,11 @@ const server = http.createServer(async (req, res) => {
                 "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
               )
               .all(),
-            integrations: db.prepare("SELECT * FROM integrations").all(),
+            integrations: db
+              .prepare(
+                "SELECT i.product,i.repository,i.last_attempt,i.last_sync,i.error,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product)",
+              )
+              .all(),
             firebase: db
               .prepare(
                 "SELECT product,project,last_sync,status,snapshot FROM firebase_connections",
@@ -671,76 +675,11 @@ const server = http.createServer(async (req, res) => {
             JSON.stringify({ webhook: "/webhooks/revenuecat/" + connectorId }),
           );
         } else if (url.pathname === "/api/integrations/github") {
-          if (!validRepository(v.repository)) throw Error("Invalid repository");
-          db.prepare(
-            "INSERT INTO integrations(product,repository) VALUES (?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,last_sync=NULL,error=NULL",
-          ).run(v.product, v.repository);
-          db.prepare("DELETE FROM development_snapshots WHERE product=?").run(
-            v.product,
-          );
-          db.prepare("DELETE FROM development_events WHERE product=?").run(
-            v.product,
-          );
+          configureRepository(db, v);
         } else if (url.pathname === "/api/integrations/sync") {
-          const integration = db
-            .prepare("SELECT * FROM integrations WHERE product=?")
-            .get(v.product);
-          if (!integration) throw Error("Missing integration");
-          if (
-            integration.last_attempt &&
-            Date.now() - Date.parse(integration.last_attempt) < 300000
-          ) {
+          if (!(await syncRepository(db, v.product, vault))) {
             res.writeHead(429);
             return res.end("{}");
-          }
-          try {
-            db.prepare(
-              "UPDATE integrations SET last_attempt=? WHERE product=?",
-            ).run(new Date().toISOString(), v.product);
-            const snapshot = await developmentSnapshot(integration.repository);
-            const events = snapshot.releases;
-            db.exec("BEGIN IMMEDIATE");
-            try {
-              if (
-                db
-                  .prepare(
-                    "SELECT repository FROM integrations WHERE product=?",
-                  )
-                  .get(v.product)?.repository !== integration.repository
-              )
-                throw Error("Integration changed during synchronization");
-              db.prepare(
-                "INSERT INTO development_snapshots VALUES (?,?,?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,synced=excluded.synced,payload=excluded.payload",
-              ).run(
-                v.product,
-                integration.repository,
-                new Date().toISOString(),
-                JSON.stringify(snapshot),
-              );
-              for (const event of events)
-                db.prepare(
-                  "INSERT INTO development_events VALUES (?,?,?,?,?) ON CONFLICT(product,source_id) DO UPDATE SET title=excluded.title,url=excluded.url,published=excluded.published",
-                ).run(
-                  v.product,
-                  event.id,
-                  event.title,
-                  event.url,
-                  event.published,
-                );
-              db.prepare(
-                "UPDATE integrations SET last_sync=?,error=NULL WHERE product=?",
-              ).run(new Date().toISOString(), v.product);
-              db.exec("COMMIT");
-            } catch (e) {
-              db.exec("ROLLBACK");
-              throw e;
-            }
-          } catch (e) {
-            db.prepare("UPDATE integrations SET error=? WHERE product=?").run(
-              "GitHub sync failed; verify repository visibility and retry later.",
-              v.product,
-            );
-            throw e;
           }
         } else if (url.pathname === "/api/products") {
           if (

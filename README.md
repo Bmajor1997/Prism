@@ -16,7 +16,7 @@ Prism is a business operating environment for an independent developer managing 
 - Versioned transactional SQLite migrations preserving the original schema; product foreign keys and financial indexes.
 - Eight-hour server-side sessions with hashed session identifiers, HttpOnly/SameSite cookies, logout revocation and login throttling. Local API clients can still use bearer authentication.
 - Mutation audit records, request-size limits, strict calendar validation, SQL binding, escaped UI content, CSP and loopback binding.
-- Per-product read-only public GitHub release configuration and manual synchronization. Upserts deduplicate releases by product and source identifier. Source links, timestamps and errors appear in Products and Intelligence.
+- Per-product read-only public or mapped GitHub release configuration and manual synchronization. Upserts deduplicate releases by product and source identifier. Source links, timestamps and errors appear in Products and Intelligence.
 
 Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. Publishing and cloud provisioning are disconnected. The optional text provider can incur charges when explicitly configured and invoked.
 
@@ -60,11 +60,11 @@ Stop the server before copying the entire data directory to a private backup. Re
 
 ## GitHub integration
 
-In Products or Intelligence, choose a product and save an owner/repository identifier. Press Sync releases to fetch the latest 30 public releases. Successful syncs have a one-minute cooldown. Syncs are explicit and read-only; no repositories are modified. Existing stored releases remain visible on provider failures, alongside the error and last-success timestamp.
+In Integrations → GitHub, choose Configure repository. Use a public owner/repository identifier without credentials or select a GitHub repository mapped to this product in Accounts. See [owner configuration](OWNER.md) for read permissions. Saving replaces the previous product development cache. Sync development activity is manual, read-only and subject to a five-minute cooldown. Failed attempts retain the previous snapshot. Unlinking, disconnecting or rotating the mapped credential clears that binding and its cached development data.
 
-The adapter uses only api.github.com, disables redirects, applies a ten-second timeout and validates source URLs before displaying links. Normalization and provider failures are tested with deterministic mocked responses. A live connector read for Bmajor1997/Votic succeeded on December 18, 2026 and returned zero published releases; that is not a claim about Git tags or other repositories.
+Authenticated samples use the server vault, a fixed GitHub API host, no redirects and a shared 20-second timeout. The server verifies the numeric repository ID before and after collection. Automated verification uses mock provider responses. No private production repository has been connected for testing.
 
-Official references: [release API](https://docs.github.com/en/rest/releases/releases), [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Public reads require no credential and allow 60 unauthenticated requests/hour per IP. No paid plan is activated. Private repositories, OAuth, encrypted credentials, pagination, automatic jobs, retries/backoff, webhooks and deletion reconciliation are not yet implemented.
+Official references: [release API](https://docs.github.com/en/rest/releases/releases), [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Public reads require no credential and allow 60 unauthenticated requests/hour per IP. No paid plan is activated. Automatic directory refresh does not refresh development samples.
 
 RevenueCat, analytics, Firebase/cloud, email and social providers remain unconnected. Each requires separate official API validation and credential setup. Their absence does not break local records. No revenue or subscription data is inferred from GitHub activity.
 
@@ -185,7 +185,7 @@ Marketing → Marketing Studio now contains the creative tools. General chat, no
 
 The read-only GitHub connector now obtains releases, up to 20 recently updated open pull requests, the first 30 open issue results (excluding PR records) and 20 recent workflow runs. Product headquarters and Intelligence show source links, draft PR state, workflow status/conclusion and a sampled health summary. This is not a full PR/issue count, test report or deployment-health guarantee. With no workflow records health is unknown; the latest sampled run per workflow determines observed failures/in-progress status. Different branches may contribute to the sample.
 
-All four reads must succeed before the snapshot commits. Existing snapshots remain on provider errors; integration failure alerts identify stale data. Each sync attempt, including failures, has a five-minute cooldown. Repository changes clear previous snapshots. An integration changed during an in-flight sync is rejected before storing old data under the new repository. No PRs, issues or workflows are modified. Public unauthenticated API rate limits are shared by host IP; this connector makes four requests per sync. Private repos, pagination, OAuth, incremental polling and detailed test artifacts remain unfinished.
+All four reads must succeed before the snapshot commits. Existing snapshots remain on provider errors; integration failure alerts identify stale data. Each sync attempt, including failures, has a five-minute cooldown. Repository changes clear previous snapshots. An integration changed during an in-flight sync is rejected before storing old data under the new repository. No PRs, issues or workflows are modified. Public unauthenticated API rate limits are shared by host IP; a public sync makes four requests. Authenticated sync adds two repository identity checks. Development pagination, OAuth, incremental polling and detailed test artifacts remain unfinished.
 
 Official endpoints checked: https://docs.github.com/en/rest/pulls/pulls#list-pull-requests, https://docs.github.com/en/rest/issues/issues#list-repository-issues and https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository. Deterministic tests verify PR/issue separation, provenance, failure handling and sampled workflow health. Live provider checks are separate from CI.
 

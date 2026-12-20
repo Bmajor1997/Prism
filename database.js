@@ -66,6 +66,16 @@ export function migrate(db) {
  CREATE TABLE provider_mappings(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,
  PRIMARY KEY(account,scope,resource), FOREIGN KEY(account,resource) REFERENCES provider_resources(account,resource) ON DELETE CASCADE);`,
     `CREATE TABLE timeline_versions(project TEXT NOT NULL REFERENCES creative_projects(id),version INTEGER NOT NULL,document TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(project,version));`,
+    `ALTER TABLE integrations ADD COLUMN request_id TEXT;
+CREATE TABLE repository_bindings(product TEXT PRIMARY KEY REFERENCES integrations(product) ON DELETE CASCADE,
+account TEXT NOT NULL,resource TEXT NOT NULL,
+FOREIGN KEY(account,product,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
+CREATE TRIGGER detach_repository AFTER DELETE ON repository_bindings BEGIN
+ DELETE FROM development_snapshots WHERE product=OLD.product;
+ DELETE FROM development_events WHERE product=OLD.product;
+ DELETE FROM integrations WHERE product=OLD.product;
+ UPDATE notifications SET active=0 WHERE key='github:'||OLD.product;
+END;`,
   ];
   migrations.forEach((sql, i) => {
     if (

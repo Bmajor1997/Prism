@@ -156,7 +156,7 @@ export function changeAccount(db, key, input, now = Date.now()) {
   }
 }
 class ProviderFailure extends Error {}
-async function boundedJSON(response) {
+export async function boundedJSON(response) {
   let size = 0;
   const chunks = [];
   for await (const chunk of response.body) {

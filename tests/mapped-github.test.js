@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { randomBytes } from "node:crypto";
+import { migrate } from "../database.js";
+import { changeAccount, syncNext, directory } from "../directory.js";
+import { configureRepository, syncRepository } from "../repository.js";
+const key = randomBytes(32).toString("hex"),
+  secret = "mock-read-only-credential";
+const repository = "owner/private";
+const meta = { id: 45, full_name: repository, private: true };
+async function setup() {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.exec("INSERT INTO products VALUES ('a','A'),('b','B')");
+  changeAccount(db, key, {
+    action: "connect",
+    label: "Tools",
+    provider: "github",
+    secret,
+    minutes: 60,
+  });
+  await syncNext(db, key, { request: async () => Response.json([meta]) });
+  const a = directory(db, key).accounts[0];
+  const map = { ...a, scope: "a", resource: "45" };
+  changeAccount(db, key, { ...map, action: "map" });
+  const input = { product: "a", account: a.id, resource: "45", repository };
+  configureRepository(db, input);
+  return { db, input, map };
+}
+function request(url, options) {
+  assert.equal(options.headers.Authorization, "Bearer " + secret);
+  assert.equal(options.redirect, "error");
+  assert.equal(new URL(url).origin, "https://api.github.com");
+  if (url.endsWith("/private")) return Response.json(meta);
+  if (url.includes("/actions/")) return Response.json({ workflow_runs: [] });
+  if (url.includes("/releases"))
+    return Response.json([
+      {
+        id: 8,
+        tag_name: "v1",
+        html_url: "https://github.com/owner/private/releases/tag/v1",
+      },
+    ]);
+  return Response.json([]);
+}
+test("mapped GitHub reads require product assignment and unlink clears cached private activity", async () => {
+  const { db, input, map } = await setup();
+  assert.throws(() => configureRepository(db, { ...input, product: "b" }));
+  assert.throws(() =>
+    configureRepository(db, { ...input, repository: "other/name" }),
+  );
+  assert.equal(await syncRepository(db, "a", key, request), true);
+  assert.equal(await syncRepository(db, "a", key, request), false);
+  const row = db.prepare("SELECT * FROM development_snapshots").get();
+  assert.ok(!row.payload.includes(secret));
+  assert.equal(JSON.parse(row.payload).releases[0].title, "v1");
+  changeAccount(db, key, { ...map, action: "unmap" });
+  for (const table of [
+    "integrations",
+    "development_events",
+    "development_snapshots",
+    "repository_bindings",
+  ])
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM " + table).get().n, 0);
+  db.close();
+});
+test("repository ID mismatch, revocation and stale errors cannot cross assignments", async () => {
+  for (const mode of ["mismatch", "replace", "disconnect", "same"]) {
+    const { db, map, input } = await setup();
+    let calls = 0;
+    await assert.rejects(
+      syncRepository(db, "a", key, async (url, options) => {
+        if (++calls === 1) {
+          if (mode === "mismatch") return Response.json({ ...meta, id: 46 });
+          if (mode === "disconnect")
+            changeAccount(db, key, { ...map, action: "disconnect" });
+          if (mode === "replace") {
+            configureRepository(db, { product: "a", repository: "next/name" });
+            throw Error("late");
+          }
+          if (mode === "same") configureRepository(db, input);
+        }
+        return request(url, options);
+      }),
+    );
+    assert.equal(
+      db.prepare("SELECT * FROM development_snapshots").get(),
+      undefined,
+    );
+    const current = db.prepare("SELECT * FROM integrations").get();
+    if (mode === "disconnect") assert.equal(current, undefined);
+    else if (mode === "mismatch") assert.ok(current.error);
+    else assert.equal(current.error, null);
+    db.close();
+  }
+});
