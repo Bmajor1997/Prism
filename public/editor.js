@@ -1,4 +1,12 @@
 import { esc } from "./ui.js";
+export function fitsLibrary(files, file) {
+  if (files.get(file.name)?.file === file) return true;
+  return (
+    file.size +
+      [...files.values()].reduce((sum, entry) => sum + entry.size, 0) <=
+    128 * 1024 ** 2
+  );
+}
 const sizes = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [900, 900] };
 const layers = ["image", "video", "text", "logo", "music", "voice"];
 const lengthOf = (doc) =>
@@ -483,8 +491,7 @@ export function mountEditor(root, projects, api) {
           !file ||
           file.name.length > 128 ||
           !file.size ||
-          file.size + [...files.values()].reduce((a, f) => a + f.size, 0) >
-            128 * 1024 ** 2
+          !fitsLibrary(files, file)
         )
           throw Error("Choose a file within the library limits.");
         const type = picture(kind) ? "image" : audio(kind) ? "audio" : "video";

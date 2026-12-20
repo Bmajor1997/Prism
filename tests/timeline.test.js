@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { migrate } from "../database.js";
 import { createProject } from "../studio.js";
 import { history, saveTimeline } from "../timeline.js";
-import { splitClip } from "../public/editor.js";
+import { fitsLibrary, splitClip } from "../public/editor.js";
 
 test("timeline split conserves duration and trim, rejects conflicting and cross-product edits", () => {
   const db = new DatabaseSync(":memory:");
@@ -84,4 +84,20 @@ test("timeline split conserves duration and trim, rejects conflicting and cross-
   assert.deepEqual(history(db, id, "a"), versions);
   assert.equal(count(), 14);
   db.close();
+});
+
+test("library quota charges a reused source once and rejects distinct oversized additions", () => {
+  const mib = 1024 ** 2;
+  const file = { name: "clip.mp4", size: 70 * mib };
+  const files = new Map([[file.name, { file, size: file.size }]]);
+  assert.equal(fitsLibrary(files, file), true);
+  assert.equal(fitsLibrary(files, { ...file }), false);
+  assert.equal(
+    fitsLibrary(files, { name: "another.mp4", size: 58 * mib }),
+    true,
+  );
+  assert.equal(
+    fitsLibrary(files, { name: "another.mp4", size: 58 * mib + 1 }),
+    false,
+  );
 });
