@@ -1,3 +1,4 @@
+import { connections } from "./connections.js";
 document.addEventListener(
   "error",
   (event) => {
@@ -217,7 +218,7 @@ const sections = {
     "Asset library",
     "Scripts & storyboards",
   ],
-  Integrations: ["Directory", "RevenueCat", "GitHub", "Firebase"],
+  Integrations: ["Directory", "Accounts", "RevenueCat", "GitHub", "Firebase"],
 };
 function go(next, tab = lastView.get(next) || "") {
   if (next === "Marketing" && tab === "Marketing Studio") return go("Studio");
@@ -319,17 +320,20 @@ function shell() {
           year: "numeric",
           timeZone: "UTC",
         });
-  $("title").innerHTML =
+  const title = $("title");
+  title.textContent =
     page === "Home"
       ? "Good " +
         (h < 12 ? "morning" : h < 18 ? "afternoon" : "evening") +
-        (name ? ", " + esc(name) : "") +
+        (name ? ", " + name : "") +
         "."
-      : page === "Products" && app
-        ? badge(app) + esc(app.name)
-        : page === "Studio"
-          ? "Marketing Studio"
-          : page;
+      : page === "Studio"
+        ? "Marketing Studio"
+        : page;
+  if (page === "Products" && app) {
+    title.textContent = app.name;
+    title.insertAdjacentHTML("afterbegin", badge(app));
+  }
   $("subtitle").textContent =
     page === "Home"
       ? "Here's what's happening across your business."
@@ -1007,11 +1011,11 @@ function render() {
         directory +
         (page === "Integrations"
           ? [
-              "PostHog",
+              "PostHog analytics",
               "Google Analytics",
               "Google Search Console",
               "Google Cloud",
-              "Resend",
+              "Resend delivery",
               "YouTube",
               "Instagram",
               "TikTok",
@@ -1056,7 +1060,8 @@ function render() {
       scoped(state.creativeProjects).length + " saved",
     );
   }
-  $("content").innerHTML = html;
+  $("content").innerHTML = html + connections(state, page, product);
+  if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {
     if (!table.parentElement.classList.contains("table-scroll")) {
       const region = document.createElement("div");
@@ -1452,6 +1457,11 @@ function render() {
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);
             f.setAttribute("aria-busy", "true");
+            if (
+              f.dataset.form === "provider-account" &&
+              f.elements.namedItem("secret")
+            )
+              f.elements.namedItem("secret").value = "";
             const saved = await api(f.dataset.form, data);
             if (f.dataset.form === "studio/create") selectProject(saved.id);
             if (!(await load()))

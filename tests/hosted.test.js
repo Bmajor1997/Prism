@@ -114,6 +114,53 @@ test("hosted accounts isolate every business database, revoke sessions on recove
       (await (await request("/api/state", null, a)).json()).profile,
       "a",
     );
+    const accountPath = "/api/provider-account";
+    const token = "test-only-directory-token";
+    const result = await request(
+      accountPath,
+      {
+        action: "connect",
+        provider: "github",
+        label: "Workspace A",
+        secret: token,
+        minutes: "60",
+      },
+      a,
+    );
+    assert.equal(result.status, 201);
+    let connection;
+    for (let i = 0; i < 40; i++) {
+      const payload = await (await request("/api/state", null, a)).text();
+      assert.ok(!payload.includes(token));
+      connection = JSON.parse(payload).directory.accounts[0];
+      if (connection?.last_success) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(connection.resources[0].name, "fixture/private");
+    assert.equal(
+      (await (await request("/api/state", null, b)).json()).directory.accounts
+        .length,
+      0,
+    );
+    assert.equal(
+      (
+        await request(
+          accountPath,
+          {
+            action: "disconnect",
+            id: connection.id,
+            revision: connection.revision,
+          },
+          b,
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await (await request("/api/state", null, a)).json()).directory.accounts
+        .length,
+      1,
+    );
     const product = await (
       await request("/api/products", { name: "Private A" }, a)
     ).json();

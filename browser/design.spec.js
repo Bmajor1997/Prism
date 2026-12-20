@@ -254,3 +254,48 @@ test("legacy Studio links become scoped Marketing links with working history", a
     "Campaigns",
   );
 });
+
+test("account discovery controls keep credential fields out of refreshed state", async ({
+  page,
+}, info) => {
+  const state = workspace();
+  state.directory = {
+    enabled: true,
+    providers: [
+      { id: "github", name: "GitHub", permission: "Read-only metadata" },
+    ],
+    accounts: [],
+  };
+  const sent = [];
+  await page.route("**/api/provider-account", (r) => {
+    const data = r.request().postDataJSON();
+    sent.push(data);
+    if (data.action === "connect")
+      state.directory.accounts.push({
+        provider: "github",
+        id: "test",
+        revision: 1,
+        label: data.label,
+        resources: [],
+        mappings: [],
+        minutes: 60,
+        due: Date.now(),
+        remaining: null,
+      });
+    if (data.action === "disconnect") state.directory.accounts = [];
+    return r.fulfill({ json: { id: "test" } });
+  });
+  await open(page, state, "#page=Integrations&section=Accounts");
+  await page.getByText("Connect account", { exact: true }).click();
+  await page.getByLabel("Account label").fill("Engineering");
+  await page.getByLabel("API credential").fill("test-only-directory-token");
+  await page.getByText("Save and discover").click();
+  await expect(page.locator(".registry")).toContainText("Queued");
+  expect(sent[0].provider).toBe("github");
+  await expect(page.getByLabel("API credential").first()).toHaveValue("");
+  await page.screenshot({ path: info.outputPath("accounts.png") });
+  await page.getByText("Manage access", { exact: true }).click();
+  await page.getByLabel("Confirm removal").check();
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.locator(".registry")).toContainText("No saved accounts");
+});

@@ -1,6 +1,6 @@
 # Prism
 
-[Current implementation tracker](IMPLEMENTATION.md) · [Marketing Studio](screens/marketing/dark-Studio-1440.webp)
+[Owner setup](OWNER.md) · [Account discovery](INTEGRATIONS.md) · [Current implementation tracker](IMPLEMENTATION.md) · [Marketing Studio](screens/marketing/dark-Studio-1440.webp)
 
 See the [design system](DESIGN_SYSTEM.md) and [synthetic workspace comparisons](screens/completion/README.md) for typography, branding, responsive behavior and screenshot testing.
 
