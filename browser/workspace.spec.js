@@ -129,13 +129,11 @@ test("unlock, create application and campaign, scope products and record financi
   await content.getByText("Manual publishing package").click();
   // One second of synthetic violet frames in a VP9 MP4, no external codecs.
   const portrait = await readFile(new URL("./portrait.mp4", import.meta.url));
-  await content
-    .getByLabel(/Optional vertical MP4/)
-    .setInputFiles({
-      name: "clip.mp4",
-      mimeType: "video/mp4",
-      buffer: portrait,
-    });
+  await content.getByLabel(/Optional vertical MP4/).setInputFiles({
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    buffer: portrait,
+  });
   const packageReady = page.waitForEvent("download");
   await content.getByText("Download ZIP").click();
   const bundle = await packageReady;
