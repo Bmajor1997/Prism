@@ -1,5 +1,7 @@
 # Prism
 
+[Current implementation tracker](IMPLEMENTATION.md) · [Marketing Studio](screens/marketing/dark-Studio-1440.webp)
+
 See the [design system](DESIGN_SYSTEM.md) and [synthetic workspace comparisons](screens/completion/README.md) for typography, branding, responsive behavior and screenshot testing.
 
 **Your entire business. Every perspective.**
@@ -153,7 +155,7 @@ The content calendar is a month-filtered chronological list with unscheduled dra
 
 Marketing regression tests verify date/budget validation, product isolation, campaign linkage, approval bypass prevention, future scheduling and invalidation on returning to draft.
 
-## Prism Studio planning workflow
+## Marketing Studio planning workflow
 
 Studio now supports product-specific brand kits (color, typography direction, tone and description), standalone video/image/copy creative projects, persistent scripts and project readiness, ordered storyboard scenes and duration totals. Each project shows the selected product's saved brand direction. Storyboard JSON export includes the project, brand kit and ordered scenes and explicitly marks mediaRendered=false. No campaign is required.
 
@@ -185,17 +187,9 @@ Actual usage costs (hosting, AI, marketing, media, email, software, storage or o
 
 Monthly warning budgets compare recorded expenses/usage against entered amounts. The cost report shows totals and exceeded budgets, and product overruns create deduplicated Home alerts when the report is loaded. Raising the budget or reducing recorded totals resolves them on refresh. These are warnings only, not enforceable vendor spending limits. Cost collection remains manual; no provider token metering, invoice sync, scheduled monitoring, tax calculation, shared allocation or statistical anomaly detection is claimed. Prism-only warnings are visible in the report, without a product-associated Home alert.
 
-## Prism AI conversations and guarded text provider
+## Assistant retirement
 
-Prism AI is globally accessible without switching workspace. Conversations have an immutable product context (or all products), persistent notes and generated replies. With no provider configuration, only local notes are available and Ask is disabled. The UI does not fabricate an AI reply. Messages are rendered as escaped text, never executable HTML.
-
-The first provider adapter uses the official OpenAI Responses endpoint. Enable only by privately setting OPENAI_API_KEY, PRISM_AI_MODEL, PRISM_AI_INPUT_USD_PER_MILLION, PRISM_AI_OUTPUT_USD_PER_MILLION and PRISM_AI_BUDGET_MICRO_USD (positive integer monthly micro-USD allowance per tenant; 1000000 means USD 1). Rates must match the selected model's current pricing; none are assumed or hardcoded. API billing is separate from consumer ChatGPT subscriptions. No live paid API calls were made during implementation.
-
-Each Ask requires explicit per-request authorization. Only the last eight conversation messages, new message and product name are sent, with a 14KB context limit; business records, notes from other conversations and credentials are not injected. The adapter has no tools, browsing, publishing, email or spending actions. Provider output is untrusted generated advice. Requests disable OpenAI response storage, cap output at 512 tokens, disable redirects and time out after 45 seconds. Provider retention is still governed by its account policies; store=false is not a zero-retention guarantee.
-
-Before calling, Prism reserves a conservative byte-based input/output estimate against the monthly tenant allowance under a transaction and allows only one pending request per tenant. Successful responses record actual input/output tokens and estimated cost from configured rates. Failed/time-out requests retain the reservation because billing may be uncertain; they are not retried automatically. A crashed request can remain pending and block later calls until an operator investigates and reconciles the usage row. No provider billing reconciliation, streaming, voice, automatic tasks, model selector, spend refunds, delete/export/retention UI or multi-provider configuration is implemented yet. The server-wide key is shared across tenants; set provider-level limits as well before multi-tenant public use.
-
-Reference: https://developers.openai.com/api/docs/quickstart. Tests mock provider responses and verify authorization, cost reservation, budget blocking, product isolation, failure accounting and disabled tools/storage. A browser journey verifies persistent local notes with Ask disabled when unconfigured.
+Marketing → Marketing Studio now contains the creative tools. General chat, notes and model invocation are unavailable through the HTTP server. Existing conversation, message and usage tables remain in each workspace and in backups. The isolated provider module and its cost-control tests remain for future specialized workflows. No paid capability is active.
 
 ## GitHub development visibility expansion
 

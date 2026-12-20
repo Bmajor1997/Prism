@@ -30,7 +30,7 @@ Dark surfaces use #101116, #15161E, #191B24 and #242631 with #2C2E3A borders. Te
 
 ## Navigation and states
 
-Overview, Marketing, Studio, Products, Intelligence and Finance share the same shell with Prism AI, Integrations, Notifications and Settings. Select a product for headquarters. Use Overview shortcuts to inspect Analytics, Subscriptions, Marketing, Development, Product health, Feedback and Infrastructure. Scope data and editor options before rendering. Preserve selected month and product in navigation. For example, open `/#page=Products&section=Feedback&product=relish&month=2026-06` and unlock. Never put secrets or message bodies in navigation history.
+Overview, Marketing (including Marketing Studio), Products, Intelligence and Finance share the same shell with Integrations, Notifications and Settings. Select a product for headquarters. Use Overview shortcuts to inspect Analytics, Subscriptions, Marketing, Development, Product health, Feedback and Infrastructure. Scope data and editor options before rendering. Preserve selected month and product in navigation. For example, open `/#page=Products&section=Feedback&product=relish&month=2026-06` and unlock. Never put secrets or message bodies in navigation history.
 
 Keep charts readable with focusable points and missing-data gaps. Use text for unavailable coverage and disconnected monitoring. Preserve keyboard focus on dialog dismissal. Keep errors near actions, announce changes and prevent duplicate submissions. Differentiate an empty collection from no filter matches. Check Escape, Tab, Ctrl/Cmd+K, browser history, text scaling and keyboard visibility after each layout change.
 

@@ -3,12 +3,19 @@ import { esc, icon } from "./ui.js";
 const $ = (id) => document.getElementById(id);
 export function route(state, pages, sections) {
   const q = new URLSearchParams(location.hash.slice(1));
-  const page = [...pages, "Integrations", "Prism AI"].includes(q.get("page"))
+  let page = [...pages, "Integrations", "Studio"].includes(q.get("page"))
     ? q.get("page")
     : "Home";
-  const view = sections[page]?.includes(q.get("section"))
-    ? q.get("section")
-    : "";
+  let section = q.get("section");
+  if (page === "Marketing") {
+    if (section === "Marketing Studio") {
+      page = "Studio";
+      section = q.get("tool");
+    }
+    if (section === "Creative assets") section = "Campaigns";
+    if (section === "Growth analytics") section = "Marketing Analytics";
+  }
+  const view = sections[page]?.includes(section) ? section : "";
   const id = q.get("product");
   const product = state.products.some((p) => p.id === id) ? id : "";
   const date = q.get("month");
@@ -24,16 +31,20 @@ export function route(state, pages, sections) {
   };
 }
 export function locationBar(page, view, replace) {
+  const studio = page === "Studio";
+  if (studio) page = "Marketing";
   const product = $("product").value;
   const path = [page === "Home" ? "Overview" : page];
   if (product) path.push($("product").selectedOptions[0].textContent);
+  if (studio) path.push("Marketing Studio");
   if (view) path.push(view);
   $("crumb").textContent = "Workspace / " + path.join(" / ");
   $("crumb").title = $("crumb").textContent;
   document.title = path.join(" · ") + " — Prism";
   if (!$("login").hidden) return;
   const params = new URLSearchParams({ page });
-  if (view) params.set("section", view);
+  if (studio) params.set("section", "Marketing Studio");
+  if (view) params.set(studio ? "tool" : "section", view);
   if (product) params.set("product", product);
   params.set("month", $("month").value);
   const hash = "#" + params;

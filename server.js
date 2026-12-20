@@ -15,7 +15,7 @@ import { subscriptionSummary } from "./subscriptions.js";
 import { saveAllocation } from "./allocations.js";
 import { readSettings, saveSettings } from "./settings.js";
 import { uploadAsset, assetBytes } from "./assets.js";
-import { aiConfig, createConversation, saveNote, ask } from "./ai.js";
+
 import {
   createRecurring,
   postRecurring,
@@ -105,7 +105,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/config") {
       res.setHeader("Content-Type", "application/json");
-      return res.end(JSON.stringify({ hosted, aiEnabled: aiConfig().enabled }));
+      return res.end(JSON.stringify({ hosted }));
     }
     if (
       url.pathname.startsWith("/webhooks/revenuecat/") &&
@@ -360,19 +360,6 @@ const server = http.createServer(async (req, res) => {
                 snapshot: JSON.parse(row.payload),
                 payload: undefined,
               })),
-            ai: {
-              enabled: aiConfig().enabled,
-              model: aiConfig().model,
-              conversations: db
-                .prepare("SELECT * FROM ai_conversations ORDER BY created DESC")
-                .all(),
-              messages: db
-                .prepare("SELECT * FROM ai_messages ORDER BY rowid")
-                .all(),
-              usage: db
-                .prepare("SELECT * FROM ai_usage ORDER BY rowid DESC LIMIT 30")
-                .all(),
-            },
             recurring: db
               .prepare("SELECT * FROM recurring_expenses ORDER BY name")
               .all(),
@@ -469,14 +456,6 @@ const server = http.createServer(async (req, res) => {
           const assetId = await uploadAsset(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: assetId }));
-        } else if (url.pathname === "/api/ai/conversation") {
-          const conversationId = createConversation(db, v);
-          res.writeHead(201);
-          return res.end(JSON.stringify({ id: conversationId }));
-        } else if (url.pathname === "/api/ai/note") {
-          saveNote(db, v);
-        } else if (url.pathname === "/api/ai/ask") {
-          return res.end(JSON.stringify(await ask(db, v)));
         } else if (url.pathname === "/api/costs/recurring") {
           const expenseId = createRecurring(db, v);
           res.writeHead(201);

@@ -142,14 +142,7 @@ $("month").onchange = () => {
     $("month").value = new Date().toISOString().slice(0, 7);
   render();
 };
-const pages = [
-  "Home",
-  "Marketing",
-  "Studio",
-  "Products",
-  "Intelligence",
-  "Finance",
-];
+const pages = ["Home", "Marketing", "Products", "Intelligence", "Finance"];
 let view = "",
   restoring = false;
 const lastView = new Map();
@@ -198,13 +191,13 @@ const sections = {
   ],
   Marketing: [
     "Overview",
+    "Marketing Studio",
     "Campaigns",
     "Content calendar",
     "Social media",
     "Email marketing",
-    "Growth analytics",
     "Audience",
-    "Creative assets",
+    "Marketing Analytics",
   ],
   Intelligence: [
     "Business analytics",
@@ -227,8 +220,7 @@ const sections = {
   Integrations: ["Directory", "RevenueCat", "GitHub", "Firebase"],
 };
 function go(next, tab = lastView.get(next) || "") {
-  if (next === "Prism AI") $("ai-panel").hidden = false;
-  else if (page === "Prism AI") $("ai-panel").hidden = true;
+  if (next === "Marketing" && tab === "Marketing Studio") return go("Studio");
   page = next;
   view = tab;
   document.body.classList.remove("more");
@@ -237,7 +229,7 @@ function go(next, tab = lastView.get(next) || "") {
   window.scrollTo(0, 0);
 }
 const navButton = (n, id = "", label = n) =>
-  `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n === "Prism AI" ? "AI" : n)}<span>${label === "Overview" ? label : n}</span></button>`;
+  `<button ${id ? 'id="' + id + '"' : 'data-page="' + n + '"'} title="${label}" aria-label="${label}">${icon(n)}<span>${label === "Overview" ? label : n}</span></button>`;
 $("nav").innerHTML = pages
   .map((n) =>
     n === "Products"
@@ -250,14 +242,13 @@ $("apps-toggle").onclick = () => {
   $("apps-toggle").setAttribute("aria-expanded", String(!$("apps").hidden));
 };
 $("utilities").innerHTML =
-  navButton("Prism AI", "", "Prism AI workspace") +
   navButton("Integrations") +
   navButton("Notifications", "open-notifications") +
   navButton("Settings", "open-settings");
 $("bottom").innerHTML = [
   "Home",
   "Marketing",
-  "Prism AI",
+  "Products",
   "Intelligence",
   "More",
 ]
@@ -274,11 +265,10 @@ for (const [id, name] of Object.entries({
   theme: "Theme",
   logout: "Lock",
   bell: "Notifications",
-  "open-ai": "AI",
   "open-search": "Search",
 }))
   $(id).innerHTML = icon(name);
-$("open-ai").innerHTML += "<span>AI</span>";
+
 $("open-search").innerHTML +=
   '<span>Search</span><kbd aria-hidden="true"></kbd>';
 function toggleNavigation() {
@@ -300,9 +290,6 @@ document.addEventListener("keydown", (e) => {
     if (document.body.classList.contains("more")) {
       document.body.classList.remove("more");
       $("rail").focus();
-    } else if (!$("ai-panel").hidden && page !== "Prism AI") {
-      $("ai-panel").hidden = true;
-      $("open-ai").focus();
     }
   }
 });
@@ -340,7 +327,9 @@ function shell() {
         "."
       : page === "Products" && app
         ? badge(app) + esc(app.name)
-        : page;
+        : page === "Studio"
+          ? "Marketing Studio"
+          : page;
   $("subtitle").textContent =
     page === "Home"
       ? "Here's what's happening across your business."
@@ -374,12 +363,14 @@ function shell() {
     "Notifications" + (unread ? " · " + unread : ""),
   );
   document.querySelectorAll("[data-page]").forEach((b) => {
-    b.classList.toggle("active", page === b.dataset.page);
-    if (page === b.dataset.page) b.setAttribute("aria-current", "page");
+    b.classList.toggle(
+      "active",
+      (page === "Studio" ? "Marketing" : page) === b.dataset.page,
+    );
+    if ((page === "Studio" ? "Marketing" : page) === b.dataset.page)
+      b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
-  document.body.classList.toggle("full-ai", page === "Prism AI");
-  if (!$("ai-panel").hidden) renderAI();
 }
 function reveal(node) {
   const project = node.closest(".creative-project");
@@ -403,21 +394,37 @@ function showView() {
   if (!names.includes(view)) view = names[0] || "";
   lastView.set(page, view);
   locationBar(page, view, restoring);
-  $("tabs").innerHTML = names
-    .map((n) => `<button aria-pressed="${view === n}">${n}</button>`)
-    .join("");
-  $("tabs").onclick = (e) => {
-    if (e.target.tagName === "BUTTON") {
-      view = e.target.textContent;
-      showView();
-      $("tabs")
-        .querySelector("[aria-pressed=true]")
-        .focus({ preventScroll: true });
-    }
+  const studio = page === "Studio";
+  if (studio) lastView.set("Marketing", "Marketing Studio");
+  const draw = (id, options, selected) => {
+    const bar = $(id);
+    bar.innerHTML = options
+      .map((n) => `<button aria-pressed="${selected === n}">${esc(n)}</button>`)
+      .join("");
+    bar.onclick = (event) => {
+      const target = event.target;
+      if (target.tagName !== "BUTTON") return;
+      const name = target.textContent;
+      if (id === "tabs" && studio && name !== "Marketing Studio")
+        go("Marketing", name);
+      else if (id === "tabs" && name === "Marketing Studio") {
+        if (!studio) go("Studio");
+      } else {
+        view = name;
+        showView();
+      }
+      bar.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
+    };
+    bar
+      .querySelector("[aria-pressed=true]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  $("tabs")
-    .querySelector("[aria-pressed=true]")
-    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  draw(
+    "tabs",
+    studio ? sections.Marketing : names,
+    studio ? "Marketing Studio" : view,
+  );
+  draw("tools", studio ? names : [], view);
   for (const item of document.querySelectorAll(".content-item"))
     item.hidden = view === "Social media" && item.dataset.platform === "email";
   if ($("ledger")) {
@@ -895,7 +902,7 @@ function render() {
       .join("")}</section>`;
   }
   if (page === "Marketing") {
-    html += `<section data-view="Creative assets" class="panel"><h3>Campaign assets</h3><p>Attach existing Studio images from the same product. This organizes creative material; it does not publish it.</p>${state.campaigns
+    html += `<section data-view="Campaigns" class="panel"><h3>Campaign assets</h3><p>Attach existing Studio images from the same product. This organizes creative material; it does not publish it.</p>${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
@@ -941,7 +948,7 @@ function render() {
   }
   if (page === "Marketing") {
     html += panel(
-      "Growth analytics",
+      "Marketing Analytics",
       "Campaign progress",
       ["draft", "active", "completed"]
         .map(
@@ -1518,7 +1525,7 @@ function search() {
         ? `${results.length} results (up to 30 shown)`
         : "No matching saved records.";
   $("search-results").innerHTML = "<h3>Workspaces</h3>";
-  for (const workspace of [...pages, "Integrations", "Prism AI"]) {
+  for (const workspace of [...pages, "Integrations"]) {
     if (
       !workspace
         .toLowerCase()
@@ -1590,150 +1597,6 @@ document.addEventListener("keydown", (event) => {
     if (!document.querySelector("dialog[open]")) $("open-search").click();
   }
 });
-
-let aiConversation = "";
-const drafts = new Map();
-$("open-ai").onclick = () => {
-  if (page === "Prism AI") return go("Home");
-  $("ai-panel").hidden = !$("ai-panel").hidden;
-  if (!$("ai-panel").hidden) {
-    renderAI();
-    $("close-ai").focus();
-  }
-};
-function renderAI() {
-  const data = state.ai || {
-    enabled: false,
-    conversations: [],
-    messages: [],
-    usage: [],
-  };
-  const product = $("product").value;
-  const conversations = data.conversations.filter(
-    (c) => !product || c.product === product,
-  );
-  const current = conversations.find((c) => c.id === aiConversation);
-  $("ai-panel").innerHTML =
-    `<button id="close-ai">Close</button><button id="size-ai" aria-pressed="false">Widen</button><h2 id="ai-heading">Prism AI</h2><small>${esc(page)} / ${esc($("product").selectedOptions[0]?.textContent)} </small><details><summary>Voice · Unavailable</summary><p>Voice input is unavailable. Use text conversations below.</p></details><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><div class="conversation-layout"><section class="history"><h3>Conversations</h3><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label><div class="threads">${conversations.map((c) => `<button data-thread="${esc(c.id)}" aria-pressed="${!!current && current.id === c.id}">${esc(c.title)}</button>`).join("")}</div></section><section class="messages">${
-      current
-        ? `<h3>${esc(current.title)}</h3>${data.messages
-            .filter((m) => m.conversation === current.id)
-            .map(
-              (m) =>
-                `<article class="${m.role === "assistant" ? "reply" : "note"}"><h4>${m.role === "assistant" ? "Prism AI · generated reply" : "You · saved note/message"}</h4><p class="content-copy">${esc(m.body)}</p></article>`,
-            )
-            .join(
-              "",
-            )}<form id="ai-message"><label>Message<textarea name="body" maxlength="3000" required></textarea></label><label><input name="authorize" type="checkbox">Authorize sending conversation text to the configured provider; API charges may apply</label><button name="action" value="note">Save local note</button><button name="action" value="ask" ${!data.enabled ? "disabled" : ""}>Ask Prism AI</button></form>`
-        : '<div class="empty-thread">' +
-          icon("AI") +
-          "<h3>Start a conversation</h3><p>Select a saved conversation or create one to collect notes and plan your next steps.</p></div>"
-    }</section></div><details><summary>Recent usage</summary>${
-      data.usage
-        .filter(
-          (u) => !product || conversations.some((c) => c.id === u.conversation),
-        )
-        .slice(0, 10)
-        .map(
-          (u) =>
-            `<p>${esc(u.model)} · ${esc(u.status)} · ${u.input_tokens ?? "unknown"} input / ${u.output_tokens ?? "unknown"} output tokens · $${(u.cost_micro_usd / 1000000).toFixed(6)} ${u.status !== "completed" ? "reserved estimate" : ""}</p>`,
-        )
-        .join("") || "<p>No provider requests recorded.</p>"
-    }</details><p id="ai-status" role="status"></p>`;
-  for (const b of $("ai-panel").querySelectorAll("[data-thread]"))
-    b.onclick = () => {
-      aiConversation = b.dataset.thread;
-      renderAI();
-      $("ai-message")?.elements.body.focus();
-    };
-  const wide = $("size-ai");
-  const updateSize = () => {
-    const active = $("ai-panel").classList.contains("wide");
-    wide.setAttribute("aria-pressed", String(active));
-    wide.textContent = active ? "Narrow" : "Widen";
-  };
-  wide.onclick = () => {
-    $("ai-panel").classList.toggle("wide");
-    updateSize();
-  };
-  updateSize();
-  if (current) {
-    const messages = $("ai-message");
-    messages.elements.body.value = drafts.get(current.id) || "";
-    messages.elements.body.oninput = () =>
-      drafts.set(current.id, messages.elements.body.value);
-    const suggestions = document.createElement("div");
-    suggestions.className = "suggestions";
-    for (const title of [
-      "Draft a brief",
-      "Plan next steps",
-      "Review a decision",
-    ]) {
-      const b = document.createElement("button");
-      b.textContent = title;
-      b.onclick = () => {
-        messages.elements.body.value += title + " ";
-        messages.elements.body.oninput();
-        messages.elements.body.focus();
-      };
-      suggestions.append(b);
-    }
-    messages.before(suggestions);
-  }
-  $("close-ai").onclick = () => {
-    if (page === "Prism AI") go("Home");
-    else {
-      $("ai-panel").hidden = true;
-      $("open-ai").focus();
-    }
-  };
-  const owner = $("ai-create").elements.product;
-  owner.value = product;
-  if (product)
-    for (const option of [...owner.options])
-      if (option.value !== product) option.remove();
-  $("ai-create").onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const result = await api(
-        "ai/conversation",
-        Object.fromEntries(new FormData(e.target)),
-      );
-      aiConversation = result.id;
-      await load();
-    } catch (e) {
-      $("ai-status").textContent = e.message;
-    }
-  };
-  $("ai-conversation").onchange = (e) => {
-    aiConversation = e.target.value;
-    renderAI();
-  };
-  if ($("ai-message"))
-    $("ai-message").onsubmit = async (e) => {
-      e.preventDefault();
-      const values = Object.fromEntries(new FormData(e.target));
-      try {
-        if (e.target.getAttribute("aria-busy") === "true") return;
-        e.target.setAttribute("aria-busy", "true");
-        $("ai-status").textContent = "Saving/requesting…";
-        const action = e.submitter.value;
-        await api("ai/" + action, {
-          id: current.id,
-          product: current.product || "",
-          body: values.body,
-          authorize: values.authorize === "on",
-        });
-        drafts.delete(current.id);
-        await load();
-      } catch (e) {
-        $("ai-status").textContent =
-          e.message + " Provider calls are never retried automatically.";
-      } finally {
-        e.target.removeAttribute("aria-busy");
-      }
-    };
-}
 
 $("open-settings").onclick = () => {
   $("account-summary").textContent = $("profile").innerText.replace(

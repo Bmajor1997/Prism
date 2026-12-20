@@ -1,6 +1,6 @@
 async function tab(page, name) {
   await page
-    .locator("#tabs")
+    .locator("#tabs, #tools")
     .getByRole("button", { name, exact: true })
     .click();
 }
@@ -219,7 +219,8 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
-  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator("aside [data-page=Marketing]").click();
+  await tab(page, "Marketing Studio");
   await page
     .getByLabel("Project title", { exact: true })
     .fill("Studio browser film");
@@ -388,33 +389,27 @@ test("recurring expense posts exactly once and appears in recorded costs", async
   expect((await after.json()).total).toBe(500);
 });
 
-test("Prism AI saves conversation notes without a configured paid provider", async ({
+test("retired assistant exposes neither records nor write endpoints", async ({
   page,
 }) => {
   await page.goto("/");
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
-  await page.getByRole("button", { name: "Prism AI", exact: true }).click();
-  await page.getByLabel("Conversation title").fill("Browser business ideas");
-  await page.getByRole("button", { name: "Create conversation" }).click();
   await expect(
-    page.getByRole("heading", { name: "Browser business ideas" }),
-  ).toBeVisible();
-  await page
-    .getByLabel("Message", { exact: true })
-    .fill("Draft a launch plan later.");
-  await page.getByRole("button", { name: "Save local note" }).click();
-  await expect(
-    page.getByText("Draft a launch plan later.", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Ask Prism AI" }),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Marketing", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Prism AI", exact: true }),
-  ).toBeVisible();
+    page.locator("#ai-panel,#open-ai,[data-page='Prism AI']"),
+  ).toHaveCount(0);
+  const state = await page.request.get("/api/state");
+  expect(state.ok()).toBeTruthy();
+  expect(await state.json()).not.toHaveProperty("ai");
+  for (const action of ["conversation", "note", "ask"])
+    expect(
+      (
+        await page.request.post("/api/ai/" + action, {
+          data: { title: "Retired" },
+        })
+      ).status(),
+    ).toBe(404);
 });
 
 test("product development snapshot renders sampled workflow health and source links", async ({
@@ -488,7 +483,8 @@ test("Studio uploads a validated image and downloads a real export", async ({
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
-  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator("aside [data-page=Marketing]").click();
+  await tab(page, "Marketing Studio");
   await tab(page, "Asset library");
   const buffer = await sharp({
     create: { width: 20, height: 10, channels: 3, background: "#216857" },
@@ -726,7 +722,7 @@ test("campaign images attach and content edits expose prior revisions", async ({
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Marketing", exact: true }).click();
-  await tab(page, "Creative assets");
+  await tab(page, "Campaigns");
   const campaign = page
     .locator(".campaign-asset")
     .filter({ hasText: "Browser launch" });
@@ -766,7 +762,8 @@ test("Studio reorders storyboard scenes persistently", async ({ page }) => {
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
   await page.getByRole("button", { name: "Unlock workspace" }).click();
   await expect(page.locator("#status")).toContainText("Local records loaded");
-  await page.getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator("aside [data-page=Marketing]").click();
+  await tab(page, "Marketing Studio");
   const project = page
     .locator(".creative-project")
     .filter({ hasText: "Studio browser film" });

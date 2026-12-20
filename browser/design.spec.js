@@ -95,7 +95,6 @@ for (const theme of ["dark", "light"])
       "Products",
       "Intelligence",
       "Finance",
-      "Prism AI",
       "Integrations",
       "Notifications",
       "Settings",
@@ -104,13 +103,14 @@ for (const theme of ["dark", "light"])
       await page.setViewportSize({ width: 1440, height: 900 });
       const selector =
         {
+          Studio: '#tabs button:text-is("Marketing Studio")',
           HQ: "#apps [data-app=relish]",
           Notifications: "#open-notifications",
           Settings: "#open-settings",
         }[name] || 'aside [data-page="' + name + '"]';
       await page.locator(selector).click();
       await page.mouse.move(1, 1);
-      if (["HQ", "Settings", "Prism AI"].includes(name)) await audit(page);
+      if (["HQ", "Settings", "Studio"].includes(name)) await audit(page);
       await shots(name.replace(" ", ""));
       if (["Notifications", "Settings"].includes(name))
         await page.keyboard.press("Escape");
@@ -224,4 +224,33 @@ test("feedback inbox combines search, status and priority in either order", asyn
   await page.getByPlaceholder("Search feedback").fill("missing");
   await inbox.selectOption("resolved");
   await expect(page.getByText("No matching feedback.")).toBeVisible();
+});
+
+test("legacy Studio links become scoped Marketing links with working history", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(
+    page,
+    workspace(),
+    "#page=Studio&section=Asset+library&product=relish&month=2025-12",
+  );
+  await expect(page).toHaveURL(
+    /page=Marketing&section=Marketing\+Studio&tool=Asset\+library/,
+  );
+  await expect(page.locator("#tools [aria-pressed=true]")).toHaveText(
+    "Asset library",
+  );
+  await expect(page.locator("[data-page=Studio]")).toHaveCount(0);
+  await page.locator("#tabs").getByText("Campaigns").click();
+  await page.goBack();
+  await expect(page.locator("#tools [aria-pressed=true]")).toHaveText(
+    "Asset library",
+  );
+  await expect(page.locator("#product")).toHaveValue("relish");
+  await expect(page.locator("#month")).toHaveValue("2025-12");
+  await page.goForward();
+  await expect(page.locator("#tabs [aria-pressed=true]")).toHaveText(
+    "Campaigns",
+  );
 });
