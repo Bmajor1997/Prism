@@ -134,3 +134,126 @@ export function financials(db, month, product) {
       "Estimate; unrecorded costs, period timing differences and unreconciled products may remain.",
   };
 }
+
+// Report amounts are integer USD cents. Separate streams must never be added
+// together, even when two totals happen to agree.
+function shiftMonth(month, delta) {
+  const date = new Date(month + "-01T00:00:00Z");
+  date.setUTCMonth(date.getUTCMonth() + delta);
+  return date.toISOString().slice(0, 7);
+}
+function safe(value) {
+  if (!Number.isSafeInteger(value)) throw Error("Report exceeds safe cents");
+  return value;
+}
+export function exportReport(db, month, product = "", today = new Date()) {
+  if (
+    !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+    month < "0001-01" ||
+    month > "9999-11" ||
+    (product && !db.prepare("SELECT 1 FROM products WHERE id=?").get(product))
+  )
+    throw Error("Invalid reporting scope");
+  const current = today.toISOString().slice(0, 7);
+  if (month > current) throw Error("Select an observed month");
+  db.exec("BEGIN");
+  try {
+    const account = db
+      .prepare("SELECT name FROM products WHERE id=?")
+      .get(product);
+    const manual = db
+      .prepare(
+        `SELECT substr(date,1,7) period,
+ sum(CASE WHEN kind='revenue' THEN cents END) revenue,
+ sum(CASE WHEN kind='expense' THEN cents END) expenses FROM entries
+ WHERE date>=? AND date<? AND (?='' OR product=?) GROUP BY period`,
+      )
+      .all(
+        shiftMonth(month, -11) + "-01",
+        shiftMonth(month, 1) + "-01",
+        product,
+        product,
+      );
+    const observed = new Map(manual.map((row) => [row.period, row]));
+    const coverage = db.prepare(
+      "SELECT count(*) n FROM payouts WHERE date LIKE ? AND (?='' OR product=?)",
+    );
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const period = shiftMonth(month, i - 11);
+      const row = observed.get(period);
+      const report = financials(db, period, product);
+      const provider = report.estimatedProfitBeforeTax !== null;
+      const cash = coverage.get(period + "%", product, product).n > 0;
+      const expenses = row?.expenses ?? null;
+      const revenue = row?.revenue ?? null;
+      for (const value of [
+        report.gross,
+        report.refunds,
+        report.recordedFees,
+        report.recordedUsageCosts,
+        report.allocatedSharedCosts,
+        report.paidOut,
+        report.recordedExpenses,
+      ])
+        safe(value);
+      return {
+        period,
+        manualRevenue: revenue,
+        manualExpenses: expenses,
+        manualBalance:
+          revenue === null ? null : safe(revenue - (expenses ?? 0)),
+        providerGross: provider ? report.gross : null,
+        providerRefunds: provider ? report.refunds : null,
+        providerNetBeforeFees: provider
+          ? safe(report.gross - report.refunds)
+          : null,
+        statementFees: cash ? report.recordedFees : null,
+        paidOut: cash ? report.paidOut : null,
+        recordedUsage: report.recordedUsageCosts,
+        sharedAllocation: product ? report.allocatedSharedCosts : null,
+        providerProfitEstimate: provider
+          ? safe(report.estimatedProfitBeforeTax)
+          : null,
+        matched: report.checks.filter((c) => c.status === "matched").length,
+        mismatched: report.checks.filter((c) => c.status === "mismatch").length,
+      };
+    });
+    const closed = months.filter((row) => row.period < current).slice(-3);
+    const inputs = closed.map((r) => r.manualRevenue);
+    const estimate = inputs.every(Number.isSafeInteger)
+      ? Number((inputs.reduce((sum, n) => sum + BigInt(n), 0n) + 1n) / 3n)
+      : null;
+    const previous = months.at(-2).manualRevenue,
+      selected = months.at(-1).manualRevenue;
+    const result = {
+      currency: "USD",
+      unit: "cents",
+      month,
+      product: product || null,
+      scope: account?.name ?? "All products",
+      currentMonthIncomplete: month === current,
+      manualChangeCents:
+        previous === null || selected === null
+          ? null
+          : safe(selected - previous),
+      forecast: {
+        period: shiftMonth(closed.at(-1).period, 1),
+        manualRevenueEstimate: estimate,
+        basedOn: closed.map((r) => r.period),
+      },
+      months,
+      notes: [
+        "Manual and provider records are overlapping alternatives. Never sum them. A missing revenue or payout source is null.",
+        "Manual balance subtracts recorded ledger expenses only. Usage and allocation columns are recorded costs only, with zero when none recorded.",
+        "Provider profit is pre-tax and subtracts refunds, recorded expenses, statement fees, usage and product allocations. Business usage includes shared costs once.",
+        "Payout cash is separate. Matched and mismatched count recorded reconciliation checks only.",
+        "Forecast averages three preceding closed months of manual revenue, rounded to the nearest cent. Missing inputs prevent estimation. This is not recurring revenue.",
+      ],
+    };
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}

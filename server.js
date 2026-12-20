@@ -51,7 +51,7 @@ import {
 } from "./marketing.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
 import { syncFirebase } from "./firebase.js";
-import { importHistory, payout, financials } from "./finance.js";
+import { exportReport, importHistory, payout, financials } from "./finance.js";
 import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
 import { ingest, report } from "./revenuecat.js";
@@ -306,6 +306,17 @@ const server = http.createServer(async (req, res) => {
               db,
               url.searchParams.get("month") ||
                 new Date().toISOString().slice(0, 7),
+              url.searchParams.get("product") || "",
+            ),
+          ),
+        );
+      }
+      if (req.method === "GET" && url.pathname === "/api/statement") {
+        return res.end(
+          JSON.stringify(
+            exportReport(
+              db,
+              url.searchParams.get("month"),
               url.searchParams.get("product") || "",
             ),
           ),
@@ -769,6 +780,7 @@ const server = http.createServer(async (req, res) => {
       "/": "index.html",
       "/editor.js": "editor.js",
       "/connections.js": "connections.js",
+      "/statements.js": "statements.js",
       "/workspace.js": "workspace.js",
       "/appearance.js": "appearance.js",
       "/prism.svg": "prism.svg",

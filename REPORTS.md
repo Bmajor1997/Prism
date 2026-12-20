@@ -1,0 +1,7 @@
+# Financial reports
+
+Choose a product or All Products and a reporting month. In Finance → Financial reports, choose Prepare report. Download JSON for the full scope, assumptions and forecast or CSV for twelve monthly rows in integer USD cents. The current UTC month is incomplete. Future reporting months are rejected.
+
+Manual revenue comes only from ledger entries. Manual balance subtracts recorded ledger expenses. The provider estimate reuses the existing reconciliation and cost allocation rules. Never add manual revenue, provider revenue or payouts together. Payouts show separate cash receipts. Allocated amounts apply at the individual product level. Business costs include the shared invoice once. Reconciliation counts reflect saved comparisons, including mismatches.
+
+An empty revenue or payout source yields null in JSON and blank in CSV. Recorded cost totals can be zero without implying complete cost coverage. The forecast uses the mean of three consecutive closed months of recorded manual revenue, rounding to the nearest cent. Missing revenue in any input month prevents an estimate. For a current partial month the estimate targets that month. Otherwise it targets the following month. This estimate does not identify recurring contracts, unique customers, churn or lifetime value. CSV contains no user-entered labels. The report excludes credentials, transaction identifiers and contact data.
