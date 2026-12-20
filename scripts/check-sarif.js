@@ -20,7 +20,13 @@ for (const file of readdirSync("sarif").filter((f) => f.endsWith(".sarif"))) {
         Number(rule.properties?.["security-severity"]) >= 7 ||
         (finding.level ?? rule.defaultConfiguration?.level) === "error"
       ) {
-        console.error("Blocking static analysis result", rule.id);
+        const location = finding.locations?.[0]?.physicalLocation;
+        console.error(
+          "Blocking static analysis result",
+          rule.id,
+          location?.artifactLocation?.uri,
+          location?.region?.startLine,
+        );
         process.exitCode = 1;
       }
     }

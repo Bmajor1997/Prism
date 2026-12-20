@@ -52,7 +52,7 @@ test("RevenueCat ledger deduplicates events and transactions, separates refunds 
 test("hosted accounts isolate every business database, revoke sessions on recovery and authenticate webhooks", async () => {
   const dir = await mkdtemp(join(tmpdir(), "prism-hosted-"));
   const key = "ab".repeat(32);
-  const child = spawn(process.execPath, ["server.js"], {
+  const child = spawn(process.execPath, ["tests/server-child.js"], {
     env: {
       ...process.env,
       PRISM_MODE: "hosted",
@@ -62,7 +62,7 @@ test("hosted accounts isolate every business database, revoke sessions on recove
       PRISM_DATA_DIR: dir,
       PORT: "14313",
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   try {
     await new Promise((resolve, reject) => {
@@ -204,8 +204,9 @@ test("hosted accounts isolate every business database, revoke sessions on recove
     );
     stored.close();
   } finally {
-    child.kill();
-    await new Promise((resolve) => child.once("exit", resolve));
+    if (child.connected) child.disconnect();
+    if (child.exitCode === null && !child.signalCode)
+      await new Promise((resolve) => child.once("exit", resolve));
     await rm(dir, { recursive: true, force: true });
   }
 });
