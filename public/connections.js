@@ -23,6 +23,21 @@ function health(a) {
     return status("Stale", "warn");
   return status("Directory synced", "good");
 }
+function jobControls(a) {
+  const runs = a.runs || [];
+  const running = runs[0]?.outcome === "Running" && a.lease_until > Date.now();
+  const history = runs
+    .map(
+      (r) =>
+        `<li><strong>${esc(r.outcome === "Running" && !running ? "Awaiting recovery" : r.outcome)}</strong> · ${when(r.started)}${r.finished == null ? "" : " · " + (Math.max(0, r.finished - r.started) / 1000).toFixed(1) + " s"}${r.items == null ? "" : " · " + r.items + " resources"}${r.reason ? " · " + esc(r.reason) : ""}</li>`,
+    )
+    .join("");
+  return `${running ? form("cancel", field("run", runs[0].id), "Cancel discovery", a) : ""}
+ <details><summary>Discovery history · ${runs.length}</summary>
+ ${history ? "<ol>" + history + "</ol>" : "<p>No recorded runs yet.</p>"}
+ ${a.lease_until ? "" : form("interval", `<label>Discovery interval<select name="minutes">${[60, 360, 1440].map((m) => `<option value="${m}" ${a.minutes === m ? "selected" : ""}>${m / 60} h</option>`).join("")}</select></label>`, "Save interval", a)}
+ </details>`;
+}
 function account(a, providers, products, product, enabled) {
   const available = a.resources.filter((r) => r.available);
   const linked = a.mappings
@@ -61,6 +76,7 @@ function account(a, providers, products, product, enabled) {
  ${options && !a.error && enabled ? form("map", `<label>Resource<select name="resource">${options}</select></label><label>Assign to<select name="scope"><option value="">Business</option>${scope}</select></label>`, "Link resource", a) : ""}
  ${a.last_success && !options ? "<p>No currently accessible resources.</p>" : ""}
  ${canSync ? form("sync", "", "Sync now", a) : enabled ? "<p>Manual sync has a five-minute cooldown and respects rate limits.</p>" : ""}
+ ${jobControls(a)}
  <details><summary>Manage access</summary><p>Reconnecting clears resource links. Disconnecting removes this account and its cached directory. Revoke the key separately at the provider.</p>
  ${enabled ? form("rotate", secret, "Reconnect", a) : ""}${form("disconnect", '<label><input type="checkbox" required> Confirm removal</label>', "Disconnect", a)}</details></article>`;
 }

@@ -78,6 +78,9 @@ CREATE TRIGGER detach_repository AFTER DELETE ON repository_bindings BEGIN
 END;`,
     `CREATE TABLE recurring_schedules(template TEXT PRIMARY KEY REFERENCES recurring_expenses(id),next_month TEXT NOT NULL,authorization TEXT NOT NULL);
 CREATE INDEX recurring_due ON recurring_schedules(next_month,template);`,
+    `CREATE TABLE directory_runs(id TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES provider_accounts(id) ON DELETE CASCADE,
+revision INTEGER NOT NULL,started INTEGER NOT NULL,finished INTEGER,outcome TEXT NOT NULL,reason TEXT,items INTEGER);
+CREATE INDEX directory_run_account ON directory_runs(account,started);`,
   ];
   migrations.forEach((sql, i) => {
     if (

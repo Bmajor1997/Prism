@@ -15,3 +15,9 @@ Discovery failures, unavailable mapped resources and discovery overdue by two re
 ### Authenticated GitHub development samples
 
 Migration 22 adds a product-to-repository binding referencing the existing directory mapping. A business-wide mapping alone never grants product access. Selecting a mapped repository explicitly authorizes manual sample reads. Removing the mapping, rotating or disconnecting the account clears dependent development records. Snapshots are local business data and remain visible on failed sync until replaced or unlinked. Removing provider permissions alone cannot recall prior local copies. Unlink in Prism before removing access at GitHub. A restarted process can retry after cooldown. Request identifiers prevent late failures or successes from replacing a newer assignment.
+
+### Discovery jobs
+
+In Integrations → Accounts, refresh status and open Discovery history. Each account keeps its last 20 attempts with start time, duration, resource count or a fixed diagnostic. The history is specific to the credential revision. Reconnection clears history and mappings. Disconnect removes history. These jobs only refresh the provider directory.
+
+Cancel discovery invalidates the exact running claim and asks the local process to abort the network read. A different worker cannot commit the cancelled result. Cancellation leaves the previous inventory intact and schedules the next normal run. A worker resuming an expired claim records the previous attempt as interrupted. Save interval changes future discovery timing without clearing a failure cooldown. Sync now remains subject to the five-minute cooldown and rate-limit backoff. Provider throttling responses extend the next attempt using Retry-After and GitHub reset headers, bounded at one day.

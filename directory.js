@@ -32,6 +32,40 @@ const adapters = {
   ],
 };
 const minute = 60000;
+const activeRuns = new Map();
+function finish(db, claim, now, outcome, reason = null, items = null) {
+  db.prepare(
+    "UPDATE directory_runs SET finished=?, outcome=?, reason=?,items=? WHERE id=? AND finished IS NULL",
+  ).run(now, outcome, reason, items, claim);
+}
+function startRun(db, now, claim) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db
+      .prepare(
+        `UPDATE provider_accounts SET last_attempt=?,lease_until=?,claim=?
+ WHERE id=(SELECT id FROM provider_accounts WHERE due<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY due,id LIMIT 1) RETURNING *`,
+      )
+      .get(now, now + minute, claim, now, now);
+    if (row) {
+      db.prepare(
+        "UPDATE directory_runs SET finished=?,outcome='Interrupted' WHERE account=? AND finished IS NULL",
+      ).run(now, row.id);
+      db.prepare(
+        "INSERT INTO directory_runs(id,account,revision,started,outcome) VALUES(?,?,?,?,'Running')",
+      ).run(claim, row.id, row.revision, now);
+      db.prepare(
+        "DELETE FROM directory_runs WHERE account=? AND rowid NOT IN (SELECT rowid FROM directory_runs WHERE account=? ORDER BY rowid DESC LIMIT 20)",
+      ).run(row.id, row.id);
+    }
+    db.exec("COMMIT");
+    return row;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export const configured = (key) =>
   typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
 export function directory(db, key) {
@@ -52,6 +86,11 @@ export function directory(db, key) {
     })),
     accounts: accounts.map((row) => ({
       ...row,
+      runs: db
+        .prepare(
+          "SELECT id,started,finished,outcome,reason,items FROM directory_runs WHERE account=? AND revision=? ORDER BY rowid DESC LIMIT 20",
+        )
+        .all(row.id, row.revision),
       resources: db
         .prepare(
           "SELECT resource,name,detail,available FROM provider_resources WHERE account=? ORDER BY name",
@@ -73,6 +112,7 @@ function credential(value, key, id, provider) {
 export function changeAccount(db, key, input, now = Date.now()) {
   const { action, provider, label, secret, id, revision, resource, scope } =
     input;
+  let cancel;
   const minutes = Number(input.minutes);
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -103,9 +143,29 @@ export function changeAccount(db, key, input, now = Date.now()) {
         .prepare("SELECT * FROM provider_accounts WHERE id=? AND revision=?")
         .get(id, Number(revision));
       if (!row) throw Error("Account changed");
-      if (action === "disconnect") {
+      if (["disconnect", "rotate", "cancel"].includes(action))
+        cancel = row.claim;
+      if (action === "cancel") {
+        if (!row.claim || input.run !== row.claim || row.lease_until <= now)
+          throw Error("Job has changed");
+        db.prepare(
+          "UPDATE provider_accounts SET claim=NULL,lease_until=NULL,due=? WHERE id=?",
+        ).run(now + row.minutes * minute, id);
+        finish(db, row.claim, now, "Cancelled");
+      } else if (action === "interval") {
+        if (![60, 360, 1440].includes(minutes) || row.claim)
+          throw Error("Interval unavailable");
+        const due =
+          row.last_success && !row.error
+            ? Math.max(now, row.last_success + minutes * minute)
+            : row.due;
+        db.prepare(
+          "UPDATE provider_accounts SET minutes=?,due=? WHERE id=?",
+        ).run(minutes, due, id);
+      } else if (action === "disconnect") {
         db.prepare("DELETE FROM provider_accounts WHERE id=?").run(id);
       } else if (action === "rotate") {
+        db.prepare("DELETE FROM directory_runs WHERE account=?").run(id);
         // A replacement token may belong to another organization. Require explicit remapping.
         db.prepare("DELETE FROM provider_mappings WHERE account=?").run(id);
         db.prepare("DELETE FROM provider_resources WHERE account=?").run(id);
@@ -154,6 +214,7 @@ export function changeAccount(db, key, input, now = Date.now()) {
     db.exec("ROLLBACK");
     throw e;
   }
+  if (cancel) activeRuns.get(cancel)?.abort();
 }
 class ProviderFailure extends Error {}
 export async function boundedJSON(response) {
@@ -166,7 +227,19 @@ export async function boundedJSON(response) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-async function discover(row, token, request, signal) {
+function rateLimit(response, gh, clock) {
+  const err = new ProviderFailure("Rate limited");
+  const retry = response.headers.get("retry-after") || "";
+  const at = /^\d{1,8}$/.test(retry)
+    ? clock() + Number(retry) * 1000
+    : Date.parse(retry);
+  const reset = gh
+    ? Number(response.headers.get("x-ratelimit-reset")) * 1000
+    : 0;
+  err.retryAt = Math.min(clock() + 86400000, Math.max(at || 0, reset || 0));
+  throw err;
+}
+async function discover(row, token, request, signal, clock) {
   const resources = new Map();
   let cursor = "",
     remaining = null;
@@ -180,6 +253,7 @@ async function discover(row, token, request, signal) {
     else if (post) url.searchParams.set("offset", cursor || "0");
     else if (cursor)
       url.searchParams.set(rc ? "starting_after" : "after", cursor);
+    signal.throwIfAborted();
     const response = await request(url.href, {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
       redirect: "error",
@@ -191,8 +265,9 @@ async function discover(row, token, request, signal) {
     if (quota !== null && /^\d{1,10}$/.test(quota)) remaining = Number(quota);
     if (!response.ok) {
       await response.body?.cancel();
-      if (response.status === 429 || remaining === 0)
-        throw new ProviderFailure("Rate limited");
+      if (response.status === 429 || remaining === 0) {
+        rateLimit(response, gh, clock);
+      }
       if ([401, 403].includes(response.status))
         throw new ProviderFailure("Check key and permissions");
       throw Error("Unavailable");
@@ -244,6 +319,7 @@ async function discover(row, token, request, signal) {
       if (!body.has_more) return { resources, remaining };
       cursor = String(rows.at(-1).id);
     }
+    if (remaining === 0) rateLimit(response, gh, clock);
   }
   throw new ProviderFailure("Discovery page limit reached");
 }
@@ -261,13 +337,11 @@ export async function syncNext(
   if (!configured(key)) return false;
   const now = clock(),
     claim = randomUUID();
-  const row = db
-    .prepare(
-      `UPDATE provider_accounts SET last_attempt=?,lease_until=?,claim=?
- WHERE id=(SELECT id FROM provider_accounts WHERE due<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY due LIMIT 1) RETURNING *`,
-    )
-    .get(now, now + minute, claim, now, now);
+  const row = startRun(db, now, claim);
   if (!row) return false;
+  const controller = new AbortController();
+  activeRuns.set(claim, controller);
+  signal = AbortSignal.any([signal, controller.signal]);
   try {
     const token = unseal(row.credential, key, row.id + ":" + row.provider);
     const { resources, remaining } = await discover(
@@ -275,6 +349,7 @@ export async function syncNext(
       token,
       request,
       signal,
+      clock,
     );
     signal.throwIfAborted();
     db.exec("BEGIN IMMEDIATE");
@@ -293,6 +368,7 @@ export async function syncNext(
           row.revision,
         );
       if (result.changes) {
+        finish(db, claim, finished, "Completed", null, resources.size);
         db.prepare(
           "UPDATE provider_resources SET available=0 WHERE account=?",
         ).run(row.id);
@@ -320,22 +396,31 @@ export async function syncNext(
     try {
       const updated = db
         .prepare(
-          "UPDATE provider_accounts SET error=?,due=?,claim=NULL,lease_until=NULL,failures=? WHERE id=? AND claim=? AND revision=?",
+          "UPDATE provider_accounts SET error=?,due=?,remaining=COALESCE(?,remaining),claim=NULL,lease_until=NULL,failures=? WHERE id=? AND claim=? AND revision=?",
         )
         .run(
           message,
-          clock() + delay * minute,
+          Math.max(
+            clock() + delay * minute,
+            e instanceof ProviderFailure ? e.retryAt || 0 : 0,
+          ),
+          message === "Rate limited" ? 0 : null,
           Math.min(fail, 4),
           row.id,
           claim,
           row.revision,
         );
-      if (updated.changes) refreshDirectoryAlerts(db, clock());
+      if (updated.changes) {
+        finish(db, claim, clock(), "Failed", message);
+        refreshDirectoryAlerts(db, clock());
+      }
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
     }
+  } finally {
+    activeRuns.delete(claim);
   }
   return true;
 }

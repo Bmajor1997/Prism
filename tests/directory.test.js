@@ -237,3 +237,123 @@ test("directory alerts follow product mappings, acknowledge once and recur after
   assert.equal(alerts()[0].active, 0);
   db.close();
 });
+
+test("cancellation fences delayed provider responses and cannot cancel a newer discovery", async () => {
+  const db = setup();
+  let now = Date.now() + 1;
+  const clock = () => now;
+  let finish, signal;
+  const first = syncNext(db, key, {
+    clock,
+    request: async (url, options) => {
+      signal = options.signal;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  const active = current(db);
+  const cancel = { ...active, action: "cancel", run: active.runs[0].id };
+  assert.equal(active.runs[0].outcome, "Running");
+  changeAccount(db, key, cancel, now);
+  assert.ok(signal.aborted);
+  finish(Response.json([repo]));
+  await first;
+  assert.equal(current(db).runs[0].outcome, "Cancelled");
+  assert.equal(current(db).resources.length, 0);
+  now = current(db).due;
+  await syncNext(db, key, {
+    clock,
+    request: async () => {
+      assert.throws(() => changeAccount(db, key, cancel, now));
+      return Response.json([repo]);
+    },
+  });
+  assert.equal(current(db).runs[0].items, 1);
+  changeAccount(
+    db,
+    key,
+    { ...active, action: "interval", minutes: "360" },
+    now,
+  );
+  assert.equal(current(db).due, now + 360 * 60000);
+  assert.throws(() =>
+    changeAccount(db, key, { ...active, action: "interval", minutes: 1 }, now),
+  );
+  db.close();
+});
+test("reclaim marks old attempts interrupted, bounds redacted history and respects rate limits", async () => {
+  const db = setup();
+  let now = Date.now() + 1;
+  const clock = () => now;
+  const old = syncNext(db, key, {
+    clock,
+    request: async () => {
+      now += 61000;
+      await syncNext(db, key, {
+        clock,
+        request: async () => Response.json([repo]),
+      });
+      return Response.json([]);
+    },
+  });
+  await old;
+  assert.deepEqual(
+    current(db).runs.map((r) => r.outcome),
+    ["Completed", "Interrupted"],
+  );
+  for (let n = 0; n < 21; n++) {
+    now = current(db).due;
+    await syncNext(db, key, {
+      clock,
+      request: async () =>
+        new Response(secret, {
+          status: 429,
+          headers: { "Retry-After": "7200" },
+        }),
+    });
+  }
+  const row = current(db);
+  assert.equal(row.runs.length, 20);
+  assert.equal(row.runs[0].reason, "Rate limited");
+  assert.equal(row.due, now + 7200000);
+  assert.equal(row.resources.length, 1);
+  assert.ok(!JSON.stringify(row).includes(secret));
+  assert.throws(() =>
+    changeAccount(db, key, { ...row, action: "sync" }, now + 600000),
+  );
+  changeAccount(
+    db,
+    key,
+    { ...row, action: "rotate", secret: "test-new-directory-key" },
+    now,
+  );
+  assert.deepEqual(current(db).runs, []);
+  db.close();
+});
+
+test("quota exhaustion between pages honors the reset without committing partial results", async () => {
+  const db = setup();
+  const now = Date.now();
+  const reset = Math.ceil(now / 1000) + 7200;
+  let calls = 0;
+  await syncNext(db, key, {
+    clock: () => now,
+    request: async () => {
+      calls++;
+      return Response.json([repo], {
+        headers: {
+          link: '<https://api.github.com/user/repos?page=2>; rel="next"',
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(reset),
+        },
+      });
+    },
+  });
+  const account = current(db);
+  assert.equal(calls, 1);
+  assert.equal(account.remaining, 0);
+  assert.equal(account.due, reset * 1000);
+  assert.deepEqual(account.resources, []);
+  db.close();
+});

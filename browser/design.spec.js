@@ -377,3 +377,66 @@ test("GitHub editor only offers repositories mapped to the selected product", as
   await expect(access.locator("option")).toHaveCount(1);
   await expect(dialog.getByLabel("GitHub repository")).toHaveValue("");
 });
+
+test("account history shows redacted failures and cancels only the visible discovery", async ({
+  page,
+}) => {
+  const state = workspace();
+  const started = Date.parse("2026-06-30T19:00:00Z");
+  const account = {
+    id: "account",
+    provider: "github",
+    label: "Engineering",
+    minutes: 60,
+    revision: 2,
+    resources: [],
+    mappings: [],
+    remaining: null,
+    lease_until: started + 60000,
+    due: started,
+    runs: [
+      { id: "active", outcome: "Running", started },
+      {
+        id: "prior",
+        outcome: "Failed",
+        started: started - 3600000,
+        finished: started - 3599000,
+        reason: "Rate limited",
+      },
+    ],
+  };
+  state.directory = {
+    enabled: true,
+    providers: [{ id: "github", name: "GitHub", permission: "Metadata" }],
+    accounts: [account],
+  };
+  const sent = [];
+  await page.route("**/api/provider-account", (r) => {
+    sent.push(r.request().postDataJSON());
+    account.lease_until = null;
+    account.runs[0].outcome = "Cancelled";
+    account.runs[0].finished = started + 2000;
+    return r.fulfill({ json: {} });
+  });
+  await open(page, state, "#page=Integrations&section=Accounts");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Discovery history" })
+    .click();
+  await expect(page.locator(".registry ol")).toContainText("Rate limited");
+  await page.getByRole("button", { name: "Cancel discovery" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel discovery" }),
+  ).toHaveCount(0);
+  expect(sent[0]).toMatchObject({
+    id: "account",
+    revision: "2",
+    action: "cancel",
+    run: "active",
+  });
+  await page
+    .locator("summary")
+    .filter({ hasText: "Discovery history" })
+    .click();
+  await expect(page.locator(".registry ol")).toContainText("Cancelled");
+});
