@@ -25,9 +25,21 @@ const paths = {
 };
 export const icon = (name) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}" /></svg>`;
+// Local, replaceable identity configuration. Only bundled same-origin artwork is accepted.
+export const identities = new Map([
+  ["relish", { accent: "coral" }],
+  ["spectra", { accent: "amber" }],
+  ["votic", { accent: "violet" }],
+]);
 export function badge(p) {
-  const color = { relish: "coral", spectra: "amber", votic: "violet" }[p.id];
-  return `<b class="badge ${typeof color === "string" ? color : "violet"}" aria-hidden="true" data-initial="${esc(p.name.slice(0, 1).toUpperCase())}"></b>`;
+  const identity = identities.get(p.id) || {};
+  const accent = ["coral", "amber", "violet"].includes(identity.accent)
+    ? identity.accent
+    : "violet";
+  const logo = /^\/[a-z0-9_-]+\.(svg|png|webp)$/i.test(identity.logo)
+    ? `<img src="${identity.logo}" alt="">`
+    : "";
+  return `<b class="badge ${accent}" aria-hidden="true" data-initial="${esc(p.name.slice(0, 1).toUpperCase())}">${logo}</b>`;
 }
 export function lineChart({ buckets, total }, money) {
   const step = Math.max(1, ...buckets.map((b) => b.cents / 4));

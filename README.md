@@ -1,5 +1,7 @@
 # Prism
 
+See the [design system](DESIGN_SYSTEM.md) and [synthetic workspace comparisons](screens/completion/README.md) for typography, branding, responsive behavior and screenshot testing.
+
 **Your entire business. Every perspective.**
 
 Prism is a business operating environment for an independent developer managing Relish, Votic, Spectra and additional products. Marketing and growth are the long-term focus. This repository currently provides a working **single-owner local application**, includes a hosted-mode implementation; production deployment and independent review are not yet verified.
