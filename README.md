@@ -52,6 +52,8 @@ Start on Overview. Use the sidebar to open a workspace or product headquarters. 
 
 ## Database, backups and retention
 
+Encrypted backups and isolated recovery drills are documented in [operations](OPERATIONS.md#encrypted-offline-backup-and-recovery). The existing backup and restore commands still use unencrypted snapshots.
+
 Startup applies numbered migrations under transactions and records applied versions. Existing products, entries and campaigns are preserved. Subsequent tables store sessions, mutation audits, product integrations and development events. Expired sessions are removed during login. Audit and development records currently have no automatic retention cleanup or deletion interface.
 
 Stop the server before copying the entire data directory to a private backup. Restore while stopped by replacing the directory with a verified backup from the same application version. Test recovery on a separate copy before relying on it. No managed or encrypted backup service is configured. Local files need OS-level access protection and disk encryption for sensitive business data.
