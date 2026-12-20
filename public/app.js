@@ -1716,7 +1716,7 @@ function notificationHistory() {
     rows
       .map(
         (n) =>
-          `<article class="notification-item" data-category="${esc(n.key.split(":")[0])}" data-level="${esc(n.severity)}" data-read="${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}">${chip(n.severity, n.severity === "critical" ? "bad" : n.severity === "warning" ? "warn" : "neutral")}<h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(new Date(n.updated).toLocaleString())}</p><button data-link="${esc(n.product)}">Open product</button><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
+          `<article class="notification-item" data-category="${esc(n.key.split(":")[0])}" data-level="${esc(n.severity)}" data-read="${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}">${chip(n.severity, n.severity === "critical" ? "bad" : n.severity === "warning" ? "warn" : "neutral")}<h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(new Date(n.updated).toLocaleString())}</p><button data-link="${esc(n.product)}">${n.key.startsWith("directory:") ? "Manage accounts" : "Open product"}</button><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
       )
       .join("") || "<p>No notification history for this product.</p>";
   filterList(
@@ -1734,6 +1734,7 @@ function notificationHistory() {
       $("notification-dialog").close();
       $("product").value = b.dataset.link;
       const category = b.parentElement.dataset.category;
+      if (category === "directory") return go("Integrations", "Accounts");
       go(
         "Products",
         category === "github"

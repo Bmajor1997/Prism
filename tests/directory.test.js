@@ -180,3 +180,60 @@ test("regional projects stay on their fixed host and missing vault blocks storag
     db.close();
   }
 });
+
+import {
+  refreshDirectoryAlerts,
+  updateNotification,
+} from "../notifications.js";
+test("directory alerts follow product mappings, acknowledge once and recur after recovery", async () => {
+  const db = setup();
+  let time = Date.now() + 1000;
+  const run = async (response) => {
+    time += 3600001;
+    assert.equal(
+      await syncNext(db, key, {
+        clock: () => time,
+        request: async () => response,
+      }),
+      true,
+    );
+  };
+  const alerts = () => db.prepare("SELECT * FROM notifications").all();
+  await run(Response.json([repo]));
+  const account = current(db);
+  for (const scope of ["", "a"])
+    changeAccount(db, key, {
+      ...account,
+      scope,
+      resource: "23",
+      action: "map",
+    });
+  const denied = () => new Response(secret, { status: 401 });
+  await run(denied());
+  assert.equal(alerts().length, 1);
+  const [alert] = alerts();
+  assert.equal(alert.product, "a");
+  assert.equal(alert.severity, "critical");
+  assert.ok(!alert.title.includes(secret));
+  updateNotification(db, alert.key, "a", "dismiss");
+  await run(denied());
+  assert.equal(alerts()[0].dismissed, 1);
+  assert.equal(alerts()[0].updated, alert.updated);
+  await run(Response.json([repo]));
+  assert.equal(alerts()[0].active, 0);
+  refreshDirectoryAlerts(db, time + 7200001);
+  assert.equal(alerts()[0].dismissed, 0);
+  assert.match(alerts()[0].title, /overdue/);
+  updateNotification(db, alert.key, "a", "dismiss");
+  await run(denied());
+  assert.equal(alerts()[0].active, 1);
+  assert.equal(alerts()[0].dismissed, 0);
+  changeAccount(db, key, {
+    ...account,
+    action: "unmap",
+    scope: "a",
+    resource: "23",
+  });
+  assert.equal(alerts()[0].active, 0);
+  db.close();
+});
