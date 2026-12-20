@@ -29,3 +29,21 @@ export function authLimiter(proxyAddresses = "") {
     return ++bucket.n <= 10;
   };
 }
+
+// A fixed window shared by all cookies for a workspace. No untrusted
+// path or forwarded header is used as a bucket key.
+export function workspaceLimiter({ reads = 600, writes = 120 } = {}) {
+  const buckets = new Map();
+  let end = 0;
+  return (tenant, method, now = Date.now()) => {
+    if (now >= end) {
+      buckets.clear();
+      end = now + 60000;
+    }
+    const counts = buckets.get(tenant) || { read: 0, write: 0 };
+    buckets.set(tenant, counts);
+    const ok =
+      method === "GET" ? ++counts.read <= reads : ++counts.write <= writes;
+    return ok ? 0 : Math.ceil((end - now) / 1000);
+  };
+}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { authLimiter } from "../auth-limits.js";
+import { workspaceLimiter, authLimiter } from "../auth-limits.js";
 import { migrate } from "../database.js";
 import { syncFirebase } from "../firebase.js";
 import { seal } from "../security.js";
@@ -103,4 +103,14 @@ test("opaque cookies bind only to hashed server sessions and reject ambiguous id
     for (const invalid of ["prefix" + pair, pair + "; " + pair, pair + "a"])
       assert.equal(sessionHandle({ headers: { cookie: invalid } }), undefined);
   }
+});
+test("workspace request budgets isolate tenants, reads, writes and window boundaries", () => {
+  const check = workspaceLimiter({ reads: 2, writes: 1 });
+  assert.equal(check("a", "POST", 1000), 0);
+  assert.equal(check("a", "POST", 1001), 60);
+  assert.equal(check("b", "POST", 1001), 0);
+  assert.equal(check("a", "GET", 1001), 0);
+  assert.equal(check("a", "GET", 1001), 0);
+  assert.equal(check("a", "GET", 60999), 1);
+  assert.equal(check("a", "POST", 61000), 0);
 });

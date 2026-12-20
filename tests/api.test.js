@@ -41,11 +41,41 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
     for (const path of ["/livez", "/readyz"])
       assert.equal((await request(path, null, "")).status, 204);
     assert.equal((await request("/api/state", null, "wrong")).status, 401);
+    assert.equal((await request("/api/auth/login", {})).status, 404);
     const login = await request("/api/session", {});
     assert.equal(login.status, 200);
     const cookie = login.headers.get("set-cookie").split(";")[0];
     const sessionRequest = (path) =>
       fetch("http://127.0.0.1:14311" + path, { headers: { Cookie: cookie } });
+    assert.equal((await sessionRequest("/api/state")).status, 200);
+    const second = (await request("/api/session", {})).headers
+      .get("set-cookie")
+      .split(";")[0];
+    const endpoint = "http://127.0.0.1:14311/api/sessions/revoke-others";
+    assert.equal(
+      (
+        await request(
+          "/api/sessions/revoke-others",
+          {},
+          token,
+          "http://127.0.0.1:14311",
+        )
+      ).status,
+      403,
+    );
+    const revoke = await fetch(endpoint, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: "http://127.0.0.1:14311" },
+    });
+    assert.deepEqual(await revoke.json(), { revoked: 1 });
+    assert.equal(
+      (
+        await fetch("http://127.0.0.1:14311/api/state", {
+          headers: { Cookie: second },
+        })
+      ).status,
+      401,
+    );
     assert.equal((await sessionRequest("/api/state")).status, 200);
     const logout = await fetch("http://127.0.0.1:14311/api/logout", {
       method: "POST",
@@ -138,6 +168,17 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
       /frame-ancestors 'none'/,
     );
     assert.equal((await request("/server.js")).status, 404);
+    let limited;
+    for (let i = 0; i < 121; i++) {
+      const attempt = await request("/api/no-such-action", {});
+      if (attempt.status === 429) {
+        limited = attempt;
+        break;
+      }
+      assert.equal(attempt.status, 404);
+    }
+    assert.ok(Number(limited.headers.get("retry-after")) > 0);
+    assert.equal((await request("/api/state")).status, 200);
   } finally {
     if (child.connected) child.disconnect();
     if (child.exitCode === null && !child.signalCode)

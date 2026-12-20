@@ -560,6 +560,11 @@ test("workspace settings persist and notification history includes resolved feed
   await page.getByLabel("Show Home marketing summary").uncheck();
   await page.getByRole("button", { name: "Save workspace settings" }).click();
   await expect(page.locator("#settings-status")).toContainText("saved");
+  await page.getByText("Session security", { exact: true }).click();
+  await page.getByRole("button", { name: "Sign out other sessions" }).click();
+  await expect(page.locator("#settings-status")).toHaveText(
+    /Other sessions signed out|No other active sessions/,
+  );
   await page.getByRole("button", { name: "Close settings" }).click();
   await expect(page.locator("body")).toHaveClass(/dark/);
   await expect(
