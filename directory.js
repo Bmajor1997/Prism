@@ -1,3 +1,4 @@
+import { refreshDirectoryAlerts } from "./notifications.js";
 import { randomUUID } from "node:crypto";
 import { seal, unseal } from "./security.js";
 import { validRepository } from "./github.js";
@@ -147,6 +148,7 @@ export function changeAccount(db, key, input, now = Date.now()) {
           ).run(id, scope, resource);
       } else throw Error("Invalid action");
     }
+    refreshDirectoryAlerts(db, now);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -300,6 +302,7 @@ export async function syncNext(
         for (const item of resources.values())
           insert.run(row.id, item.id, item.name, item.detail);
       }
+      refreshDirectoryAlerts(db, finished);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
@@ -313,16 +316,26 @@ export async function syncNext(
       message === "Check key and permissions" || fail >= 4
         ? row.minutes
         : Math.max(message === "Rate limited" ? 15 : 5, 5 * 2 ** (fail - 1));
-    db.prepare(
-      "UPDATE provider_accounts SET error=?,due=?,claim=NULL,lease_until=NULL,failures=? WHERE id=? AND claim=? AND revision=?",
-    ).run(
-      message,
-      clock() + delay * minute,
-      Math.min(fail, 4),
-      row.id,
-      claim,
-      row.revision,
-    );
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const updated = db
+        .prepare(
+          "UPDATE provider_accounts SET error=?,due=?,claim=NULL,lease_until=NULL,failures=? WHERE id=? AND claim=? AND revision=?",
+        )
+        .run(
+          message,
+          clock() + delay * minute,
+          Math.min(fail, 4),
+          row.id,
+          claim,
+          row.revision,
+        );
+      if (updated.changes) refreshDirectoryAlerts(db, clock());
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
   return true;
 }

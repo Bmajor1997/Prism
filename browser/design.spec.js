@@ -316,3 +316,29 @@ test("feedback inbox resets pagination after narrowing results", async ({
   await page.getByPlaceholder("Search feedback").fill("Report 24");
   await expect(visible).toHaveText(["Report 24"]);
 });
+
+test("directory alert opens account management with product context", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.directory = { enabled: true, providers: [], accounts: [] };
+  state.notifications = [
+    {
+      key: "directory:tools:relish",
+      product: "relish",
+      active: 1,
+      title: "Tools · Discovery overdue",
+      severity: "warning",
+      updated: "2026-06-01T00:00:00Z",
+    },
+  ];
+  await open(page, state, "#page=Home");
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  await page
+    .getByRole("button", { name: "Manage accounts", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Connected accounts" }),
+  ).toBeVisible();
+  await expect(page.locator("#product")).toHaveValue("relish");
+});
