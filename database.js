@@ -56,6 +56,15 @@ export function migrate(db) {
     `CREATE TABLE campaign_assets(campaign TEXT NOT NULL REFERENCES campaigns(id),asset TEXT NOT NULL REFERENCES media_assets(id),PRIMARY KEY(campaign,asset));
  CREATE TABLE content_revisions(id TEXT PRIMARY KEY,content TEXT NOT NULL REFERENCES marketing_content(id),snapshot TEXT NOT NULL,created TEXT NOT NULL);`,
     `CREATE TABLE subscription_payments(product TEXT NOT NULL REFERENCES products(id),store TEXT NOT NULL,original_transaction TEXT NOT NULL,paying INTEGER NOT NULL,updated_ms INTEGER NOT NULL,last_event TEXT NOT NULL,PRIMARY KEY(product,store,original_transaction));`,
+    `CREATE TABLE provider_accounts(
+ id TEXT PRIMARY KEY, provider TEXT NOT NULL, label TEXT NOT NULL, credential TEXT NOT NULL,
+ minutes INTEGER NOT NULL, due INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+ last_attempt INTEGER, last_success INTEGER, lease_until INTEGER, claim TEXT, error TEXT,
+ failures INTEGER NOT NULL DEFAULT 0, remaining INTEGER, UNIQUE(provider,label));
+ CREATE TABLE provider_resources(account TEXT NOT NULL REFERENCES provider_accounts(id) ON DELETE CASCADE,
+ resource TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL, available INTEGER NOT NULL, PRIMARY KEY(account,resource));
+ CREATE TABLE provider_mappings(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,
+ PRIMARY KEY(account,scope,resource), FOREIGN KEY(account,resource) REFERENCES provider_resources(account,resource) ON DELETE CASCADE);`,
   ];
   migrations.forEach((sql, i) => {
     if (
