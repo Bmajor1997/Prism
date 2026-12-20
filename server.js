@@ -1,3 +1,4 @@
+import { history as timelineHistory, saveTimeline } from "./timeline.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -134,7 +135,7 @@ const attempts = new Map();
 const server = http.createServer(async (req, res) => {
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
+    "default-src 'self'; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
@@ -349,6 +350,16 @@ const server = http.createServer(async (req, res) => {
           ),
         );
       }
+      if (req.method === "GET" && url.pathname === "/api/studio/timeline")
+        return res.end(
+          JSON.stringify(
+            timelineHistory(
+              db,
+              url.searchParams.get("id"),
+              url.searchParams.get("product"),
+            ),
+          ),
+        );
       if (req.method === "GET" && url.pathname === "/api/state") {
         refreshHealth(db);
         const products = db.prepare("SELECT * FROM products").all();
@@ -469,9 +480,11 @@ const server = http.createServer(async (req, res) => {
             body.length >
             (url.pathname === "/api/assets/upload"
               ? 2900000
-              : url.pathname === "/api/feedback/import"
-                ? 65536
-                : 8192)
+              : url.pathname === "/api/studio/timeline"
+                ? 32000
+                : url.pathname === "/api/feedback/import"
+                  ? 65536
+                  : 8192)
           )
             throw Error("Request too large");
         }
@@ -482,6 +495,8 @@ const server = http.createServer(async (req, res) => {
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
         )
           throw Error("Product not found");
+        if (url.pathname === "/api/studio/timeline")
+          return res.end(JSON.stringify(saveTimeline(db, v)));
         if (url.pathname === "/api/provider-account") {
           changeAccount(db, vault, v);
           setImmediate(worker.tick);
@@ -772,6 +787,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = {
       "/": "index.html",
+      "/editor.js": "editor.js",
       "/connections.js": "connections.js",
       "/statements.js": "statements.js",
       "/workspace.js": "workspace.js",
