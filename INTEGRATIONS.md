@@ -29,3 +29,7 @@ Migration 25 stores the interval beside the existing development request ID. The
 ### Shared GitHub cooldown
 
 Migration 26 stores the GitHub reset deadline per connected account. Discovery and mapped repository reads share it, including manual requests and products using the same account. Authenticated collections are read sequentially to stop after exhaustion. A 429, a 403 with Retry-After or a zero remaining count pauses further requests. Prism uses the later applicable retry or reset time, capped at 24 hours, with a 15-minute fallback. A valid final discovery page still commits. Rotating credentials clears the old deadline. This guard cannot coordinate other tools, separate account records or requests already in flight.
+
+### Development notifications
+
+Successful snapshots record critical GitHub workflow failures by product and run. Success on that same run resolves the alert. Missing runs provide no recovery evidence. Repeated observations preserve dismissal and read status. The first release sample seeds history silently. Subsequent samples announce newly seen releases published since the previous snapshot, with five minutes of overlap for timing differences. Delayed or older releases and runs outside the sampled pages may be missed. Open the product's Development section for details. Notifications omit repository names, URLs and provider titles. Replacing or unlinking a repository retires active alerts while preserving the generic history.
