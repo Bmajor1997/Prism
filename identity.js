@@ -1,6 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
-import { digest, equal, passwordHash, verify } from "./security.js";
+import {
+  issueSession,
+  sessionHandle,
+  clearSession,
+  digest,
+  equal,
+  passwordHash,
+  verify,
+} from "./security.js";
 import { authLimiter } from "./auth-limits.js";
 export function identity(directory, hosted) {
   const db = new DatabaseSync(directory + "/identity.sqlite");
@@ -8,17 +16,10 @@ export function identity(directory, hosted) {
     `CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,recovery TEXT NOT NULL);CREATE TABLE IF NOT EXISTS login_sessions(hash TEXT PRIMARY KEY,user TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS connectors(id TEXT PRIMARY KEY,tenant TEXT NOT NULL,product TEXT NOT NULL,secret TEXT NOT NULL,app TEXT NOT NULL,UNIQUE(tenant,product));PRAGMA foreign_keys=ON;`,
   );
   const allowAttempt = authLimiter(process.env.PRISM_TRUSTED_PROXY_IPS);
-  const cookie = (res, value, age) =>
-    res.setHeader(
-      "Set-Cookie",
-      `prism_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${hosted ? "; Secure" : ""}`,
-    );
   return {
     db,
     tenant(req) {
-      const value = req.headers.cookie?.match(
-        /(?:^|; )prism_session=([a-f0-9]{64})(?:;|$)/,
-      )?.[1];
+      const value = sessionHandle(req);
       return value
         ? db
             .prepare(
@@ -38,14 +39,12 @@ export function identity(directory, hosted) {
       )
         return false;
       if (path === "/api/auth/logout") {
-        const value = req.headers.cookie?.match(
-          /prism_session=([a-f0-9]{64})/,
-        )?.[1];
+        const value = sessionHandle(req);
         if (value)
           db.prepare("DELETE FROM login_sessions WHERE hash=?").run(
             digest(value),
           );
-        cookie(res, "", 0);
+        clearSession(res, hosted);
         res.end("{}");
         return true;
       }
@@ -112,14 +111,12 @@ export function identity(directory, hosted) {
           ?.password !== user.password
       )
         throw Error("Account changed; sign in again");
-      const secret = randomBytes(32).toString("hex");
       db.prepare("DELETE FROM login_sessions WHERE expires<?").run(Date.now());
-      db.prepare("INSERT INTO login_sessions VALUES (?,?,?)").run(
-        digest(secret),
-        user.id,
-        Date.now() + 8 * 3600000,
+      issueSession(res, hosted, (hash, expires) =>
+        db
+          .prepare("INSERT INTO login_sessions VALUES (?,?,?)")
+          .run(hash, user.id, expires),
       );
-      cookie(res, secret, 28800);
       res.end("{}");
       return true;
     },
