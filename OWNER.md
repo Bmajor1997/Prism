@@ -22,7 +22,7 @@ Sync now requests another directory read after the five-minute cooldown. If acce
 
 ## Creative work and distribution
 
-Use Marketing → Marketing Studio for project scripts, storyboards and images. Campaigns holds attachments. Use Content calendar for local review and scheduling. Keep consent records current. Neither scheduled posts nor email drafts are dispatched externally. Export the storyboard JSON or validated WebP assets and review manually before using an external editor or distribution tool.
+Use Marketing → Marketing Studio for project scripts, storyboards and images. Campaigns holds attachments. Use Content calendar for local review and scheduling. Keep consent records current. Neither scheduled posts nor email drafts are dispatched externally. Use [Video production](STUDIO.md) to edit device-local media and export a video. Export storyboard JSON or validated WebP assets separately. Review manually before distribution.
 
 No local generation backend has been selected or verified. Before installing any model, check the exact publisher model card, commercial rights, available GPU memory, disk, driver and ComfyUI workflow compatibility. Wan and LTX checkpoints have different requirements. Do not assume a single VRAM threshold or install weights for Prism yet.
 

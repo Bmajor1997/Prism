@@ -49,7 +49,9 @@ export function mountEditor(root, projects, api) {
  <label>Source file<input type="file" class="source" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,audio/*"></label>
  <button class="add">Add at playhead</button>
  <p>5 minutes · 24 clips · 128 MiB local media. Video is muted. Add audio separately.</p>
- <div class="library"></div></section>
+ <div class="library"></div>
+ <button class="voice">Record voiceover</button><a hidden class="voicefile">Save recording</a>
+ <p class="mic" role="status"></p></section>
  <div class="monitor"><canvas width="720" height="1280" aria-label="Video preview"></canvas>
  <input type="range" class="seek" aria-label="Playhead" min="0" max="0" value="0" step=".01">
  <div class="cut-controls"><button class="play">Preview</button><button disabled class="stop">Stop</button><output class="clock"></output></div></div>
@@ -58,6 +60,65 @@ export function mountEditor(root, projects, api) {
  <div class="cut-controls"><label>Export format<select class="format">${types.map((t) => `<option value="${t}">${t.slice(6).toUpperCase()}</option>`).join("")}</select></label><button class="render">Render video</button><progress aria-label="Render progress" value="0" max="1"></progress><a class="download" hidden>Download video</a></div>
  <p>Real-time browser export. Keep this tab visible. Verify playback and platform requirements before uploading.</p>`;
   const $ = (name) => root.querySelector("." + name);
+  const audioType = ["audio/webm", "audio/mp4"].find(supported);
+  let recorder, voiceURL, micTimer;
+  function stopMic() {
+    clearTimeout(micTimer);
+    if (recorder?.state === "recording") recorder.stop();
+    recorder?.stream.getTracks().forEach((t) => t.stop());
+    recorder = null;
+  }
+  $("voice").onclick = async () => {
+    if (recorder) {
+      stopMic();
+      return;
+    }
+    const marker = session;
+    let stream;
+    lock(true);
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (stopped || marker !== session || document.hidden) {
+        stream.getTracks().forEach((t) => t.stop());
+        if (!stopped) lock(false);
+        return;
+      }
+      recorder = new MediaRecorder(stream, { mimeType: audioType });
+      const chunks = [];
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (stopped || marker !== session) return;
+        stopMic();
+        lock(false);
+        $("voice").textContent = "Record voiceover";
+        const blob = new Blob(chunks, { type: audioType });
+        if (!blob.size) {
+          $("mic").textContent = "Recording empty. Please retry.";
+          return;
+        }
+        if (voiceURL) URL.revokeObjectURL(voiceURL);
+        voiceURL = URL.createObjectURL(blob);
+        $("voicefile").href = voiceURL;
+        $("voicefile").download =
+          "voice-" + Date.now() + "." + audioType.slice(6);
+        $("voicefile").hidden = false;
+        $("mic").textContent =
+          "Save the recording and import it on the voice track.";
+      };
+      recorder.start();
+      micTimer = setTimeout(stopMic, 300000);
+      $("mic").textContent = "Recording locally · five-minute limit";
+      $("voice").textContent = "Finish recording";
+      $("voice").disabled = false;
+    } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      stopMic();
+      $("mic").textContent =
+        "Recording unavailable. Check microphone permission or import audio.";
+      lock(false);
+    }
+  };
   let project,
     doc,
     version = 0,
@@ -102,7 +163,15 @@ export function mountEditor(root, projects, api) {
   function clear() {
     stop();
     releaseOutput();
-    for (const url of files.values()) URL.revokeObjectURL(url.url);
+    stopMic();
+    if (voiceURL) URL.revokeObjectURL(voiceURL);
+    $("voicefile").hidden = true;
+    $("mic").textContent = "";
+    $("source").value = "";
+    for (const source of files.values()) {
+      URL.revokeObjectURL(source.url);
+      source.image?.close();
+    }
     files.clear();
     media = [];
     context?.close();
@@ -111,8 +180,16 @@ export function mountEditor(root, projects, api) {
   function lock(busy) {
     for (const element of root.querySelectorAll("button,input,select"))
       element.disabled = busy;
+    $("voice").disabled =
+      busy || !!pending || !audioType || !navigator.mediaDevices?.getUserMedia;
+    if (!audioType || !navigator.mediaDevices?.getUserMedia)
+      $("mic").textContent =
+        "Recording not supported here. Import a voice file.";
     $("stop").disabled = !running;
     $("choose").disabled = busy || !!pending || failed;
+    $("restore").title = failed
+      ? "Save or reopen your changes before switching"
+      : "";
     $("undo").disabled = busy || !undo.length;
     $("redo").disabled = busy || !redo.length;
     $("restore").disabled = busy || !versions.length;
@@ -153,7 +230,8 @@ export function mountEditor(root, projects, api) {
         failed = false;
         if (!stopped) {
           history();
-          $("saved").textContent = "Saved · v" + version;
+          $("saved").textContent =
+            pending === 1 ? "Saved · v" + version : "Saving timeline…";
         }
       } catch {
         failed = true;
@@ -208,9 +286,10 @@ export function mountEditor(root, projects, api) {
           !m.seeking
         )
           m.currentTime = pos + c.offset;
+        const active = session;
         if (running && m.paused && !m.ended)
           m.play().catch(() => {
-            if (running) {
+            if (active === session && running) {
               stop();
               $("failure").textContent =
                 "Playback blocked. Check the source file and try again.";
@@ -300,7 +379,16 @@ export function mountEditor(root, projects, api) {
     canvas.height = h;
     $("ratio").value = doc.ratio;
     $("seek").max = lengthOf(doc);
-    for (const m of media) m?.pause?.();
+    for (const m of media)
+      if (m?.pause) {
+        m.pause();
+        m.removeAttribute("src");
+        m.load();
+      }
+    if (context) {
+      context.close();
+      context = destination = null;
+    }
     media = doc.clips.map((c) => {
       if (!c.name || !files.has(c.name)) return null;
       const source = files.get(c.name);
@@ -328,6 +416,7 @@ export function mountEditor(root, projects, api) {
       const b = document.createElement("button");
       b.textContent = "Unload " + name;
       b.onclick = () => {
+        files.get(name).image?.close();
         URL.revokeObjectURL(files.get(name).url);
         files.delete(name);
         releaseOutput();
@@ -406,14 +495,24 @@ export function mountEditor(root, projects, api) {
         )
           throw Error("Track type does not match.");
         const source = { file, size: file.size };
-        if (type === "image") {
+        if (!existing && type === "image") {
           source.image = await createImageBitmap(file);
-          if (source.image.width * source.image.height > 16000000) {
+          const pixels = source.image.width * source.image.height;
+          const used = [...files.values()].reduce(
+            (sum, f) => sum + (f.image ? f.image.width * f.image.height : 0),
+            0,
+          );
+          if (pixels > 16000000 || pixels + used > 32000000) {
             source.image.close();
-            throw Error("Image exceeds 16 megapixels.");
+            throw Error(
+              "Use at most 16 megapixels per image and 32 across the library.",
+            );
           }
         }
-        if (stopped || marker !== session) return;
+        if (stopped || marker !== session) {
+          source.image?.close();
+          return;
+        }
         if (!existing) {
           files.set(name, { ...source, url: URL.createObjectURL(file) });
           if (doc.clips.some((c) => c.name === name)) {
@@ -442,6 +541,7 @@ export function mountEditor(root, projects, api) {
   };
   async function play(render) {
     const marker = ++session;
+    let stream;
     try {
       $("failure").textContent = "";
       if (
@@ -462,7 +562,6 @@ export function mountEditor(root, projects, api) {
       lock(true);
       const start = render || now() >= lengthOf(doc) ? 0 : now();
       $("seek").value = start;
-      draw(start);
       if (doc.clips.some((c) => audio(c.kind))) {
         if (!context) {
           context = new AudioContext();
@@ -484,7 +583,7 @@ export function mountEditor(root, projects, api) {
       }
       if (render) {
         releaseOutput();
-        const stream = canvas.captureStream(30);
+        stream = canvas.captureStream(30);
         if (destination && doc.clips.some((c) => audio(c.kind)))
           stream.addTrack(destination.stream.getAudioTracks()[0].clone());
         const type = $("format").value;
@@ -507,6 +606,7 @@ export function mountEditor(root, projects, api) {
         };
         recording.onstop = () => {
           stream.getTracks().forEach((track) => track.stop());
+          if (marker === session) lock(false);
           if (marker !== session) return;
           if (!bytes) {
             $("failure").textContent =
@@ -520,6 +620,7 @@ export function mountEditor(root, projects, api) {
         };
         recording.start(500);
       }
+      draw(start);
       const begin = performance.now();
       const update = () => {
         if (marker !== session) return;
@@ -535,11 +636,12 @@ export function mountEditor(root, projects, api) {
         if (t >= lengthOf(doc)) {
           pause();
           if (render) recording.stop();
-          lock(false);
+          else lock(false);
         } else frame = requestAnimationFrame(update);
       };
       update();
     } catch (e) {
+      stream?.getTracks().forEach((t) => t.stop());
       stop();
       $("failure").textContent = e.message;
     }
@@ -555,6 +657,14 @@ export function mountEditor(root, projects, api) {
     lock(true);
     project = projects[$("choose").selectedIndex];
     selected = -1;
+    versions = [];
+    history();
+    doc = { ratio: "9:16", clips: [] };
+    $("failure").textContent = "";
+    $("props").replaceChildren();
+    $("tracks").replaceChildren();
+    $("library").replaceChildren();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     undo = [];
     redo = [];
     $("seek").value = 0;
@@ -579,6 +689,7 @@ export function mountEditor(root, projects, api) {
     }
   };
   const visibility = () => {
+    if (document.hidden) stopMic();
     if (document.hidden && running) $("stop").click();
   };
   document.addEventListener("visibilitychange", visibility);
