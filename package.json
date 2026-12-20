@@ -6,7 +6,7 @@
     "start": "node server.js",
     "test": "node --test domain.test.js tests/*.test.js",
     "build": "node --check server.js && node --check public/app.js",
-    "test:coverage": "node --test --experimental-test-coverage domain.test.js tests/*.test.js",
+    "test:coverage": "node scripts/coverage.js",
     "test:browser": "playwright test",
     "lint": "eslint .",
     "format:check": "prettier --check .",

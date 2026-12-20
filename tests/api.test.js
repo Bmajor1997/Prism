@@ -38,6 +38,8 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
         },
         body: body ? JSON.stringify(body) : undefined,
       });
+    for (const path of ["/livez", "/readyz"])
+      assert.equal((await request(path, null, "")).status, 204);
     assert.equal((await request("/api/state", null, "wrong")).status, 401);
     const login = await request("/api/session", {});
     assert.equal(login.status, 200);

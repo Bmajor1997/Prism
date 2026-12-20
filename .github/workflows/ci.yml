@@ -1,12 +1,17 @@
 name: Assurance
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
+  merge_group:
+  schedule:
+    - cron: "27 5 * * 1"
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: assurance-${{ github.ref }}
+  group: assurance-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   checks:
@@ -43,6 +48,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+        env:
+          PRISM_MATRIX: "1"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -64,16 +71,70 @@ jobs:
       - run: pipx run zizmor==1.11.0 --offline .github/workflows
       - run: go install github.com/zricethezav/gitleaks/v8@v8.24.3
       - run: '"$(go env GOPATH)/bin/gitleaks" git --redact --no-banner .'
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          upload: never
+          output: sarif
+      - run: node scripts/check-sarif.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: codeql-report
+          path: sarif/
+          retention-days: 7
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash scripts/smoke-container.sh
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps firefox webkit
+      - run: npm run test:browser -- --browser=firefox design.spec.js --grep "legacy Studio|feedback inbox|deep link"
+      - run: npm run test:browser -- --browser=webkit design.spec.js --grep "legacy Studio|feedback inbox|deep link"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: compatibility-traces
+          path: test-results/
+          retention-days: 7
   required:
     name: Required assurance
     if: always()
-    needs: [checks, browser, security]
+    needs: [checks, browser, security, production, compatibility, codeql]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every prerequisite to succeed
         env:
+          ANALYSIS: ${{ needs.codeql.result }}
           CHECKS: ${{ needs.checks.result }}
+          PRODUCTION: ${{ needs.production.result }}
+          COMPATIBILITY: ${{ needs.compatibility.result }}
           BROWSER: ${{ needs.browser.result }}
           SECURITY: ${{ needs.security.result }}
-        run: test "$CHECKS" = success && test "$BROWSER" = success && test "$SECURITY" = success
+        run: test "$ANALYSIS" = success && test "$CHECKS" = success && test "$BROWSER" = success && test "$SECURITY" = success && test "$PRODUCTION" = success && test "$COMPATIBILITY" = success
