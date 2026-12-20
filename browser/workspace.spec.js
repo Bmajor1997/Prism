@@ -742,6 +742,33 @@ test("email preparation records consent and creates a template-based draft witho
       .locator(".content-item")
       .filter({ hasText: "Browser welcome subject" }),
   ).toContainText("draft");
+  await tab(page, "Email marketing");
+  const card = page
+    .locator(".email-template")
+    .filter({ hasText: "Browser welcome template" });
+  await card.getByRole("button", { name: "Edit template" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit template" });
+  await dialog
+    .getByLabel("Email template body")
+    .fill("Hi {{name}}\n<img src=x>");
+  await dialog.getByText("Preview email").click();
+  await dialog.getByLabel("Sample name").fill("Private Example");
+  await expect(dialog.locator(".email-proof")).toContainText(
+    "Hi Private Example",
+  );
+  await expect(dialog.locator(".email-proof img")).toHaveCount(0);
+  await dialog.getByLabel("Preview format").selectOption("HTML source");
+  await expect(dialog.locator(".email-proof")).toContainText(
+    "&lt;img src=x&gt;",
+  );
+  const sent = page.waitForRequest((r) =>
+    r.url().endsWith("/api/audience/edit"),
+  );
+  await dialog.getByRole("button", { name: "Update template" }).click();
+  expect((await sent).postData()).not.toContain("Private Example");
+  await expect(card.locator("p.content-copy").first()).toContainText(
+    "Hi {{name}}",
+  );
 });
 
 test("campaign images attach and content edits expose prior revisions", async ({

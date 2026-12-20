@@ -17,6 +17,8 @@ import {
   addContact,
   updateConsent,
   saveEmailTemplate,
+  updateTemplate,
+  templateRevision,
   draftFromTemplate,
 } from "./audience.js";
 import { subscriptionSummary } from "./subscriptions.js";
@@ -398,7 +400,8 @@ const server = http.createServer(async (req, res) => {
               .all(),
             emailTemplates: db
               .prepare("SELECT * FROM email_templates ORDER BY created DESC")
-              .all(),
+              .all()
+              .map((t) => ({ ...t, revision: templateRevision(t) })),
             subscriptions: subscriptionSummary(db),
             sharedCosts: db
               .prepare(
@@ -519,6 +522,9 @@ const server = http.createServer(async (req, res) => {
           const templateId = saveEmailTemplate(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: templateId }));
+        } else if (url.pathname === "/api/audience/edit") {
+          updateTemplate(db, v);
+          return res.end(JSON.stringify({ id: v.id }));
         } else if (url.pathname === "/api/audience/draft") {
           const contentId = draftFromTemplate(db, v);
           res.writeHead(201);
