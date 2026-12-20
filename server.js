@@ -35,7 +35,12 @@ import {
   createExperiment,
   updateExperiment,
 } from "./intelligence.js";
-import { createFeedback, updateFeedback, addFeedbackNote } from "./feedback.js";
+import {
+  importFeedback,
+  createFeedback,
+  updateFeedback,
+  addFeedbackNote,
+} from "./feedback.js";
 import {
   saveBrand,
   createProject,
@@ -462,7 +467,11 @@ const server = http.createServer(async (req, res) => {
           body += chunk;
           if (
             body.length >
-            (url.pathname === "/api/assets/upload" ? 2900000 : 8192)
+            (url.pathname === "/api/assets/upload"
+              ? 2900000
+              : url.pathname === "/api/feedback/import"
+                ? 65536
+                : 8192)
           )
             throw Error("Request too large");
         }
@@ -526,6 +535,8 @@ const server = http.createServer(async (req, res) => {
           return res.end(JSON.stringify({ id: experimentId }));
         } else if (url.pathname === "/api/intelligence/result") {
           updateExperiment(db, v);
+        } else if (url.pathname === "/api/feedback/import") {
+          return res.end(JSON.stringify(importFeedback(db, v)));
         } else if (url.pathname === "/api/feedback/create") {
           const feedbackId = createFeedback(db, v);
           res.writeHead(201);

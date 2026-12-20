@@ -299,3 +299,20 @@ test("account discovery controls keep credential fields out of refreshed state",
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.locator(".registry")).toContainText("No saved accounts");
 });
+test("feedback inbox resets pagination after narrowing results", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.feedback = Array.from({ length: 26 }, (_, i) => ({
+    ...state.feedback[0],
+    id: "item" + i,
+    title: "Report " + i,
+  }));
+  await open(page, state, "#page=Products&section=Feedback&product=relish");
+  const visible = page.locator(".feedback-item:visible h4");
+  await expect(visible).toHaveCount(25);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(visible).toHaveText(["Report 25"]);
+  await page.getByPlaceholder("Search feedback").fill("Report 24");
+  await expect(visible).toHaveText(["Report 24"]);
+});

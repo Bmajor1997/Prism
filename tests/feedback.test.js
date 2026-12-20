@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
 import {
   createFeedback,
+  importFeedback,
   updateFeedback,
   addFeedbackNote,
 } from "../feedback.js";
@@ -52,5 +53,39 @@ test("feedback triage and notes enforce product ownership and resolve/reopen pri
   updateFeedback(db, { id, product: "a", status: "open", priority: "urgent" });
   assert.equal(db.prepare("SELECT active FROM notifications").get().active, 1);
   assert.equal(db.prepare("SELECT count(*) n FROM notifications").get().n, 1);
+  db.close();
+});
+test("feedback import scopes external IDs and rolls back records, notifications and audit", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.exec("INSERT INTO products VALUES ('a','A'),('b','B')");
+  const record = {
+    id: "42",
+    type: "review",
+    priority: "urgent",
+    title: "Review",
+    body: "Sample",
+    product: "b",
+  };
+  const batch = {
+    source: "store",
+    product: "a",
+    records: [record, { ...record, id: "43", title: "" }],
+  };
+  assert.throws(() => importFeedback(db, batch));
+  for (const table of ["feedback", "notifications", "audit"])
+    assert.equal(db.prepare("SELECT count(*) n FROM " + table).get().n, 0);
+  batch.records = [record, record];
+  assert.deepEqual(importFeedback(db, batch), { inserted: 1, skipped: 1 });
+  const { id, product } = db.prepare("SELECT * FROM feedback").get();
+  assert.equal(product, "a");
+  updateFeedback(db, { id, product, status: "resolved", priority: "low" });
+  assert.equal(importFeedback(db, batch).inserted, 0);
+  assert.equal(
+    db.prepare("SELECT status FROM feedback").get().status,
+    "resolved",
+  );
+  assert.equal(importFeedback(db, { ...batch, product: "b" }).inserted, 1);
+  assert.equal(importFeedback(db, { ...batch, source: "other" }).inserted, 1);
   db.close();
 });

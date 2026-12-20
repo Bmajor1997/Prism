@@ -746,7 +746,7 @@ function render() {
       .filter((p) => !product || p.id === product)
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section data-view="Feedback" class="panel"><h3>Customer feedback</h3><p>Record feedback manually with source attribution. Avoid customer secrets and unnecessary personal data. No support messages are sent.</p><form data-form="feedback/create"><label>Feedback product<select name="product">${options}</select></label><label>Feedback type<select name="type">${["bug", "feature", "support", "review"].map((t) => `<option>${t}</option>`).join("")}</select></label><label>Feedback title<input name="title" required maxlength="200"></label><label>Feedback details<textarea name="body" required maxlength="5000"></textarea></label><label>Priority<select name="priority" aria-label="Priority">${["low", "normal", "high", "urgent"].map((t) => `<option ${t === "normal" ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Source reference<input name="source" maxlength="300" placeholder="Review ID, ticket or manual report"></label><button>Record feedback</button></form></section>`;
+    html += `<section data-view="Feedback" class="panel"><h3>Customer feedback</h3><p>Record feedback manually with source attribution. Avoid customer secrets and unnecessary personal data. No support messages are sent.</p><form data-form="feedback/create"><label>Feedback product<select name="product">${options}</select></label><label>Feedback type<select name="type">${["bug", "feature", "support", "review"].map((t) => `<option>${t}</option>`).join("")}</select></label><label>Feedback title<input name="title" required maxlength="200"></label><label>Feedback details<textarea name="body" required maxlength="5000"></textarea></label><label>Priority<select name="priority" aria-label="Priority">${["low", "normal", "high", "urgent"].map((t) => `<option ${t === "normal" ? "selected" : ""}>${t}</option>`).join("")}</select></label><label>Source reference<input name="source" maxlength="300" placeholder="Review ID, ticket or manual report"></label><button>Record feedback</button></form><form data-form="feedback/import"><label>Destination product<select name="product">${options}</select></label><label>Source account or queue<input required name="source" maxlength="64"></label><p>Paste up to 50 records without personal details. Repeated IDs from the same product and source are skipped.</p><label>Feedback JSON<textarea required name="records" maxlength="60000" placeholder='[{"id":"42","type":"bug","priority":"normal","title":"Title","body":"Details"}]'></textarea></label><button>Import records</button></form></section>`;
     const rows = (state.feedback || []).filter(
       (f) => !product || f.product === product,
     );
@@ -1131,6 +1131,7 @@ function render() {
     "audience/contact": "New contact",
     "audience/template": "New template",
     "feedback/create": "New feedback",
+    "feedback/import": "Import feedback",
     "intelligence/note": "New research note",
     "intelligence/experiment": "New experiment",
     "finance/import": "Import events",
@@ -1460,6 +1461,8 @@ function render() {
               for (const key of Object.keys(data))
                 if (key.startsWith("share_")) delete data[key];
             }
+            if (f.dataset.form === "feedback/import")
+              data.records = JSON.parse(data.records);
             if (data.events) data.events = JSON.parse(data.events);
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);
@@ -1479,7 +1482,9 @@ function render() {
               "Local records loaded · " +
               (f.dataset.form === "studio/project"
                 ? "Script saved"
-                : "Changes saved");
+                : f.dataset.form === "feedback/import"
+                  ? saved.inserted + " imported · " + saved.skipped + " skipped"
+                  : "Changes saved");
           } catch (e) {
             f.removeAttribute("aria-busy");
             const dialog = f.closest("dialog");
