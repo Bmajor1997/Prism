@@ -440,3 +440,30 @@ test("account history shows redacted failures and cancels only the visible disco
     .click();
   await expect(page.locator(".registry ol")).toContainText("Cancelled");
 });
+
+test("automatic refresh targets the selected repository binding", async ({
+  page,
+}) => {
+  const state = workspace();
+  const binding = {
+    product: "relish",
+    repository: "owner/private",
+    account: "connection",
+    resource: "45",
+  };
+  state.integrations = [
+    binding,
+    { product: "votic", repository: "owner/public" },
+  ];
+  let sent;
+  await page.route("**/api/integrations/schedule", (r) => {
+    sent = r.request().postDataJSON();
+    return r.fulfill({ json: {} });
+  });
+  await open(page, state, "#page=Integrations&section=GitHub");
+  const interval = page.getByLabel("Automatic GitHub refresh");
+  await expect(interval).toHaveValue("0");
+  await interval.selectOption("360");
+  await page.getByRole("button", { name: "Save refresh schedule" }).click();
+  await expect.poll(() => sent).toEqual({ ...binding, minutes: "360" });
+});

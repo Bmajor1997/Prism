@@ -54,13 +54,35 @@ export function configureRepository(
   }
 }
 
-async function authenticated(row, binding, key, request, current) {
+export function scheduleRepository(
+  db,
+  { product, account, resource, repository, minutes },
+) {
+  if (
+    !["0", "60", "360", "1440"].includes(minutes) ||
+    !db
+      .prepare(
+        `UPDATE integrations SET refresh_minutes=?
+ WHERE product=? AND repository=? AND EXISTS (SELECT 1 FROM repository_bindings b WHERE b.product=integrations.product AND b.account=? AND b.resource=?)`,
+      )
+      .run(Number(minutes), product, repository, account, resource).changes
+  )
+    throw Error("Check repository assignment and interval");
+}
+
+export async function syncDueRepository(db, key, signal, request = fetch) {
+  return syncRepository(db, null, key, request, signal, true);
+}
+
+async function authenticated(row, binding, key, request, current, shutdown) {
   const token = unseal(binding.credential, key, row.account + ":github");
   const endpoint = "https://api.github.com/repos/" + row.repository;
-  const signal = AbortSignal.timeout(20000);
+  const timeout = AbortSignal.timeout(20000);
+  const signal = shutdown ? AbortSignal.any([timeout, shutdown]) : timeout;
   const read = async (url, options = {}) => {
     if (url !== endpoint && !url.startsWith(endpoint + "/"))
       throw Error("Unexpected endpoint");
+    signal.throwIfAborted();
     const response = await request(url, {
       headers: { ...options.headers, Authorization: "Bearer " + token },
       redirect: "error",
@@ -89,12 +111,36 @@ async function authenticated(row, binding, key, request, current) {
   return snapshot;
 }
 
-export async function syncRepository(db, product, key, request = fetch) {
+export async function syncRepository(
+  db,
+  product,
+  key,
+  request = fetch,
+  signal,
+  scheduled = false,
+) {
   const id = randomUUID(),
     now = new Date().toISOString();
   let row;
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (scheduled) {
+      const due = db
+        .prepare(
+          `SELECT i.product FROM integrations i JOIN repository_bindings b USING(product)
+      JOIN provider_accounts a ON a.id=b.account JOIN provider_resources r ON r.account=b.account AND r.resource=b.resource
+      WHERE i.refresh_minutes>0 AND r.available=1 AND r.name=i.repository AND a.provider='github'
+      AND (a.error IS NULL OR (a.error='Rate limited' AND a.due<=?))
+      AND (i.last_attempt IS NULL OR julianday(i.last_attempt)+i.refresh_minutes/1440.0<=julianday(?))
+      ORDER BY i.last_attempt,i.product LIMIT 1`,
+        )
+        .get(Date.parse(now), now);
+      if (!due || signal?.aborted) {
+        db.exec("ROLLBACK");
+        return false;
+      }
+      product = due.product;
+    }
     row = db
       .prepare(
         "SELECT i.repository,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product) WHERE i.product=?",
@@ -144,7 +190,7 @@ export async function syncRepository(db, product, key, request = fetch) {
         throw Error("Repository unlinked");
     };
     const snapshot = linked
-      ? await authenticated(row, linked, key, request, checkBinding)
+      ? await authenticated(row, linked, key, request, checkBinding, signal)
       : await developmentSnapshot(row.repository, request);
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -185,6 +231,7 @@ export async function syncRepository(db, product, key, request = fetch) {
       product,
       id,
     );
+    if (scheduled) return true;
     throw Error("GitHub sync failed");
   }
   return true;

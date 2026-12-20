@@ -67,7 +67,12 @@ import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
 import { ingest, report } from "./revenuecat.js";
 import { migrate } from "./database.js";
-import { configureRepository, syncRepository } from "./repository.js";
+import {
+  configureRepository,
+  syncRepository,
+  scheduleRepository,
+  syncDueRepository,
+} from "./repository.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -135,6 +140,7 @@ const worker = startDirectoryWorker(
           .all()
           .map((u) => u.id)
       : [null],
+  syncDueRepository,
 );
 // Rotate through existing tenant databases without creating empty workspaces.
 let cursor = "";
@@ -542,7 +548,7 @@ const server = http.createServer(async (req, res) => {
               .all(),
             integrations: db
               .prepare(
-                "SELECT i.product,i.repository,i.last_attempt,i.last_sync,i.error,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product)",
+                "SELECT i.product,i.repository,i.refresh_minutes,i.last_attempt,i.last_sync,i.error,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product)",
               )
               .all(),
             firebase: db
@@ -765,6 +771,8 @@ const server = http.createServer(async (req, res) => {
           );
         } else if (url.pathname === "/api/integrations/github") {
           configureRepository(db, v);
+        } else if (url.pathname === "/api/integrations/schedule") {
+          scheduleRepository(db, v);
         } else if (url.pathname === "/api/integrations/sync") {
           if (!(await syncRepository(db, v.product, vault))) {
             res.writeHead(429);

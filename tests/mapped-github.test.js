@@ -4,7 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { migrate } from "../database.js";
 import { changeAccount, syncNext, directory } from "../directory.js";
-import { configureRepository, syncRepository } from "../repository.js";
+import {
+  configureRepository,
+  syncRepository,
+  syncDueRepository,
+  scheduleRepository,
+} from "../repository.js";
 const key = randomBytes(32).toString("hex"),
   secret = "mock-read-only-credential";
 const repository = "owner/private";
@@ -94,4 +99,57 @@ test("repository ID mismatch, revocation and stale errors cannot cross assignmen
     else assert.equal(current.error, null);
     db.close();
   }
+});
+
+test("automatic samples require opt-in, share the manual claim, and stop on reassignment", async () => {
+  const { db, input } = await setup();
+  const run = () => syncDueRepository(db, key, undefined, request);
+  assert.equal(await run(), false);
+  const enable = { ...input, minutes: "60" };
+  for (const changed of [
+    { minutes: "1" },
+    { product: "b" },
+    { resource: "46" },
+    { repository: "wrong/name" },
+  ])
+    assert.throws(() => scheduleRepository(db, { ...enable, ...changed }));
+  scheduleRepository(db, enable);
+  const first = run();
+  assert.equal(await run(), false);
+  assert.equal(await syncRepository(db, "a", key, request), false);
+  assert.equal(await first, true);
+  const previous = db.prepare("SELECT * FROM development_snapshots").get();
+  assert.ok(previous);
+  db.exec("UPDATE integrations SET last_attempt='2020-01-01T00:00:00Z'");
+  scheduleRepository(db, { ...input, minutes: "0" });
+  assert.equal(await run(), false);
+  scheduleRepository(db, enable);
+  assert.equal(
+    await syncDueRepository(db, key, AbortSignal.abort(), request),
+    false,
+  );
+  assert.equal(
+    await syncDueRepository(
+      db,
+      key,
+      undefined,
+      async () => new Response(secret, { status: 403 }),
+    ),
+    true,
+  );
+  assert.deepEqual(
+    db.prepare("SELECT * FROM development_snapshots").get(),
+    previous,
+  );
+  assert.equal(await run(), false);
+  assert.ok(
+    !db.prepare("SELECT error FROM integrations").get().error.includes(secret),
+  );
+  configureRepository(db, input);
+  assert.equal(
+    db.prepare("SELECT refresh_minutes FROM integrations").get()
+      .refresh_minutes,
+    0,
+  );
+  db.close();
 });
