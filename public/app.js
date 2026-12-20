@@ -65,6 +65,8 @@ async function api(path, body) {
     throw Error(
       "This action requires permission. Check your account or provider access.",
     );
+  if (r.status === 429)
+    throw Error("Request limit reached. Wait before retrying.");
   if (!r.ok)
     throw Error("Unable to save or load. Verify your token and input.");
   return r.json();
@@ -1703,6 +1705,20 @@ $("open-settings").onclick = () => {
   $("settings-status").textContent = "";
   document.body.classList.remove("more");
   $("settings-dialog").showModal();
+};
+$("other-sessions").onclick = async () => {
+  const button = $("other-sessions");
+  button.disabled = true;
+  try {
+    const { revoked } = await api("sessions/revoke-others", {});
+    $("settings-status").textContent = revoked
+      ? "Other sessions signed out: " + revoked
+      : "No other active sessions.";
+  } catch (e) {
+    $("settings-status").textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
 };
 $("settings-form").onsubmit = async (e) => {
   e.preventDefault();
