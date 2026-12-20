@@ -33,3 +33,7 @@ Migration 26 stores the GitHub reset deadline per connected account. Discovery a
 ### Development notifications
 
 Successful snapshots record critical GitHub workflow failures by product and run. Success on that same run resolves the alert. Missing runs provide no recovery evidence. Repeated observations preserve dismissal and read status. The first release sample seeds history silently. Subsequent samples announce newly seen releases published since the previous snapshot, with five minutes of overlap for timing differences. Delayed or older releases and runs outside the sampled pages may be missed. Open the product's Development section for details. Notifications omit repository names, URLs and provider titles. Replacing or unlinking a repository retires active alerts while preserving the generic history.
+
+### Firebase Management API
+
+Discovery requests at most ten 100-project pages with one 15-second deadline. The cursor is a parameter on the fixed Google endpoint. Only active project identifiers and labels return to the browser. Each saved credential has a revision derived from its randomized sealed value. Removal checks this revision and the product and project, preventing stale disconnects after replacement. The original manual metadata sync continues to check that its credential is current before writing.

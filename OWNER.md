@@ -33,3 +33,9 @@ Choose a private backup destination outside the data directory and test restorat
 ### Optional automatic GitHub samples
 
 In Integrations → Accounts, discover a repository and map it directly to one product. In Integrations → GitHub, configure that product with the mapped repository. Choose Automatic GitHub refresh and save an interval of one, six or 24 hours. The default is Off. The worker needs a running server and a configured vault. Each sample normally uses six GitHub API reads. Check the latest sync time after refreshing the page. On errors check account discovery, token permissions and GitHub rate limits. Turn the interval off to prevent future runs. Remapping requires a new opt-in. Public tokenless reads stay manual.
+
+### Firebase discovery and removal
+
+In Integrations → Firebase, choose a product. Use a short-lived Google OAuth access token with firebase.readonly and project list/read access. Select Find Firebase projects. Pick an active ID from the project field or enter an ID if listing is restricted. Confirm the product and ID before saving, then select Sync Firebase and check the status and last sync. Refresh expired access by saving a replacement token. Discovery sends the token to the authenticated Prism server and Google. Only saving stores it in the configured vault.
+
+Under Disconnect Firebase, confirm the project and remove the connection to clear the active record and cached metadata. Backups follow their own retention policy. Revoke Google access separately. Listing and reading metadata use Google API quota. No resources, exports or billing are enabled. Renewable OAuth and monitoring reports remain unavailable.

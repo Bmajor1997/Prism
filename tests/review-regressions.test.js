@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { workspaceLimiter, authLimiter } from "../auth-limits.js";
 import { migrate } from "../database.js";
-import { syncFirebase } from "../firebase.js";
+import {
+  syncFirebase,
+  firebaseProjects,
+  firebaseConnections,
+  disconnectFirebase,
+} from "../firebase.js";
 import { seal } from "../security.js";
 
 test("auth budgets isolate proxy clients and actions and reject untrusted forwarding", () => {
@@ -113,4 +118,89 @@ test("workspace request budgets isolate tenants, reads, writes and window bounda
   assert.equal(check("a", "GET", 1001), 0);
   assert.equal(check("a", "GET", 60999), 1);
   assert.equal(check("a", "POST", 61000), 0);
+});
+
+test("Firebase discovery pins the host, follows bounded cursors and only returns active project names and IDs", async () => {
+  const token = "mock-google-access-token";
+  let calls = 0;
+  const projects = await firebaseProjects(token, async (url, opts) => {
+    const u = new URL(url);
+    assert.equal(u.origin, "https://firebase.googleapis.com");
+    assert.equal(u.pathname, "/v1beta1/projects");
+    assert.equal(opts.redirect, "error");
+    assert.equal(opts.headers.Authorization, "Bearer " + token);
+    if (calls++) {
+      assert.equal(
+        u.searchParams.get("pageToken"),
+        "https://example.invalid/path",
+      );
+      return Response.json({
+        results: [{ projectId: "second-project", state: "DELETE_REQUESTED" }],
+      });
+    }
+    return Response.json({
+      results: [
+        {
+          projectId: "first-project",
+          displayName: "First",
+          secret: token,
+          state: "ACTIVE",
+        },
+      ],
+      nextPageToken: "https://example.invalid/path",
+    });
+  });
+  assert.deepEqual(projects, [{ id: "first-project", label: "First" }]);
+  await assert.rejects(
+    firebaseProjects(token, async () =>
+      Response.json({ nextPageToken: "again" }),
+    ),
+  );
+  await assert.rejects(
+    firebaseProjects(token, async () =>
+      Response.json({
+        results: [
+          { projectId: "example-project", displayName: token, state: "ACTIVE" },
+        ],
+      }),
+    ),
+  );
+  await assert.rejects(
+    firebaseProjects(token, async () => new Response("", { status: 403 })),
+  );
+});
+
+test("Firebase removal requires confirmation against the exact saved credential and fences pending reads", async () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.exec("INSERT INTO products VALUES('a','First'),('b','Second')");
+  const key = "aa".repeat(32);
+  const save = db.prepare(
+    "INSERT OR REPLACE INTO firebase_connections(product,project,credential) VALUES(?,?,?)",
+  );
+  for (const product of ["a", "b"])
+    save.run(product, "same-project", seal("initial", key, product));
+  const first = firebaseConnections(db).find((r) => r.product === "a");
+  assert.ok(!("credential" in first));
+  assert.throws(() => disconnectFirebase(db, first));
+  assert.throws(() =>
+    disconnectFirebase(db, { ...first, product: "b", confirm: "disconnect" }),
+  );
+  save.run("a", "same-project", seal("rotation", key, "a"));
+  assert.throws(() =>
+    disconnectFirebase(db, { ...first, confirm: "disconnect" }),
+  );
+  const pending = syncFirebase(db, "a", key, async () => ({
+    projectId: "same-project",
+  }));
+  disconnectFirebase(db, {
+    ...firebaseConnections(db).find((r) => r.product === "a"),
+    confirm: "disconnect",
+  });
+  await assert.rejects(pending);
+  assert.deepEqual(
+    firebaseConnections(db).map((r) => r.product),
+    ["b"],
+  );
+  db.close();
 });

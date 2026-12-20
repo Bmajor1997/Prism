@@ -61,7 +61,13 @@ import {
   handoff,
 } from "./marketing.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
-import { syncFirebase } from "./firebase.js";
+import {
+  syncFirebase,
+  validGoogleToken,
+  firebaseProjects,
+  firebaseConnections,
+  disconnectFirebase,
+} from "./firebase.js";
 import { exportReport, importHistory, payout, financials } from "./finance.js";
 import { identity } from "./identity.js";
 import { seal, unseal, equal } from "./security.js";
@@ -551,11 +557,7 @@ const server = http.createServer(async (req, res) => {
                 "SELECT i.product,i.repository,i.refresh_minutes,i.last_attempt,i.last_sync,i.error,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product)",
               )
               .all(),
-            firebase: db
-              .prepare(
-                "SELECT product,project,last_sync,status,snapshot FROM firebase_connections",
-              )
-              .all(),
+            firebase: firebaseConnections(db),
             events: db
               .prepare(
                 "SELECT * FROM development_events ORDER BY published DESC",
@@ -695,15 +697,17 @@ const server = http.createServer(async (req, res) => {
           transitionContent(db, v);
         } else if (url.pathname === "/api/notifications") {
           updateNotification(db, v.key, v.product, v.action);
+        } else if (url.pathname === "/api/integrations/firebase-list") {
+          return res.end(JSON.stringify(await firebaseProjects(v.accessToken)));
+        } else if (url.pathname === "/api/integrations/firebase-disconnect") {
+          disconnectFirebase(db, v);
         } else if (url.pathname === "/api/integrations/firebase") {
           if (
             !vault ||
             !/^[a-f0-9]{64}$/.test(vault) ||
             typeof v.project !== "string" ||
             !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(v.project) ||
-            typeof v.accessToken !== "string" ||
-            v.accessToken.length < 20 ||
-            v.accessToken.length > 4096
+            !validGoogleToken(v.accessToken)
           )
             throw Error("Invalid Firebase connection");
           db.prepare(

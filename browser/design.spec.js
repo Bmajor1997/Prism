@@ -467,3 +467,47 @@ test("automatic refresh targets the selected repository binding", async ({
   await page.getByRole("button", { name: "Save refresh schedule" }).click();
   await expect.poll(() => sent).toEqual({ ...binding, minutes: "360" });
 });
+
+test("Firebase project options expire on token change and disconnect uses the visible revision", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.firebase = [
+    {
+      product: "relish",
+      project: "first-project",
+      revision: "original",
+      status: "connected",
+    },
+  ];
+  await page.route("**/api/integrations/firebase-list", (r) =>
+    r.fulfill({ json: [{ id: "first-project", label: "First" }] }),
+  );
+  let sent;
+  await page.route("**/api/integrations/firebase-disconnect", (r) => {
+    sent = r.request().postDataJSON();
+    return r.fulfill({ json: {} });
+  });
+  await open(page, state, "#page=Integrations&section=Firebase");
+  const token = page.getByLabel("Short-lived OAuth access token");
+  await token.fill("synthetic-google-token");
+  await page.getByRole("button", { name: "Find Firebase projects" }).click();
+  await expect(page.locator("#firebase-projects option")).toHaveCount(1);
+  await page.getByLabel("Firebase project ID").fill("first-project");
+  await token.fill("different-google-token");
+  await expect(page.locator("#firebase-projects option")).toHaveCount(0);
+  await expect(page.getByLabel("Firebase project ID")).toHaveValue("");
+  await page.getByText("Disconnect Firebase", { exact: true }).click();
+  await page.getByLabel(/Remove this saved token/).check();
+  await page
+    .getByRole("button", { name: "Remove Firebase connection" })
+    .click();
+  await expect
+    .poll(() => sent)
+    .toEqual({
+      product: "relish",
+      project: "first-project",
+      revision: "original",
+      confirm: "disconnect",
+    });
+});

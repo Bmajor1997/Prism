@@ -11,6 +11,7 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
     env: {
       ...process.env,
       PORT: "14311",
+      PRISM_VAULT_KEY: "ac".repeat(32),
       PRISM_TOKEN: token,
       PRISM_DATA_DIR: dir,
     },
@@ -100,6 +101,37 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
       ).status,
       403,
     );
+    const saved = {
+      product: "relish",
+      project: "first-project",
+      accessToken: "synthetic-google-credential",
+    };
+    assert.equal((await request("/api/integrations/firebase", saved)).ok, true);
+    const snapshot = await (await request("/api/state")).json();
+    assert.ok(!JSON.stringify(snapshot).includes(saved.accessToken));
+    const [firebase] = snapshot.firebase;
+    assert.equal(firebase.project, saved.project);
+    assert.ok(!("credential" in firebase));
+    const remove = {
+      product: saved.product,
+      project: saved.project,
+      revision: firebase.revision,
+      confirm: "disconnect",
+    };
+    assert.equal(
+      (
+        await request("/api/integrations/firebase-disconnect", {
+          ...remove,
+          product: "votic",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await request("/api/integrations/firebase-disconnect", remove)).ok,
+      true,
+    );
+    assert.deepEqual((await (await request("/api/state")).json()).firebase, []);
     const entry = {
       product: "relish",
       kind: "revenue",
