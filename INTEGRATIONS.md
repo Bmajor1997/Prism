@@ -51,3 +51,9 @@ The server checks the scope and session again before storing an encrypted grant 
 ### Additional Google directories
 
 Each grant uses one service and its own required read scope. GA4 account summaries and Cloud project search use fixed endpoints with bounded page tokens. Only active Cloud projects are offered. Search Console lists authorized sites with their permission level, omits unverified entries and uses a digest of the exact site identifier as the mapping key. Provider URLs never become outbound destinations. Collection stops at ten pages or 1,000 resources per account. This supports product and shared assignment only. These directories do not run analytics or write financial entries.
+
+### Monthly provider activity
+
+Migration 28 generalizes the PostHog monthly table without deleting existing reports. The authenticated server chooses the report family and validates the mapping before applying the provider credential. GA4 runReport reads active users, sessions, engaged sessions, screen and page views, events and key events in property time. Search Analytics returns final web-search clicks, impressions, CTR and average position in Pacific time. The current month may be incomplete. Search Console data can lag several days. Counts remain separate and carry no implied revenue attribution. A missing row, invalid count, or thresholded GA4 result leaves the last successful snapshot intact.
+
+Reports are user-initiated. Scheduled retrieval, dimensions, historical comparisons and live verification remain outstanding. Restore the previous database snapshot before downgrading past the table rename.

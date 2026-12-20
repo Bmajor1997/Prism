@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { migrate } from "../database.js";
 import { changeAccount, directory, syncNext } from "../directory.js";
-import { activityReports, refreshActivity } from "../posthog.js";
+import { activityReports, refreshActivity } from "../provider-activity.js";
 const key = randomBytes(32).toString("hex");
 const secret = "mock-posthog-credential";
 async function setup(provider = "posthog") {
