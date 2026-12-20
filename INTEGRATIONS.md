@@ -46,7 +46,7 @@ Migration 27 links monthly counts to the exact account, assignment and project w
 
 A signed-in browser initiates a ten-minute, single-use state bound to its opaque session digest and exact redirect. Starting again invalidates that session’s previous attempt. The server holds encrypted client configuration and the PKCE verifier in a bounded process-local map. Restarting during consent requires a new attempt. Deploy a single application process as for the SQLite worker. The callback strips its query immediately, posts the code to the same origin under the existing strict cookie policy and never embeds provider values in HTML. The authorization code is exchanged only at Google's fixed token endpoint. Do not log callback queries or POST bodies.
 
-The server checks the scope and session again before storing an encrypted grant scoped to a new account. The worker refreshes near expiry and conditions writes on the current lease and revision. Directory discovery uses the existing bounded Firebase list adapter. No generic key upload or rotation is accepted for Google grants. Authorization and renewal tests use synthetic grants. Server-side revocation and reconnect without removing mappings remain outstanding.
+The server checks the scope and session again before storing an encrypted grant scoped to a new account. The worker refreshes near expiry and conditions writes on the current lease and revision. Directory discovery uses the existing bounded Firebase list adapter. No generic key upload or rotation is accepted for Google grants. Authorization and renewal tests use synthetic grants. Google revocation requires separate confirmation. Reconnect without removing mappings remains outstanding.
 
 ### Additional Google directories
 
@@ -57,3 +57,7 @@ Each grant uses one service and its own required read scope. GA4 account summari
 Migration 28 generalizes the PostHog monthly table without deleting existing reports. The authenticated server chooses the report family and validates the mapping before applying the provider credential. GA4 runReport reads active users, sessions, engaged sessions, screen and page views, events and key events in property time. Search Analytics returns final web-search clicks, impressions, CTR and average position in Pacific time. The current month may be incomplete. Search Console data can lag several days. Counts remain separate and carry no implied revenue attribution. A missing row, invalid count, or thresholded GA4 result leaves the last successful snapshot intact.
 
 Reports are user-initiated. Scheduled retrieval, dimensions, historical comparisons and live verification remain outstanding. Restore the previous database snapshot before downgrading past the table rename.
+
+### Google revocation
+
+The owner can revoke Google access with an authenticated same-origin POST separate from local disconnect. Prism checks the saved account revision and confirmation, then submits the refresh token as a form body to the fixed HTTPS revocation endpoint. It suppresses duplicate in-process attempts. Only a confirmed HTTP 200 triggers local disconnect. Timeouts or provider errors leave local records in place and require checking Google. No automated retry runs. Other authorizations for the same user and Google developer project may be affected.

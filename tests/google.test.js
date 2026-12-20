@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, createHash } from "node:crypto";
 import { migrate } from "../database.js";
-import { startGoogle, finishGoogle } from "../google.js";
+import { startGoogle, finishGoogle, revokeGoogle } from "../google.js";
 import { directory, syncNext, changeAccount } from "../directory.js";
 
 const key = randomBytes(32).toString("hex"),
@@ -261,4 +261,48 @@ test("Google services request separate scopes and constrain discovery to the aut
     assert.equal(directory(db, key).accounts[0].resources[0].available, 1);
     db.close();
   }
+});
+
+test("Google revocation requires the current grant and explicit confirmation and never transmits credentials in URLs", async () => {
+  const { db, callback } = setup();
+  await finishGoogle(
+    db,
+    key,
+    session,
+    redirect,
+    callback,
+    () => true,
+    async () => Response.json(tokens),
+  );
+  const [account] = directory(db, key).accounts;
+  const confirmed = { ...account, confirm: "revoke-google-grant" };
+  let calls = 0;
+  const request = async (url, opts) => {
+    calls++;
+    assert.equal(url, "https://oauth2.googleapis.com/revoke");
+    assert.equal(opts.method, "POST");
+    assert.equal(opts.redirect, "error");
+    assert.equal(opts.body.get("token"), tokens.refresh_token);
+    return new Response("", { status: 200 });
+  };
+  await assert.rejects(revokeGoogle(db, key, account, request));
+  await assert.rejects(
+    revokeGoogle(db, key, { ...confirmed, revision: 3 }, request),
+  );
+  assert.equal(calls, 0);
+  await assert.rejects(
+    revokeGoogle(
+      db,
+      key,
+      confirmed,
+      async () => new Response(tokens.refresh_token, { status: 503 }),
+    ),
+    /unconfirmed/,
+  );
+  assert.equal(directory(db, key).accounts.length, 1);
+  const first = revokeGoogle(db, key, confirmed, request);
+  await assert.rejects(revokeGoogle(db, key, confirmed, request));
+  await first;
+  assert.equal(calls, 1);
+  db.close();
 });

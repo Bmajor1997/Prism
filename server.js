@@ -1,4 +1,4 @@
-import { startGoogle, finishGoogle } from "./google.js";
+import { startGoogle, finishGoogle, revokeGoogle } from "./google.js";
 import { workspaceLimiter } from "./auth-limits.js";
 import { history as timelineHistory, saveTimeline } from "./timeline.js";
 import { activityReports, refreshActivity } from "./provider-activity.js";
@@ -598,6 +598,7 @@ const server = http.createServer(async (req, res) => {
         const v = JSON.parse(body);
         if (
           url.pathname === "/api/google/start" ||
+          url.pathname === "/api/google/revoke" ||
           url.pathname === "/api/google/finish"
         ) {
           const base = hosted ? origin : req.headers.origin;
@@ -622,13 +623,23 @@ const server = http.createServer(async (req, res) => {
             return res.end(
               JSON.stringify({ url: startGoogle(vault, binding, redirect, v) }),
             );
-          await finishGoogle(db, vault, binding, redirect, v, () =>
-            hosted
-              ? accounts.tenant(req) === tenant
-              : !!db
-                  .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
-                  .get(binding, Date.now()),
-          );
+          if (url.pathname.endsWith("/revoke")) {
+            await revokeGoogle(db, vault, v);
+            changeAccount(db, vault, {
+              action: "disconnect",
+              id: v.id,
+              revision: v.revision,
+            });
+          } else
+            await finishGoogle(db, vault, binding, redirect, v, () =>
+              hosted
+                ? accounts.tenant(req) === tenant
+                : !!db
+                    .prepare(
+                      "SELECT 1 FROM sessions WHERE hash=? AND expires>?",
+                    )
+                    .get(binding, Date.now()),
+            );
           db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
             url.pathname,
             new Date().toISOString(),

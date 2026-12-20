@@ -1569,6 +1569,15 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
                   : "Changes saved");
           } catch (e) {
             f.removeAttribute("aria-busy");
+            if (f.dataset.form === "google/revoke") {
+              const alert =
+                f.querySelector("[role=alert]") || document.createElement("p");
+              alert.setAttribute("role", "alert");
+              alert.textContent =
+                "Revocation status uncertain. Refresh Accounts and check third-party access at Google before trying again.";
+              f.append(alert);
+              return;
+            }
             const dialog = f.closest("dialog");
             if (dialog) {
               const error =
