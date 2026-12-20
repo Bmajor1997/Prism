@@ -681,3 +681,50 @@ test("Marketing Analytics separates mapped GA4 and Search Console totals", async
     page.locator(".activity-counts").filter({ hasText: "Active users" }),
   ).toContainText("105");
 });
+
+test("Google revocation is separate from disconnect and reports uncertain outcomes", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.directory = {
+    enabled: true,
+    providers: [
+      {
+        id: "googleAnalytics",
+        name: "Google Analytics",
+        permission: "analytics.readonly",
+      },
+    ],
+    accounts: [
+      {
+        id: "ac",
+        provider: "googleAnalytics",
+        revision: 3,
+        label: "Web",
+        minutes: 1440,
+        resources: [],
+        mappings: [],
+        remaining: null,
+      },
+    ],
+  };
+  const calls = [];
+  await page.route("**/api/google/revoke", (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ status: 400, json: {} });
+  });
+  await open(page, state, "#page=Integrations&section=Accounts");
+  await page.getByText("Manage access", { exact: true }).click();
+  const revoke = page.getByRole("button", { name: "Revoke Google access" });
+  await revoke.click();
+  expect(calls).toEqual([]);
+  await page.getByLabel(/Revoke at Google/).check();
+  await revoke.click();
+  await expect(page.getByText(/Revocation status uncertain/)).toBeVisible();
+  expect(calls).toEqual([
+    { id: "ac", revision: "3", confirm: "revoke-google-grant" },
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Disconnect", exact: true }),
+  ).toBeVisible();
+});

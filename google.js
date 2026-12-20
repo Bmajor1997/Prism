@@ -316,3 +316,46 @@ async function discoverResources(provider, token, request, signal) {
   }
   throw Error("Directory limit exceeded");
 }
+
+// A provider may revoke every grant for this client project and user.
+// Local disconnect is deliberately a separate, network-free action.
+const revoking = new Set();
+export async function revokeGoogle(
+  db,
+  key,
+  { id, revision, confirm },
+  request = fetch,
+) {
+  if (
+    typeof id !== "string" ||
+    confirm !== "revoke-google-grant" ||
+    revoking.has(id)
+  )
+    throw Error("Confirm the Google grant");
+  const row = db
+    .prepare(
+      "SELECT provider,credential FROM provider_accounts WHERE id=? AND revision=?",
+    )
+    .get(id, Number(revision));
+  if (!row || !Object.hasOwn(googleServices, row.provider))
+    throw Error("Google account changed");
+  const { refresh } = JSON.parse(
+    unseal(row.credential, key, id + ":" + row.provider),
+  );
+  if (!validGoogleToken(refresh)) throw Error("Invalid grant");
+  revoking.add(id);
+  try {
+    const result = await request("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      body: new URLSearchParams({ token: refresh }),
+    });
+    await result.body?.cancel();
+    if (result.status !== 200) throw Error();
+  } catch {
+    throw Error("Google revocation unconfirmed");
+  } finally {
+    revoking.delete(id);
+  }
+}

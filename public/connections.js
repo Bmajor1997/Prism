@@ -79,8 +79,16 @@ function account(a, providers, products, product, enabled) {
  ${a.last_success && !options ? "<p>No currently accessible resources.</p>" : ""}
  ${canSync ? form("sync", "", "Sync now", a) : enabled ? "<p>Manual sync has a five-minute cooldown and respects rate limits.</p>" : ""}
  ${jobControls(a)}
- <details><summary>Manage access</summary><p>Reconnecting clears resource links. Disconnecting removes this account and its cached directory. Revoke the key separately at the provider.</p>
- ${enabled && !a.provider.startsWith("google") ? form("rotate", secret, "Reconnect", a) : ""}${form("disconnect", '<label><input type="checkbox" required> Confirm removal</label>', "Disconnect", a)}</details></article>`;
+ <details><summary>Manage access</summary><p>Reconnecting clears resource links. Disconnecting removes this account, mappings and cached reports from Prism only.</p>
+ ${enabled && !a.provider.startsWith("google") ? form("rotate", secret, "Reconnect", a) : ""}${form("disconnect", '<label><input type="checkbox" required> Confirm removal</label>', "Disconnect", a)}
+ ${
+   enabled && a.provider.startsWith("google")
+     ? `<form data-form="google/revoke">
+ ${field("id", a.id) + field("revision", a.revision)}
+ <label><input type="checkbox" name="confirm" value="revoke-google-grant" required> Revoke at Google and remove ${esc(a.label)} from Prism. This can revoke other grants for the same Google user and developer project.</label>
+ <button>Revoke Google access</button></form>`
+     : ""
+ }</details></article>`;
 }
 
 export function connections(state, page, product) {
