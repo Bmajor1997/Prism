@@ -1,3 +1,4 @@
+import { bindStatement } from "./statements.js";
 import { connections } from "./connections.js";
 document.addEventListener(
   "error",
@@ -674,6 +675,11 @@ function render() {
       )
       .join("")}</section>`;
   }
+  if (page === "Finance")
+    html +=
+      '<section class="panel" data-view="Financial reports"><h3>Monthly comparisons and exports</h3><p>12 months ending in ' +
+      esc(month) +
+      ' · Manual and provider totals shown separately. Estimates require three closed months.</p><button id="statement">Prepare report</button><div id="statement-result" aria-live="polite"></div></section>';
   if (["Finance", "Integrations"].includes(page))
     html += `<section data-view="Financial reports|RevenueCat" class="panel"><h3>RevenueCat financial report</h3><p>Estimated gross USD from authenticated production webhooks. Separate from manual records to prevent accidental double counting. Net receipts and tax reporting unavailable.</p><button id="provider-report">Load provider report</button><pre id="report-output"></pre></section><section data-view="Financial reports|RevenueCat" class="panel"><h3>Connect RevenueCat webhooks</h3><p>Requires a configured server vault key and RevenueCat webhook access. Saving rotates the verification secret.</p><form id="rc-form"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>RevenueCat app ID<input name="app" required></label><label>Webhook Authorization value<input name="secret" type="password" minlength="32" required autocomplete="off"></label><button>Save RevenueCat connection</button></form><p id="rc-result" role="status"></p></section>`;
   if (["Products", "Finance", "Intelligence", "Integrations"].includes(page)) {
@@ -1061,6 +1067,7 @@ function render() {
     );
   }
   $("content").innerHTML = html + connections(state, page, product);
+  bindStatement(api, month, product, money);
   if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {
     if (!table.parentElement.classList.contains("table-scroll")) {
