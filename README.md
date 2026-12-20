@@ -52,6 +52,8 @@ Start on Overview. Use the sidebar to open a workspace or product headquarters. 
 
 ## Database, backups and retention
 
+Encrypted backups and isolated recovery drills are documented in [operations](OPERATIONS.md#encrypted-offline-backup-and-recovery). The existing backup and restore commands still use unencrypted snapshots.
+
 Startup applies numbered migrations under transactions and records applied versions. Existing products, entries and campaigns are preserved. Subsequent tables store sessions, mutation audits, product integrations and development events. Expired sessions are removed during login. Audit and development records currently have no automatic retention cleanup or deletion interface.
 
 Stop the server before copying the entire data directory to a private backup. Restore while stopped by replacing the directory with a verified backup from the same application version. Test recovery on a separate copy before relying on it. No managed or encrypted backup service is configured. Local files need OS-level access protection and disk encryption for sensitive business data.
@@ -238,5 +240,3 @@ Marketing content can now be edited in place. A meaningful title/body edit saves
 Campaigns can attach existing Studio images only from their own product; duplicate attachments do not duplicate links. Links organize material without publishing or changing the original image. Detaching images and attaching video/audio are not yet implemented.
 
 Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions, media timeline rendering and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
-
-Encrypted backups and isolated recovery drills are documented in [operations](OPERATIONS.md#encrypted-offline-backup-and-recovery). The existing backup and restore commands still use unencrypted snapshots.
