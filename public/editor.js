@@ -401,6 +401,19 @@ export function mountEditor(root, projects, api) {
       m.onloadeddata = m.onseeked = () => {
         if (!stopped && !running && media.includes(m)) draw(now());
       };
+      // MediaRecorder may omit WebM duration. Seeking beyond the end of
+      // this local blob lets Chromium discover it before clip validation.
+      m.onloadedmetadata = () => {
+        if (m.duration !== Infinity || !media.includes(m)) return;
+        m.addEventListener(
+          "seeked",
+          () => {
+            if (media.includes(m) && !running) m.currentTime = c.offset;
+          },
+          { once: true },
+        );
+        m.currentTime = 1e7;
+      };
       m.src = source.url;
       return m;
     });
@@ -476,7 +489,11 @@ export function mountEditor(root, projects, api) {
           throw Error("Choose a file within the library limits.");
         const type = picture(kind) ? "image" : audio(kind) ? "audio" : "video";
         if (
-          !file.type.startsWith(type + "/") ||
+          (!file.type.startsWith(type + "/") &&
+            !(
+              type === "audio" &&
+              ["video/webm", "video/mp4"].includes(file.type)
+            )) ||
           (type === "image" &&
             !["image/png", "image/jpeg", "image/webp"].includes(file.type))
         )

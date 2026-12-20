@@ -102,6 +102,42 @@ test("local timeline imports, edits, previews, cancels and renders playable medi
     expect(bytes.subarray(4, 8).toString()).toBe("ftyp");
   else expect(bytes.readUInt32BE()).toBe(0x1a45dfa3);
   await download.saveAs(info.outputPath(download.suggestedFilename()));
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const target = audio.createMediaStreamDestination();
+      tone.connect(target);
+      tone.start();
+      return target.stream;
+    };
+  });
+  await editor.locator(".voice").click();
+  await expect(editor.locator(".voice")).toHaveText("Finish recording");
+  await page.waitForTimeout(1300);
+  await editor.locator(".voice").click();
+  const saved = page.waitForEvent("download");
+  await editor.locator(".voicefile").click();
+  const recording = await saved;
+  await editor.locator(".kind").selectOption("voice");
+  await editor
+    .locator(".source")
+    .setInputFiles({
+      name: recording.suggestedFilename(),
+      mimeType: recording.suggestedFilename().endsWith(".webm")
+        ? "video/webm"
+        : "audio/mp4",
+      buffer: await readFile(await recording.path()),
+    });
+  await editor.locator(".add").click();
+  await editor.locator('[data-key="duration"]').fill("0.5");
+  await editor.locator('[data-key="duration"]').blur();
+  await expect(editor).toContainText("Saved · v9");
+  await expect(async () => {
+    await editor.locator(".play").click();
+    await expect(editor.locator(".play")).toBeDisabled({ timeout: 300 });
+  }).toPass({ timeout: 5000 });
+  await editor.locator(".stop").click();
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,
