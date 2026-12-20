@@ -1,3 +1,4 @@
+import { recordDevelopmentAlerts } from "./notifications.js";
 import { randomUUID } from "node:crypto";
 import { developmentSnapshot, validRepository } from "./github.js";
 import { boundedJSON } from "./directory.js";
@@ -44,6 +45,9 @@ export function configureRepository(
       product,
     );
     db.prepare("DELETE FROM development_events WHERE product=?").run(product);
+    db.prepare(
+      "UPDATE notifications SET active=0 WHERE product=? AND (key GLOB 'github:build:*' OR key GLOB 'github:release:*')",
+    ).run(product);
     db.prepare("UPDATE notifications SET active=0 WHERE key='github:'||?").run(
       product,
     );
@@ -211,6 +215,7 @@ export async function syncRepository(
         )
           throw Error("Mapping changed");
       }
+      recordDevelopmentAlerts(db, product, snapshot);
       db.prepare(
         "INSERT INTO development_snapshots VALUES(?,?,?,?) ON CONFLICT(product) DO UPDATE SET repository=excluded.repository,synced=excluded.synced,payload=excluded.payload",
       ).run(product, row.repository, stamp, JSON.stringify(snapshot));

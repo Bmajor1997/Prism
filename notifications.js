@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { workflowHealth } from "./github.js";
 export function notify(db, key, product, title, severity = "warning") {
   const now = new Date().toISOString();
   db.prepare(
@@ -5,6 +7,9 @@ export function notify(db, key, product, title, severity = "warning") {
   ).run(key, product, severity, title, now, now);
 }
 export function refreshHealth(db) {
+  db.exec(
+    "UPDATE notifications SET active=0 WHERE active=1 AND (key GLOB 'github:build:*' OR key GLOB 'github:release:*') AND NOT EXISTS (SELECT 1 FROM integrations WHERE integrations.product=notifications.product)",
+  );
   refreshDirectoryAlerts(db);
   for (const i of db.prepare("SELECT * FROM integrations").all()) {
     const key = "github:" + i.product;
@@ -76,4 +81,59 @@ HAVING a.error IS NOT NULL OR missing=1 OR a.last_success+2*a.minutes*60000<=?`,
   );
   for (const key of active.keys())
     resolve.run(new Date(now).toISOString(), key);
+}
+
+// Keep repository identifiers and private titles out of the notification feed.
+// Called inside the snapshot transaction, before inserting the new releases.
+export function recordDevelopmentAlerts(db, product, snapshot) {
+  const keyFor = (kind, id) =>
+    "github:" +
+    kind +
+    ":" +
+    createHash("sha256")
+      .update(JSON.stringify([product, snapshot.repository, id]))
+      .digest("hex");
+  const active = db.prepare(
+    "SELECT active FROM notifications WHERE key=? AND product=?",
+  );
+  const resolve = db.prepare(
+    "UPDATE notifications SET active=0, updated=? WHERE key=? AND product=? AND active=1",
+  );
+  for (const run of snapshot.workflows) {
+    const key = keyFor("build", run.id);
+    if (workflowHealth([run]) === "attention") {
+      if (!active.get(key, product)?.active)
+        notify(
+          db,
+          key,
+          product,
+          "GitHub workflow needs attention · " +
+            run.conclusion.replaceAll("_", " "),
+          "critical",
+        );
+    } else if (run.conclusion === "success") {
+      resolve.run(new Date().toISOString(), key, product);
+    }
+  }
+  const last = db
+    .prepare("SELECT synced FROM development_snapshots WHERE product=?")
+    .get(product);
+  if (!last) return;
+  const seen = db.prepare(
+    "SELECT 1 FROM development_events WHERE product=? AND source_id=?",
+  );
+  for (const release of snapshot.releases) {
+    if (
+      !(Date.parse(release.published) > Date.parse(last.synced) - 300000) ||
+      seen.get(product, release.id)
+    )
+      continue;
+    notify(
+      db,
+      keyFor("release", release.id),
+      product,
+      "New GitHub release published",
+      "info",
+    );
+  }
 }

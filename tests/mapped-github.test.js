@@ -1,3 +1,4 @@
+import { refreshHealth } from "../notifications.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -99,6 +100,72 @@ test("repository ID mismatch, revocation and stale errors cannot cross assignmen
     else assert.equal(current.error, null);
     db.close();
   }
+});
+
+test("private development alerts deduplicate, require positive recovery evidence and exclude private labels", async () => {
+  const { db, map } = await setup();
+  let conclusion = "failure",
+    release = 8;
+  const run = async () => {
+    db.exec("UPDATE integrations SET last_attempt=NULL");
+    await syncRepository(db, "a", key, async (url, opts) => {
+      if (url.includes("/actions/"))
+        return Response.json({
+          workflow_runs: conclusion
+            ? [
+                {
+                  id: 1,
+                  workflow_id: 2,
+                  status: "completed",
+                  conclusion,
+                  name: "private workflow",
+                  html_url: "https://github.com/owner/private/actions/runs/1",
+                },
+              ]
+            : [],
+        });
+      if (url.includes("/releases"))
+        return Response.json([
+          {
+            id: release,
+            name: "private release",
+            tag_name: "v1",
+            published_at: "2025-03-01T12:00:00Z",
+            html_url: "https://github.com/owner/private/releases/tag/v1",
+          },
+        ]);
+      return request(url, opts);
+    });
+  };
+  const rows = () =>
+    db.prepare("SELECT * FROM notifications ORDER BY rowid").all();
+  await run();
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].severity, "critical");
+  db.exec(
+    "UPDATE notifications SET read=1,dismissed=1; UPDATE development_snapshots SET synced='2025-03-01T11:00:00Z'",
+  );
+  release++;
+  await run();
+  await run();
+  assert.equal(rows().length, 2);
+  assert.equal(rows()[0].dismissed, 1);
+  assert.equal(rows()[1].severity, "info");
+  assert.ok(!JSON.stringify(rows()).includes("private"));
+  conclusion = null;
+  await run();
+  assert.equal(rows()[0].active, 1);
+  conclusion = "success";
+  await run();
+  assert.equal(rows()[0].active, 0);
+  conclusion = "failure";
+  await run();
+  assert.equal(rows()[0].read, 0);
+  assert.equal(rows()[0].dismissed, 0);
+  changeAccount(db, key, { ...map, action: "disconnect" });
+  refreshHealth(db);
+  assert.ok(rows().every((row) => !row.active));
+  db.close();
 });
 
 test("automatic samples require opt-in, share the manual claim, and stop on reassignment", async () => {
