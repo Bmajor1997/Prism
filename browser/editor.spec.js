@@ -120,15 +120,13 @@ test("local timeline imports, edits, previews, cancels and renders playable medi
   await editor.locator(".voicefile").click();
   const recording = await saved;
   await editor.locator(".kind").selectOption("voice");
-  await editor
-    .locator(".source")
-    .setInputFiles({
-      name: recording.suggestedFilename(),
-      mimeType: recording.suggestedFilename().endsWith(".webm")
-        ? "video/webm"
-        : "audio/mp4",
-      buffer: await readFile(await recording.path()),
-    });
+  await editor.locator(".source").setInputFiles({
+    name: recording.suggestedFilename(),
+    mimeType: recording.suggestedFilename().endsWith(".webm")
+      ? "video/webm"
+      : "audio/mp4",
+    buffer: await readFile(await recording.path()),
+  });
   await editor.locator(".add").click();
   await editor.locator('[data-key="duration"]').fill("0.5");
   await editor.locator('[data-key="duration"]').blur();
