@@ -1,4 +1,10 @@
 import {
+  issueSession,
+  sessionHandle,
+  clearSession,
+  digest,
+} from "./security.js";
+import {
   editContent,
   contentRevision,
   attachAsset,
@@ -52,12 +58,7 @@ import { developmentSnapshot, validRepository } from "./github.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readFileSync } from "node:fs";
-import {
-  randomUUID,
-  timingSafeEqual,
-  randomBytes,
-  createHash,
-} from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { validDate } from "./domain.js";
 const mode = process.env.PRISM_MODE ?? "local";
 if (
@@ -104,7 +105,7 @@ function tenantDatabase(tenant) {
   return db;
 }
 const attempts = new Map();
-const digest = (value) => createHash("sha256").update(value).digest("hex");
+
 const server = http.createServer(async (req, res) => {
   res.setHeader(
     "Content-Security-Policy",
@@ -227,22 +228,14 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(401);
           return res.end("{}");
         }
-        const secret = randomBytes(32).toString("hex");
         db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
-        db.prepare("INSERT INTO sessions VALUES (?,?)").run(
-          digest(secret),
-          Date.now() + 8 * 3600000,
-        );
-        res.setHeader(
-          "Set-Cookie",
-          `prism_session=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`,
+        issueSession(res, false, (hash, expires) =>
+          db.prepare("INSERT INTO sessions VALUES (?,?)").run(hash, expires),
         );
         res.setHeader("Content-Type", "application/json");
         return res.end("{}");
       }
-      const cookie = req.headers.cookie?.match(
-        /(?:^|; )prism_session=([a-f0-9]{64})(?:;|$)/,
-      )?.[1];
+      const cookie = sessionHandle(req);
       const session =
         cookie &&
         db
@@ -255,10 +248,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/api/logout" && req.method === "POST") {
         if (cookie)
           db.prepare("DELETE FROM sessions WHERE hash=?").run(digest(cookie));
-        res.setHeader(
-          "Set-Cookie",
-          "prism_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
-        );
+        clearSession(res, hosted);
         return res.end("{}");
       }
       res.setHeader("Content-Type", "application/json");

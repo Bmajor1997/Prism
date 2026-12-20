@@ -55,3 +55,30 @@ export function unseal(value, key, context) {
   cipher.setAuthTag(tag);
   return Buffer.concat([cipher.update(data), cipher.final()]).toString("utf8");
 }
+
+// Cookies carry only a random, opaque handle. Never serialize credentials or account
+// data. The database sees a separate digest and enforces the lifetime independently.
+export function issueSession(res, hosted, persist) {
+  const handle = digest(randomBytes(32));
+  const lifetime = 8 * 60 * 60;
+  persist(digest(handle), Date.now() + lifetime * 1000);
+  res.setHeader(
+    "Set-Cookie",
+    `prism_session=${handle}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${lifetime}${hosted ? "; Secure" : ""}`,
+  );
+}
+export function sessionHandle(req) {
+  const cookies = (req.headers.cookie || "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter((c) => c.startsWith("prism_session="));
+  if (cookies.length !== 1) return;
+  return /^prism_session=([a-f0-9]{64})$/.exec(cookies[0])?.[1];
+}
+export function clearSession(res, hosted) {
+  res.setHeader(
+    "Set-Cookie",
+    "prism_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" +
+      (hosted ? "; Secure" : ""),
+  );
+}

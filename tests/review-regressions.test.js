@@ -71,3 +71,36 @@ test("Firebase in-flight success and failure cannot overwrite replacement creden
     }
   }
 });
+
+import {
+  issueSession,
+  sessionHandle,
+  digest as sessionDigest,
+} from "../security.js";
+test("opaque cookies bind only to hashed server sessions and reject ambiguous identities", () => {
+  for (const hosted of [false, true]) {
+    let dbHash, cookie;
+    issueSession(
+      {
+        setHeader: (name, value) => {
+          assert.equal(name, "Set-Cookie");
+          cookie = value;
+        },
+      },
+      hosted,
+      (hash, expires) => {
+        dbHash = hash;
+        assert.ok(expires > Date.now());
+      },
+    );
+    const pair = cookie.split(";")[0];
+    const handle = sessionHandle({ headers: { cookie: "a=b;" + pair } });
+    assert.match(handle, /^[a-f0-9]{64}$/);
+    assert.notEqual(handle, dbHash);
+    assert.equal(sessionDigest(handle), dbHash);
+    assert.equal(cookie.includes("Secure"), hosted);
+    assert.match(cookie, /HttpOnly; SameSite=Strict; Path=\//);
+    for (const invalid of ["prefix" + pair, pair + "; " + pair, pair + "a"])
+      assert.equal(sessionHandle({ headers: { cookie: invalid } }), undefined);
+  }
+});
