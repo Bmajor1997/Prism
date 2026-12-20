@@ -166,6 +166,7 @@ export function filterList(
   label,
   keys,
   matches = () => true,
+  pageSize = Infinity,
 ) {
   if (!container || !items.length) return;
   const controls = document.createElement("div");
@@ -191,19 +192,50 @@ export function filterList(
   empty.role = "status";
   empty.hidden = true;
   const strings = items.map((item) => item.textContent.toLowerCase());
+  let offset = 0;
+  const previous = document.createElement("button"),
+    next = document.createElement("button"),
+    count = document.createElement("span");
+  previous.textContent = "Previous";
+  next.textContent = "Next";
+  count.role = "status";
+  function display() {
+    const term = query.value.trim().toLowerCase();
+    let total = 0;
+    items.forEach((item, i) => {
+      const hit =
+        matches(item) &&
+        strings[i].includes(term) &&
+        selectors.every(
+          ({ key, select }) =>
+            !select.value || select.value === item.dataset[key],
+        );
+      item.hidden = !hit || total < offset || total >= offset + pageSize;
+      if (hit) total++;
+    });
+    empty.hidden = total > 0;
+    previous.hidden = count.hidden = next.hidden = total <= pageSize;
+    previous.disabled = !offset;
+    next.disabled = offset + pageSize >= total;
+    count.textContent =
+      offset + 1 + "–" + Math.min(offset + pageSize, total) + " of " + total;
+  }
+  if (items.length > pageSize) {
+    previous.onclick = () => {
+      offset -= pageSize;
+      display();
+    };
+    next.onclick = () => {
+      offset += pageSize;
+      display();
+    };
+    controls.append(previous, count, next);
+  }
   controls.oninput = () => {
-    items.forEach(
-      (item, i) =>
-        (item.hidden =
-          !matches(item) ||
-          !strings[i].includes(query.value.trim().toLowerCase()) ||
-          selectors.some(
-            ({ key, select }) =>
-              select.value && select.value !== item.dataset[key],
-          )),
-    );
-    empty.hidden = items.some((item) => !item.hidden);
+    offset = 0;
+    display();
   };
+  if (Number.isFinite(pageSize)) display();
   container.prepend(controls, empty);
   return controls;
 }
@@ -240,6 +272,7 @@ export function bindWorkspace(root, go, page) {
           return true;
       }
     },
+    25,
   );
   if (feedbackControls) inbox.onchange = feedbackControls.oninput;
   const research = [...root.querySelectorAll(".research-note")];
