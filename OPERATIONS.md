@@ -28,4 +28,19 @@ Encryption uses a new per-backup data key and authenticated per-file streams. Th
 
 Use the same vault key on the restored instance. Verify account login, credential readability, product ownership, ledger cents and reconciliation in isolation. Block external access and outbound provider traffic during a recovery drill. Never replace live data with the drill copy. The recovery check cannot recover a lost encryption or vault key.
 
-For periodic operation, schedule during a coordinated stopped-server window using the host scheduler. Choose a fresh timestamped destination each run. Monitor exit status and available space. Keep the last verified archive and previous releases until a successful restore exercise. Scheduling and retention remain operator-managed. The CLI does not delete prior archives.
+## Scheduled online recovery checks
+
+For regular recovery points on a single machine, run `node scripts/scheduled-backup.js` with Node 24 and the following private environment. Do not run the scheduler inside the web request process.
+
+- Set PRISM_DATA_DIR to the live local directory containing prism.sqlite and identity.sqlite.
+- Set PRISM_BACKUP_DIR to a separate pre-created, private directory on a local filesystem supporting SQLite locks and atomic rename. Use an absolute path outside the source and a dedicated destination per instance. Restrict both directories to the service account.
+- Supply PRISM_BACKUP_KEY as above. Keep the vault key separate and offline for recovery. The scheduler never needs the vault key.
+- Reserve private temporary space for at least three times the database size plus WAL growth, and additional archive space. Temporary databases are plaintext. Use encrypted local storage and monitor space before enabling a timer.
+
+The scheduler uses SQLite online backup, including committed WAL contents, with a separate consistent snapshot per database. It rejects changes detected in the identity database or database file inventory during copying. Writes across tenant databases do not share one timestamp. Use the offline procedure before deployments or whenever a single coordinated cut is required. Retry a busy or changed inventory at a quieter time.
+
+A SQLite lock prevents overlapping jobs per backup directory. Only after an isolated decrypt, hash and integrity check does the worker rename its hidden pending directory to a unique prism- archive and report verified success. Use the offline decrypt command above with that archive. A killed job releases the lock. Check for leftover private scratch directories and incomplete .pending- archives after failure. Never restore from pending directories. Monitor nonzero exits and the age of the last verified archive. No archive is automatically deleted. Review retention manually after successful isolated restore drills and keep an off-machine copy.
+
+### Optional Linux timer
+
+Review deploy/prism-backup.service and deploy/prism-backup.timer. Adjust the unprivileged account, working directory, absolute Node path and environment file to match your installation. Create /etc/prism/backup.env with the three values above, owner root, mode 0600. Install the reviewed units under /etc/systemd/system. Run systemd-analyze verify on both installed paths and systemctl daemon-reload. Test systemctl start prism-backup.service and inspect journalctl -u prism-backup.service for verified success. Perform an isolated restore before enabling systemctl enable --now prism-backup.timer. The timer runs daily at 03:00 UTC with up to ten minutes of jitter and catches up missed runs. Stop future runs with systemctl disable --now prism-backup.timer. Other schedulers can run the same Node command with an execution timeout and private environment. No scheduler is enabled by default.

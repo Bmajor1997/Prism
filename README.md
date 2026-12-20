@@ -252,3 +252,7 @@ The file stays on this device. Only the saved copy has approval. Review the actu
 ### Feedback imports
 
 Under Products → Feedback → Import feedback, verify the destination product and enter a stable source name for the external account or queue. Paste a JSON array of up to 50 records per request (65,536 characters including the request envelope). Use string fields `id`, `title`, `body`, `type` (bug, feature, review or support) and `priority` (low, normal, high or urgent). Omit sensitive details. Imports are atomic. Reusing the same source name and external ID within a product skips the record and preserves triage and notes. Use a distinct source name for each ID namespace. No external account is contacted. Inbox pages show 25 matches after filtering. The browser still receives the full workspace snapshot.
+
+### Scheduled encrypted backups
+
+See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) for an optional local Node job and Linux timer. Each run verifies a restore before publishing a fresh archive. Online consistency is per database. Keep using the stopped-server procedure for coordinated release snapshots.
