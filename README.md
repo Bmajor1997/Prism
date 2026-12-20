@@ -241,4 +241,8 @@ Marketing content can now be edited in place. A meaningful title/body edit saves
 
 Campaigns can attach existing Studio images only from their own product; duplicate attachments do not duplicate links. Links organize material without publishing or changing the original image. Detaching images and attaching video/audio are not yet implemented.
 
-Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
+Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions, media timeline rendering and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
+
+### Feedback imports
+
+Under Products → Feedback → Import feedback, verify the destination product and enter a stable source name for the external account or queue. Paste a JSON array of up to 50 records per request (65,536 characters including the request envelope). Use string fields `id`, `title`, `body`, `type` (bug, feature, review or support) and `priority` (low, normal, high or urgent). Omit sensitive details. Imports are atomic. Reusing the same source name and external ID within a product skips the record and preserves triage and notes. Use a distinct source name for each ID namespace. No external account is contacted. Inbox pages show 25 matches after filtering. The browser still receives the full workspace snapshot.
