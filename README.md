@@ -143,11 +143,13 @@ The content calendar is a month-filtered chronological list with unscheduled dra
 
 Marketing regression tests verify date/budget validation, product isolation, campaign linkage, approval bypass prevention, future scheduling and invalidation on returning to draft.
 
-## Marketing Studio planning workflow
+## Marketing Studio
+
+See [device-local video editing](STUDIO.md) for timeline, recording, rendering, version recovery and optional FFmpeg conversion.
 
 Studio now supports product-specific brand kits (color, typography direction, tone and description), standalone video/image/copy creative projects, persistent scripts and project readiness, ordered storyboard scenes and duration totals. Each project shows the selected product's saved brand direction. Storyboard JSON export includes the project, brand kit and ordered scenes and explicitly marks mediaRendered=false. No campaign is required.
 
-Projects, brands and scenes remain in each tenant database, with product-bound edits and exports. Validation rejects invalid brand colors, scene durations and cross-product access. Storyboards support up to 100 scenes, each 1–600 seconds. Editing/reordering existing scenes, logos and uploaded assets, actual font application, media editing/rendering, AI generation, paid provider calls and version history remain unfinished. Status ready describes planning readiness only, not an exported video. No media production fees are incurred.
+Projects, brands and scenes remain in each tenant database, with product-bound edits and exports. Validation rejects invalid brand colors, scene durations and cross-product access. Storyboards support up to 100 scenes, each 1–600 seconds. Storyboard documents do not themselves render video. Use the separate video timeline for that purpose. Status ready describes planning readiness only, not an exported video. No media production fees are incurred.
 
 ## Customer feedback and product headquarters
 
@@ -195,7 +197,7 @@ Studio supports product-scoped static PNG/JPEG/WebP uploads, name/tags, local se
 
 Images are stored as BLOBs inside tenant SQLite databases and included in database backups. State responses contain only metadata. Authenticated image reads never accept filesystem paths. Optional square (1080×1080), portrait (1080×1920) and landscape (1920×1080) exports use an explicit center crop; inspect results before publishing. Cropping may upscale a small image. No images are sent to AI providers or external storage.
 
-This introduces the locked sharp runtime dependency for decoding and validation; container builds now install production dependencies. Automated tests decode generated images and exports and reject malformed/active image content. A browser journey verifies upload, preview, search and download. Deletion, retention controls, folders, versions, arbitrary crop selection, object storage, video/audio uploads and campaign attachment remain unfinished. High-concurrency public media serving still needs a dedicated processing queue and request rate limits; do not treat the current quota as a complete anti-abuse system.
+This introduces the locked sharp runtime dependency for decoding and validation; container builds now install production dependencies. Automated tests decode generated images and exports and reject malformed/active image content. A browser journey verifies upload, preview, search and download. Deletion, retention controls, folders, versions, arbitrary crop selection, object storage, server-side video/audio uploads remain unfinished. High-concurrency public media serving still needs a dedicated processing queue and request rate limits; do not treat the current quota as a complete anti-abuse system.
 
 ## Saved workspace settings and notification history
 

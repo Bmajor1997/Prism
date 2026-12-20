@@ -394,7 +394,10 @@ function reveal(node) {
   for (let el = node; el; el = el.parentElement)
     if (el.tagName === "DETAILS") el.open = true;
 }
+let unmountVideo;
 function showView() {
+  unmountVideo?.();
+  unmountVideo = null;
   const names = sections[page] || [];
   if (!names.includes(view)) view = names[0] || "";
   lastView.set(page, view);
@@ -456,6 +459,25 @@ function showView() {
   if (platform) {
     platform.options[0].disabled = view === "Social media";
     if (platform.selectedOptions[0]?.disabled) platform.selectedIndex = 1;
+  }
+  if (page === "Studio" && view === "Video production") {
+    const host = $("cut");
+    const product = $("product").value;
+    const projects = (state.creativeProjects || []).filter(
+      (p) => p.format === "video" && (!product || p.product === product),
+    );
+    let cancelled = false;
+    unmountVideo = () => {
+      cancelled = true;
+    };
+    import("./editor.js")
+      .then(({ mountEditor }) => {
+        if (!cancelled) unmountVideo = mountEditor(host, projects, api);
+      })
+      .catch(() => {
+        if (!cancelled)
+          host.textContent = "Editor unavailable. Reload to retry.";
+      });
   }
   const activity = document.querySelector(".performance .activity");
   if (activity) activity.hidden = view === "Analytics";
@@ -629,7 +651,7 @@ function render() {
       .map((p) => {
         const scenes = (state.scenes || []).filter((s) => s.project === p.id);
         const brand = (state.brands || []).find((b) => b.product === p.product);
-        return `<section data-view="Creative projects|Video production|Scripts & storyboards" class="panel creative-project"><div class="canvas"><small>Script preview</small><p>${esc(p.script || "No script yet")}</p></div><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s, index) => `<li class="story-scene"><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p><details><summary>Edit scene</summary><form data-form="studio/edit-scene"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Edit scene title<input name="title" aria-label="Edit scene title" value="${esc(s.title)}" maxlength="200" required></label><label>Edit narration<textarea name="narration" aria-label="Edit narration" maxlength="2000">${esc(s.narration)}</textarea></label><label>Edit duration<input name="duration" type="number" min="1" max="600" value="${s.duration}" required></label><button>Save scene edit</button></form></details><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="up" ${index === 0 ? "disabled" : ""}>Move scene up</button><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="down" ${index === scenes.length - 1 ? "disabled" : ""}>Move scene down</button></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
+        return `<section data-view="Creative projects|Scripts & storyboards" class="panel creative-project"><div class="canvas"><small>Script preview</small><p>${esc(p.script || "No script yet")}</p></div><h3>${esc(p.title)}</h3><p>${esc(p.format)} · ${esc(p.status)} · ${scenes.reduce((n, s) => n + s.duration, 0)} seconds planned</p><p>${brand ? "Brand direction: " + esc(brand.tone) : "No brand kit saved yet."}</p><form data-form="studio/project"><input type="hidden" name="id" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Script<textarea aria-label="Script" name="script" maxlength="5000">${esc(p.script)}</textarea></label><label>Project status<select name="status">${["draft", "review", "ready"].map((status) => `<option ${status === p.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Save script</button></form><h4>Storyboard</h4><ol>${scenes.map((s, index) => `<li class="story-scene"><strong>${esc(s.title)}</strong> · ${s.duration}s<p class="content-copy">${esc(s.narration)}</p><details><summary>Edit scene</summary><form data-form="studio/edit-scene"><input type="hidden" name="id" value="${esc(s.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Edit scene title<input name="title" aria-label="Edit scene title" value="${esc(s.title)}" maxlength="200" required></label><label>Edit narration<textarea name="narration" aria-label="Edit narration" maxlength="2000">${esc(s.narration)}</textarea></label><label>Edit duration<input name="duration" type="number" min="1" max="600" value="${s.duration}" required></label><button>Save scene edit</button></form></details><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="up" ${index === 0 ? "disabled" : ""}>Move scene up</button><button data-move-scene="${esc(s.id)}" data-owner="${esc(p.product)}" data-direction="down" ${index === scenes.length - 1 ? "disabled" : ""}>Move scene down</button></li>`).join("")}</ol><form data-form="studio/scene"><input type="hidden" name="project" value="${esc(p.id)}"><input type="hidden" name="product" value="${esc(p.product)}"><label>Scene title<input name="title" maxlength="200" required></label><label>Narration<textarea name="narration" maxlength="2000"></textarea></label><label>Duration (seconds)<input name="duration" type="number" min="1" max="600" step="1" required></label><button>Add scene</button></form><button data-export="${esc(p.id)}" data-owner="${esc(p.product)}">Export storyboard JSON</button></section>`;
       })
       .join("");
   }
@@ -1057,8 +1079,8 @@ function render() {
     );
     html += panel(
       "Video production",
-      "Storyboard preview",
-      "Planning only · Video rendering and audio unavailable.",
+      "Video production",
+      '<div id="cut">Loading editor…</div>',
     );
     html += panel(
       "Scripts & storyboards",

@@ -286,6 +286,15 @@ test("Studio creates a script and storyboard and exports real JSON", async ({
   const exported = await result.json();
   expect(exported.scenes[0].narration).toBe("Welcome to Prism.");
   expect(exported.mediaRendered).toBe(false);
+  await tab(page, "Video production");
+  const cut = page.locator("#cut");
+  await cut.locator(".kind").selectOption("text");
+  await cut.locator(".add").click();
+  await expect(cut).toContainText("Saved · v1");
+  await tab(page, "Brand kits");
+  await tab(page, "Video production");
+  await expect(cut.locator(".tracks")).toContainText("Caption");
+  await expect(cut).toContainText("Saved · v1");
 });
 
 test("Intelligence saves research and experiment observations", async ({
