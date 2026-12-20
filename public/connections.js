@@ -64,12 +64,14 @@ function account(a, providers, products, product, enabled) {
   const canSync =
     enabled &&
     !(
+      a.blocked_until > Date.now() ||
       a.lease_until > Date.now() ||
       a.last_attempt > Date.now() - 300000 ||
       (a.error === "Rate limited" && a.due > Date.now())
     );
   return `<article><h4>${esc(a.label)} · ${esc(providers.find((p) => p.id === a.provider).name)}</h4>${health(a)}
  <p>Last attempt · ${when(a.last_attempt)}<br>Last success · ${when(a.last_success)}<br>Scheduled · ${when(a.due)} · Every ${a.minutes / 60} h</p>
+ ${a.blocked_until > Date.now() ? `<p role="status">GitHub quota exhausted · Discovery and mapped reads paused until ${when(a.blocked_until)}</p>` : ""}
  ${a.remaining === null ? "" : `<p>Last reported quota remaining · ${a.remaining}</p>`}
  ${a.error ? "<p>Check credential permissions, region and provider limits. The previous inventory may be stale.</p>" : ""}
  ${linked ? "<ul>" + linked + "</ul>" : ""}

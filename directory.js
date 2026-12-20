@@ -44,9 +44,9 @@ function startRun(db, now, claim) {
     const row = db
       .prepare(
         `UPDATE provider_accounts SET last_attempt=?,lease_until=?,claim=?
- WHERE id=(SELECT id FROM provider_accounts WHERE due<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY due,id LIMIT 1) RETURNING *`,
+ WHERE id=(SELECT id FROM provider_accounts WHERE due<=? AND blocked_until<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY due,id LIMIT 1) RETURNING *`,
       )
-      .get(now, now + minute, claim, now, now);
+      .get(now, now + minute, claim, now, now, now);
     if (row) {
       db.prepare(
         "UPDATE directory_runs SET finished=?,outcome='Interrupted' WHERE account=? AND finished IS NULL",
@@ -71,7 +71,7 @@ export const configured = (key) =>
 export function directory(db, key) {
   const accounts = db
     .prepare(
-      "SELECT id,provider,label,revision,minutes,last_attempt,last_success,error,lease_until,due,remaining FROM provider_accounts ORDER BY label",
+      "SELECT id,provider,label,revision,minutes,last_attempt,last_success,error,lease_until,due,remaining,blocked_until FROM provider_accounts ORDER BY label",
     )
     .all();
   const mappings = db
@@ -170,11 +170,12 @@ export function changeAccount(db, key, input, now = Date.now()) {
         db.prepare("DELETE FROM provider_mappings WHERE account=?").run(id);
         db.prepare("DELETE FROM provider_resources WHERE account=?").run(id);
         db.prepare(
-          "UPDATE provider_accounts SET credential=?,revision=revision+1,due=?,lease_until=NULL,claim=NULL,failures=0,error=NULL,last_success=NULL,last_attempt=NULL,remaining=NULL WHERE id=?",
+          "UPDATE provider_accounts SET credential=?,revision=revision+1,due=?,lease_until=NULL,claim=NULL,failures=0,error=NULL,last_success=NULL,last_attempt=NULL,remaining=NULL,blocked_until=0 WHERE id=?",
         ).run(credential(secret, key, id, row.provider), now, id);
       } else if (action === "sync") {
         if (
           !configured(key) ||
+          row.blocked_until > now ||
           row.lease_until > now ||
           row.last_attempt > now - 5 * minute ||
           (row.error === "Rate limited" && row.due > now)
@@ -227,8 +228,7 @@ export async function boundedJSON(response) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-function rateLimit(response, gh, clock) {
-  const err = new ProviderFailure("Rate limited");
+function retryTime(response, gh, clock) {
   const retry = response.headers.get("retry-after") || "";
   const at = /^\d{1,8}$/.test(retry)
     ? clock() + Number(retry) * 1000
@@ -236,10 +236,24 @@ function rateLimit(response, gh, clock) {
   const reset = gh
     ? Number(response.headers.get("x-ratelimit-reset")) * 1000
     : 0;
-  err.retryAt = Math.min(clock() + 86400000, Math.max(at || 0, reset || 0));
+  return Math.min(clock() + 86400000, Math.max(at || 0, reset || 0));
+}
+export function githubCooldown(response, clock = Date.now) {
+  if (
+    response.status !== 429 &&
+    response.headers.get("x-ratelimit-remaining") !== "0" &&
+    !(response.status === 403 && response.headers.has("retry-after"))
+  )
+    return 0;
+  const retry = retryTime(response, true, clock);
+  return retry > clock() ? retry : clock() + 15 * minute;
+}
+function rateLimit(response, gh, clock) {
+  const err = new ProviderFailure("Rate limited");
+  err.retryAt = retryTime(response, gh, clock);
   throw err;
 }
-async function discover(row, token, request, signal, clock) {
+async function discover(db, row, token, request, signal, clock) {
   const resources = new Map();
   let cursor = "",
     remaining = null;
@@ -254,18 +268,32 @@ async function discover(row, token, request, signal, clock) {
     else if (cursor)
       url.searchParams.set(rc ? "starting_after" : "after", cursor);
     signal.throwIfAborted();
+    if (
+      gh &&
+      !db
+        .prepare(
+          "SELECT 1 FROM provider_accounts WHERE id=? AND claim=? AND blocked_until<=?",
+        )
+        .get(row.id, row.claim, clock())
+    )
+      throw new ProviderFailure("Rate limited");
     const response = await request(url.href, {
       headers: { Authorization: "Bearer " + token, Accept: "application/json" },
       redirect: "error",
       signal,
     });
+    const until = gh && githubCooldown(response, clock);
+    if (until)
+      db.prepare(
+        "UPDATE provider_accounts SET blocked_until=MAX(blocked_until,?) WHERE id=? AND claim=? AND revision=?",
+      ).run(until, row.id, row.claim, row.revision);
     const quota =
       response.headers.get("x-ratelimit-remaining") ??
       response.headers.get("ratelimit-remaining");
     if (quota !== null && /^\d{1,10}$/.test(quota)) remaining = Number(quota);
     if (!response.ok) {
       await response.body?.cancel();
-      if (response.status === 429 || remaining === 0) {
+      if (until || response.status === 429 || remaining === 0) {
         rateLimit(response, gh, clock);
       }
       if ([401, 403].includes(response.status))
@@ -345,6 +373,7 @@ export async function syncNext(
   try {
     const token = unseal(row.credential, key, row.id + ":" + row.provider);
     const { resources, remaining } = await discover(
+      db,
       row,
       token,
       request,
