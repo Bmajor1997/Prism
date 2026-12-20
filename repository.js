@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { developmentSnapshot, validRepository } from "./github.js";
-import { boundedJSON } from "./directory.js";
+import { boundedJSON, githubCooldown } from "./directory.js";
 import { unseal } from "./security.js";
 
 function mapping(db, product, account, resource) {
@@ -74,7 +74,15 @@ export async function syncDueRepository(db, key, signal, request = fetch) {
   return syncRepository(db, null, key, request, signal, true);
 }
 
-async function authenticated(row, binding, key, request, current, shutdown) {
+async function authenticated(
+  db,
+  row,
+  binding,
+  key,
+  request,
+  current,
+  shutdown,
+) {
   const token = unseal(binding.credential, key, row.account + ":github");
   const endpoint = "https://api.github.com/repos/" + row.repository;
   const timeout = AbortSignal.timeout(20000);
@@ -83,11 +91,25 @@ async function authenticated(row, binding, key, request, current, shutdown) {
     if (url !== endpoint && !url.startsWith(endpoint + "/"))
       throw Error("Unexpected endpoint");
     signal.throwIfAborted();
+    current();
+    if (
+      db
+        .prepare("SELECT blocked_until FROM provider_accounts WHERE id=?")
+        .get(row.account).blocked_until > Date.now()
+    )
+      throw Error("Quota exhausted");
     const response = await request(url, {
       headers: { ...options.headers, Authorization: "Bearer " + token },
       redirect: "error",
       signal,
     });
+    const until = githubCooldown(response);
+    if (until) {
+      db.prepare(
+        `UPDATE provider_accounts SET blocked_until=MAX(blocked_until,?),remaining=0
+        WHERE id=? AND revision=? AND EXISTS(SELECT 1 FROM integrations WHERE request_id=?)`,
+      ).run(until, row.account, binding.revision, row.request_id);
+    }
     if (!response.ok) {
       await response.body?.cancel();
       throw Error("GitHub access denied or unavailable");
@@ -103,7 +125,13 @@ async function authenticated(row, binding, key, request, current, shutdown) {
   };
   await verify();
   current();
-  const snapshot = await developmentSnapshot(row.repository, read);
+  // The snapshot adapter asks for four collections concurrently. Serialize
+  // authenticated reads so a quota response can stop the remaining requests.
+  let tail = Promise.resolve();
+  const snapshot = await developmentSnapshot(row.repository, (...args) => {
+    tail = tail.then(() => read(...args));
+    return tail;
+  });
   current();
   await verify();
   snapshot.coverage =
@@ -130,11 +158,11 @@ export async function syncRepository(
           `SELECT i.product FROM integrations i JOIN repository_bindings b USING(product)
       JOIN provider_accounts a ON a.id=b.account JOIN provider_resources r ON r.account=b.account AND r.resource=b.resource
       WHERE i.refresh_minutes>0 AND r.available=1 AND r.name=i.repository AND a.provider='github'
-      AND (a.error IS NULL OR (a.error='Rate limited' AND a.due<=?))
+      AND a.blocked_until<=? AND (a.error IS NULL OR (a.error='Rate limited' AND a.due<=?))
       AND (i.last_attempt IS NULL OR julianday(i.last_attempt)+i.refresh_minutes/1440.0<=julianday(?))
       ORDER BY i.last_attempt,i.product LIMIT 1`,
         )
-        .get(Date.parse(now), now);
+        .get(Date.parse(now), Date.parse(now), now);
       if (!due || signal?.aborted) {
         db.exec("ROLLBACK");
         return false;
@@ -147,6 +175,18 @@ export async function syncRepository(
       )
       .get(product);
     if (!row) throw Error("Missing integration");
+    row.request_id = id;
+    if (
+      row.account &&
+      db
+        .prepare(
+          "SELECT 1 FROM provider_accounts WHERE id=? AND (blocked_until>? OR (error='Rate limited' AND due>?))",
+        )
+        .get(row.account, Date.parse(now), Date.parse(now))
+    ) {
+      db.exec("ROLLBACK");
+      return false;
+    }
     if (
       !db
         .prepare(
@@ -190,7 +230,7 @@ export async function syncRepository(
         throw Error("Repository unlinked");
     };
     const snapshot = linked
-      ? await authenticated(row, linked, key, request, checkBinding, signal)
+      ? await authenticated(db, row, linked, key, request, checkBinding, signal)
       : await developmentSnapshot(row.repository, request);
     db.exec("BEGIN IMMEDIATE");
     try {

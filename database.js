@@ -82,6 +82,7 @@ CREATE INDEX recurring_due ON recurring_schedules(next_month,template);`,
 revision INTEGER NOT NULL,started INTEGER NOT NULL,finished INTEGER,outcome TEXT NOT NULL,reason TEXT,items INTEGER);
 CREATE INDEX directory_run_account ON directory_runs(account,started);`,
     `ALTER TABLE integrations ADD COLUMN refresh_minutes INTEGER NOT NULL DEFAULT 0 CHECK(refresh_minutes IN (0,60,360,1440));`,
+    `ALTER TABLE provider_accounts ADD COLUMN blocked_until INTEGER NOT NULL DEFAULT 0;`,
   ];
   migrations.forEach((sql, i) => {
     if (

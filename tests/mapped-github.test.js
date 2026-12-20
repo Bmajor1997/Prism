@@ -153,3 +153,85 @@ test("automatic samples require opt-in, share the manual claim, and stop on reas
   );
   db.close();
 });
+
+test("GitHub rate limits pause sibling products and discovery until reset", async () => {
+  const { db, input, map } = await setup();
+  changeAccount(db, key, { ...map, action: "map", scope: "b" });
+  const sibling = { ...input, product: "b" };
+  configureRepository(db, sibling);
+  scheduleRepository(db, { ...sibling, minutes: "60" });
+  const before = Date.now();
+  await assert.rejects(
+    syncRepository(
+      db,
+      "a",
+      key,
+      async () =>
+        new Response("", { status: 403, headers: { "retry-after": "7200" } }),
+    ),
+  );
+  const account = directory(db, key).accounts[0];
+  assert.ok(account.blocked_until >= before + 7200000);
+  assert.equal(account.remaining, 0);
+  assert.equal(await syncDueRepository(db, key, undefined, request), false);
+  assert.equal(await syncRepository(db, "b", key, request), false);
+  assert.throws(() =>
+    changeAccount(db, key, { ...account, action: "sync" }, before + 3600000),
+  );
+  assert.equal(
+    await syncNext(db, key, {
+      clock: () => account.blocked_until - 1,
+      request,
+    }),
+    false,
+  );
+  assert.equal(
+    await syncNext(db, key, {
+      clock: () => account.blocked_until,
+      request: async () => Response.json([meta]),
+    }),
+    true,
+  );
+  db.close();
+});
+
+test("last allowed discovery succeeds but blocks mapped reads and rotation clears the old quota", async () => {
+  const { db, map } = await setup();
+  db.exec("UPDATE provider_accounts SET due=0");
+  await syncNext(db, key, {
+    request: async () =>
+      Response.json([meta], { headers: { "x-ratelimit-remaining": "0" } }),
+  });
+  const account = directory(db, key).accounts[0];
+  assert.ok(account.last_success);
+  assert.equal(account.error, null);
+  assert.equal(await syncRepository(db, "a", key, request), false);
+  changeAccount(db, key, {
+    ...map,
+    action: "rotate",
+    secret: "new-mocked-directory-key",
+  });
+  assert.equal(directory(db, key).accounts[0].blocked_until, 0);
+  db.close();
+});
+
+test("a rate-limited collection prevents fan-out and keeps the prior sample", async () => {
+  const { db } = await setup();
+  await syncRepository(db, "a", key, request);
+  const prior = db.prepare("SELECT * FROM development_snapshots").get();
+  db.exec("UPDATE integrations SET last_attempt=NULL");
+  let calls = 0;
+  await assert.rejects(
+    syncRepository(db, "a", key, async (url, opts) => {
+      if (++calls === 1) return request(url, opts);
+      return new Response("", { status: 429 });
+    }),
+  );
+  assert.equal(calls, 2);
+  assert.deepEqual(
+    db.prepare("SELECT * FROM development_snapshots").get(),
+    prior,
+  );
+  assert.ok(directory(db, key).accounts[0].blocked_until > Date.now());
+  db.close();
+});

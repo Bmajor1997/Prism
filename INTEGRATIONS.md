@@ -25,3 +25,7 @@ Cancel discovery invalidates the exact running claim and asks the local process 
 ### Scheduled repository samples
 
 Migration 25 stores the interval beside the existing development request ID. The directory worker gives due discovery priority, then checks mapped GitHub repositories in order of oldest attempt. Selection and claim share a SQLite write transaction. An interrupted sample becomes eligible after its interval. The clock starts at the last attempt, including manual requests and failures. A missing resource or discovery error pauses scheduled reads until recovery. The existing identity checks and request IDs protect cache writes. These are bounded samples of recent activity. They cannot establish complete historical counts or test coverage.
+
+### Shared GitHub cooldown
+
+Migration 26 stores the GitHub reset deadline per connected account. Discovery and mapped repository reads share it, including manual requests and products using the same account. Authenticated collections are read sequentially to stop after exhaustion. A 429, a 403 with Retry-After or a zero remaining count pauses further requests. Prism uses the later applicable retry or reset time, capped at 24 hours, with a 15-minute fallback. A valid final discovery page still commits. Rotating credentials clears the old deadline. This guard cannot coordinate other tools, separate account records or requests already in flight.
