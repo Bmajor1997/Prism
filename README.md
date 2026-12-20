@@ -240,3 +240,9 @@ Marketing content can now be edited in place. A meaningful title/body edit saves
 Campaigns can attach existing Studio images only from their own product; duplicate attachments do not duplicate links. Links organize material without publishing or changing the original image. Detaching images and attaching video/audio are not yet implemented.
 
 Studio scenes support validated title/narration/duration edits and transactional adjacent up/down movement. Export ordering and duration totals reflect edits. Product checks apply to every scene action. Scene revision history, deletions, media timeline rendering and drag/drop editing remain planned. Automated tests cover revision access, approval invalidation, ordering, boundaries and cross-product attachments.
+
+### Manual social publishing
+
+In Marketing → Content Calendar, choose YouTube, Instagram or TikTok when drafting. Submit for review and approve the saved copy. Open **Manual publishing package** on an approved or locally scheduled item. Download the ZIP with its title, caption, plan and platform instructions. Optionally attach a local portrait MP4 up to 100 MiB and three minutes. These are Prism packaging limits. Browser metadata checks cannot guarantee platform acceptance. Use H.264/AAC for compatibility.
+
+The file stays on this device. Only the saved copy has approval. Review the actual media, rights, hashtags, destination account, disclosure settings and UTC timing before posting in the platform. The package contains business records. Keep it private and discard superseded downloads. Changing status or editing cannot recall copies already downloaded. Prism does not upload, schedule externally or mark the item published.
