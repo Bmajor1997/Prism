@@ -28,6 +28,8 @@ import { uploadAsset, assetBytes } from "./assets.js";
 
 import {
   createRecurring,
+  scheduleRecurring,
+  postDue,
   postRecurring,
   addUsage,
   setBudget,
@@ -67,7 +69,7 @@ import { migrate } from "./database.js";
 import { configureRepository, syncRepository } from "./repository.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { validDate } from "./domain.js";
 const mode = process.env.PRISM_MODE ?? "local";
@@ -133,6 +135,38 @@ const worker = startDirectoryWorker(
           .map((u) => u.id)
       : [null],
 );
+// Rotate through existing tenant databases without creating empty workspaces.
+let cursor = "";
+function monthlyTick() {
+  try {
+    const tenants = hosted
+      ? accounts.db
+          .prepare("SELECT id FROM users WHERE id>? ORDER BY id LIMIT 5")
+          .all(cursor)
+      : [{ id: null }];
+    for (const { id } of tenants) {
+      cursor = id || "";
+      if (id && !existsSync(dataDir + "/tenants/" + id + ".sqlite")) continue;
+      try {
+        const db = tenantDatabase(id);
+        try {
+          postDue(db);
+        } finally {
+          if (db !== legacy) db.close();
+        }
+      } catch {
+        console.error(
+          "Recurring posting unavailable. Check workspace database integrity and free space.",
+        );
+      }
+    }
+    if (tenants.length < 5) cursor = "";
+  } catch {
+    console.error("Recurring posting queue unavailable.");
+  }
+}
+const recurringTimer = setInterval(monthlyTick, 60000);
+recurringTimer.unref();
 const attempts = new Map();
 
 const server = http.createServer(async (req, res) => {
@@ -428,7 +462,9 @@ const server = http.createServer(async (req, res) => {
                 payload: undefined,
               })),
             recurring: db
-              .prepare("SELECT * FROM recurring_expenses ORDER BY name")
+              .prepare(
+                "SELECT e.*,s.next_month,s.authorization FROM recurring_expenses e LEFT JOIN recurring_schedules s ON s.template=e.id ORDER BY name",
+              )
               .all(),
             research: db
               .prepare("SELECT * FROM intelligence_notes ORDER BY updated DESC")
@@ -545,6 +581,9 @@ const server = http.createServer(async (req, res) => {
           const expenseId = createRecurring(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: expenseId }));
+        } else if (url.pathname === "/api/costs/schedule") {
+          scheduleRecurring(db, v);
+          return res.end(JSON.stringify({ saved: true }));
         } else if (url.pathname === "/api/costs/post") {
           return res.end(JSON.stringify(postRecurring(db, v)));
         } else if (url.pathname === "/api/costs/usage") {
@@ -783,6 +822,7 @@ server.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
   console.log("Prism ready"),
 );
 function shutdown() {
+  clearInterval(recurringTimer);
   worker.stop();
   server.close(() => {
     legacy.close();
