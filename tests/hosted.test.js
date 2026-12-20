@@ -114,6 +114,22 @@ test("hosted accounts isolate every business database, revoke sessions on recove
       (await (await request("/api/state", null, a)).json()).profile,
       "a",
     );
+    const other = await login("a@example.com");
+    const revoke = "/api/sessions/revoke-others";
+    assert.equal(
+      (await request(revoke, {}, a, { Origin: "https://other.invalid" }))
+        .status,
+      403,
+    );
+    assert.equal((await request("/api/state", null, other)).status, 200);
+    assert.deepEqual(await (await request(revoke, {}, a)).json(), {
+      revoked: 1,
+    });
+    assert.equal((await request("/api/state", null, other)).status, 401);
+    assert.equal((await request("/api/state", null, b)).status, 200);
+    assert.deepEqual(await (await request(revoke, {}, a)).json(), {
+      revoked: 0,
+    });
     const accountPath = "/api/provider-account";
     const token = "test-only-directory-token";
     const result = await request(

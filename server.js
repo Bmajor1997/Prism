@@ -1,3 +1,4 @@
+import { workspaceLimiter } from "./auth-limits.js";
 import { history as timelineHistory, saveTimeline } from "./timeline.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
@@ -168,6 +169,7 @@ function monthlyTick() {
 const recurringTimer = setInterval(monthlyTick, 60000);
 recurringTimer.unref();
 const attempts = new Map();
+const limitWorkspace = workspaceLimiter();
 
 const server = http.createServer(async (req, res) => {
   res.setHeader(
@@ -248,6 +250,10 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(403);
         return res.end("{}");
       }
+      if (!hosted && url.pathname.startsWith("/api/auth/")) {
+        res.writeHead(404);
+        return res.end("{}");
+      }
       if (url.pathname.startsWith("/api/auth/") && req.method === "POST") {
         if (hosted && req.headers.origin !== origin) {
           res.writeHead(403);
@@ -262,8 +268,8 @@ const server = http.createServer(async (req, res) => {
         if (await accounts.handle(req, res, url.pathname, JSON.parse(raw)))
           return;
       }
-      const tenant = accounts.tenant(req);
-      const db = (tenantDB = tenantDatabase(tenant));
+      const tenant = hosted ? accounts.tenant(req) : null;
+
       const bearer = (req.headers.authorization || "").replace(/^Bearer /, "");
       const supplied = Buffer.from(bearer);
       const expected = Buffer.from(token || randomUUID());
@@ -291,6 +297,7 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(401);
           return res.end("{}");
         }
+        const db = legacy;
         db.prepare("DELETE FROM sessions WHERE expires<?").run(Date.now());
         issueSession(res, false, (hash, expires) =>
           db.prepare("INSERT INTO sessions VALUES (?,?)").run(hash, expires),
@@ -300,8 +307,9 @@ const server = http.createServer(async (req, res) => {
       }
       const cookie = sessionHandle(req);
       const session =
+        !hosted &&
         cookie &&
-        db
+        legacy
           .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
           .get(digest(cookie), Date.now());
       if (!authorized && !(!hosted && session) && !tenant) {
@@ -309,12 +317,54 @@ const server = http.createServer(async (req, res) => {
         return res.end("Unauthorized");
       }
       if (url.pathname === "/api/logout" && req.method === "POST") {
-        if (cookie)
-          db.prepare("DELETE FROM sessions WHERE hash=?").run(digest(cookie));
+        if (cookie) {
+          if (hosted)
+            accounts.db
+              .prepare("DELETE FROM login_sessions WHERE hash=? AND user=?")
+              .run(digest(cookie), tenant);
+          else
+            legacy
+              .prepare("DELETE FROM sessions WHERE hash=?")
+              .run(digest(cookie));
+        }
         clearSession(res, hosted);
         return res.end("{}");
       }
       res.setHeader("Content-Type", "application/json");
+      const retry = limitWorkspace(tenant || "local", req.method);
+      if (retry) {
+        res.writeHead(429, { "Retry-After": String(retry) });
+        return res.end("{}");
+      }
+      const db = (tenantDB = tenantDatabase(tenant));
+      if (
+        req.method === "POST" &&
+        url.pathname === "/api/sessions/revoke-others"
+      ) {
+        if (!cookie || (!hosted && !session) || !req.headers.origin) {
+          res.writeHead(403);
+          return res.end("{}");
+        }
+        const hash = digest(cookie);
+        const store = hosted ? accounts.db : db;
+        const now = Date.now();
+        const removed = hosted
+          ? store
+              .prepare(
+                "DELETE FROM login_sessions WHERE user=? AND hash<>? AND expires>? AND EXISTS(SELECT 1 FROM login_sessions WHERE user=? AND hash=? AND expires>?)",
+              )
+              .run(tenant, hash, now, tenant, hash, now)
+          : store
+              .prepare(
+                "DELETE FROM sessions WHERE hash<>? AND expires>? AND EXISTS(SELECT 1 FROM sessions WHERE hash=? AND expires>?)",
+              )
+              .run(hash, now, hash, now);
+        db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+          url.pathname,
+          new Date().toISOString(),
+        );
+        return res.end(JSON.stringify({ revoked: removed.changes }));
+      }
       if (req.method === "GET" && url.pathname === "/api/asset") {
         const data = await assetBytes(
           db,

@@ -48,3 +48,9 @@ Review deploy/prism-backup.service and deploy/prism-backup.timer. Adjust the unp
 ## Scheduled financial entries
 
 Migration 23 creates an empty schedule table. Existing templates stay manual. A running server posts only explicitly enabled templates. Database or storage errors are logged without financial details. The failed month remains due for retry. Check free space, database integrity and audit records before intervening. A restored database includes authorizations as of its snapshot. Keep the server stopped during recovery inspection. Before starting a recovered instance, reconcile missed manual posts and cancellations recorded after the backup. Running a restored server can catch up scheduled entries on that copy.
+
+## Session security and API budgets
+
+Settings → Session security signs out other active browser sessions for the current hosted account or local workspace. A browser cookie and matching origin are required. Bearer tokens remain valid. Rotate the local deployment token separately if compromised. Previously loaded data may remain visible until the next authenticated request.
+
+The authenticated workspace API shares a per-process 60-second window across sessions. The limits are 600 GETs and 120 other requests per workspace, with HTTP 429 and Retry-After on exhaustion. Sign-out stays available. Authentication throttling, webhooks and health endpoints are separate. A restart resets the in-memory budget. Coordinate limits upstream before running multiple replicas.
