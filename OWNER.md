@@ -45,3 +45,13 @@ Under Disconnect Firebase, confirm the project and remove the connection to clea
 Use a PostHog Cloud personal API key scoped to the intended projects with project read and query:read permissions. In Integrations → Accounts choose PostHog US or EU matching your project. Discover projects and map the correct project to a product or the business. Reconnecting clears prior mappings and reports.
 
 Choose the month in product Analytics or Intelligence → Business analytics. Check the region and project, authorize the aggregate query and click Refresh PostHog activity. Check counts against the same UTC interval in PostHog. One request per account per five minutes is allowed, subject to provider limits and plan charges. Disconnect in Accounts and revoke the key in PostHog. Automated checks use mocked responses. Live permissions, query compatibility and totals still require verification.
+
+### Renewable Google discovery for Firebase
+
+1. Use a Google account allowed to list the intended projects. Use a Google Cloud project you control with the Firebase Management API already available. Configure the consent screen and an OAuth **Web application** client. A restricted audience or test users may be required. Google may require verification before public use. Testing grants may expire in seven days.
+2. In Integrations → Accounts open **Authorize Google**. Register the exact redirect shown there, including scheme and port, in that web client. Use the configured HTTPS origin or the local localhost or 127.0.0.1 server. The path is /google/return. Keep reverse-proxy request logs free of query strings.
+3. Enter a unique account label, the client ID and client secret into Prism. Use only a client you control. Continue to Google in the same browser and approve firebase.readonly for offline discovery. This grants access to project metadata. Prism does not request write access, create resources or enable billing.
+4. Return to Accounts, refresh status and map each discovered project to the business or an individual product. Check the last successful discovery and resource ID. The default interval is daily. The server renews expiring access during discovery. Provider quotas apply.
+5. To reconnect, disconnect the old record and repeat authorization. Local disconnect removes the grant and links in Prism. Revoke access separately under Google Account → Third-party connections. Revocation can affect other connections using the same Google app.
+
+This path supplies the account directory. The earlier Firebase metadata panel still uses its own short-lived credential. Live authorization, renewal, quotas and discovery must be checked against the registered client. Crashlytics, Performance and billing exports remain outside this increment.

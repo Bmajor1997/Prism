@@ -1,3 +1,6 @@
+import { googleDirectory } from "./google.js";
+import { boundedJSON } from "./provider-response.js";
+export { boundedJSON };
 import { refreshDirectoryAlerts } from "./notifications.js";
 import { randomUUID } from "node:crypto";
 import { seal, unseal } from "./security.js";
@@ -5,6 +8,11 @@ import { validRepository } from "./github.js";
 
 // Only these fixed, read-only endpoints receive credentials. Pagination never follows a supplied URL.
 const adapters = {
+  googleFirebase: [
+    null,
+    "Google · Firebase",
+    "Read-only project discovery with renewable Google access",
+  ],
   github: [
     "https://api.github.com/user/repos",
     "GitHub",
@@ -118,6 +126,8 @@ export function changeAccount(db, key, input, now = Date.now()) {
   try {
     if (action === "connect") {
       if (
+        typeof provider !== "string" ||
+        provider === "googleFirebase" ||
         !Object.hasOwn(adapters, provider) ||
         typeof label !== "string" ||
         !label.trim() ||
@@ -165,6 +175,8 @@ export function changeAccount(db, key, input, now = Date.now()) {
       } else if (action === "disconnect") {
         db.prepare("DELETE FROM provider_accounts WHERE id=?").run(id);
       } else if (action === "rotate") {
+        if (row.provider === "googleFirebase")
+          throw Error("Use Google authorization");
         db.prepare("DELETE FROM directory_runs WHERE account=?").run(id);
         // A replacement token may belong to another organization. Require explicit remapping.
         db.prepare("DELETE FROM provider_mappings WHERE account=?").run(id);
@@ -218,16 +230,6 @@ export function changeAccount(db, key, input, now = Date.now()) {
   if (cancel) activeRuns.get(cancel)?.abort();
 }
 class ProviderFailure extends Error {}
-export async function boundedJSON(response) {
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > 4 * 1024 * 1024) throw Error("Response limit");
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
 function retryTime(response, gh, clock) {
   const retry = response.headers.get("retry-after") || "";
   const at = /^\d{1,8}$/.test(retry)
@@ -371,15 +373,17 @@ export async function syncNext(
   activeRuns.set(claim, controller);
   signal = AbortSignal.any([signal, controller.signal]);
   try {
-    const token = unseal(row.credential, key, row.id + ":" + row.provider);
-    const { resources, remaining } = await discover(
-      db,
-      row,
-      token,
-      request,
-      signal,
-      clock,
-    );
+    const { resources, remaining } =
+      row.provider === "googleFirebase"
+        ? await googleDirectory(db, key, row, request, signal)
+        : await discover(
+            db,
+            row,
+            unseal(row.credential, key, row.id + ":" + row.provider),
+            request,
+            signal,
+            clock,
+          );
     signal.throwIfAborted();
     db.exec("BEGIN IMMEDIATE");
     try {

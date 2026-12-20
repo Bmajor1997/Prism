@@ -1,3 +1,4 @@
+import { startGoogle, finishGoogle } from "./google.js";
 import { workspaceLimiter } from "./auth-limits.js";
 import { history as timelineHistory, saveTimeline } from "./timeline.js";
 import { activityReports, refreshActivity } from "./posthog.js";
@@ -191,6 +192,7 @@ const server = http.createServer(async (req, res) => {
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
   const url = new URL(req.url, "http://localhost");
   let tenantDB;
   try {
@@ -593,6 +595,46 @@ const server = http.createServer(async (req, res) => {
             throw Error("Request too large");
         }
         const v = JSON.parse(body);
+        if (
+          url.pathname === "/api/google/start" ||
+          url.pathname === "/api/google/finish"
+        ) {
+          const base = hosted ? origin : req.headers.origin;
+          if (
+            !cookie ||
+            (!hosted && !session) ||
+            !req.headers.origin ||
+            !vault ||
+            !/^[a-f0-9]{64}$/.test(vault) ||
+            (!hosted &&
+              ![
+                `http://localhost:${port}`,
+                `http://127.0.0.1:${port}`,
+              ].includes(base))
+          ) {
+            res.writeHead(403);
+            return res.end("{}");
+          }
+          const redirect = base + "/google/return",
+            binding = digest(cookie);
+          if (url.pathname.endsWith("/start"))
+            return res.end(
+              JSON.stringify({ url: startGoogle(vault, binding, redirect, v) }),
+            );
+          await finishGoogle(db, vault, binding, redirect, v, () =>
+            hosted
+              ? accounts.tenant(req) === tenant
+              : !!db
+                  .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
+                  .get(binding, Date.now()),
+          );
+          db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+            url.pathname,
+            new Date().toISOString(),
+          );
+          setImmediate(worker.tick);
+          return res.end("{}");
+        }
         const id = randomUUID();
         if (
           v.product &&
@@ -845,6 +887,8 @@ const server = http.createServer(async (req, res) => {
     }
     const file = {
       "/": "index.html",
+      "/google/return": "google-return.html",
+      "/google-return.js": "google-return.js",
       "/editor.js": "editor.js",
       "/connections.js": "connections.js",
       "/handoff.js": "handoff.js",

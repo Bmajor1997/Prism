@@ -130,6 +130,36 @@ test("hosted accounts isolate every business database, revoke sessions on recove
     assert.deepEqual(await (await request(revoke, {}, a)).json(), {
       revoked: 0,
     });
+    const client = {
+      client: "example-123.apps.googleusercontent.com",
+      clientSecret: "mock-secret-for-google",
+      label: "Testing",
+    };
+    const started = await request("/api/google/start", client, a);
+    assert.equal(started.status, 200);
+    const authURL = new URL((await started.json()).url);
+    assert.equal(
+      authURL.searchParams.get("redirect_uri"),
+      "https://prism.example/google/return",
+    );
+    assert.equal(
+      (
+        await request(
+          "/api/google/finish",
+          { state: authURL.searchParams.get("state"), code: "invalid" },
+          b,
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await request("/api/google/start", client, a, {
+          Origin: "https://other.example",
+        })
+      ).status,
+      403,
+    );
     const accountPath = "/api/provider-account";
     const token = "test-only-directory-token";
     const result = await request(

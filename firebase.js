@@ -1,4 +1,4 @@
-import { boundedJSON } from "./directory.js";
+import { boundedJSON } from "./provider-response.js";
 import { digest, unseal } from "./security.js";
 
 export async function syncFirebase(
@@ -114,13 +114,15 @@ export function validGoogleToken(value) {
   );
 }
 
-export async function firebaseProjects(token, request = fetch) {
+export async function firebaseProjects(token, request = fetch, parent) {
   if (!validGoogleToken(token)) throw Error("Invalid token");
-  const signal = AbortSignal.timeout(15000);
+  const timeout = AbortSignal.timeout(15000);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
   const projects = new Map(),
     seen = new Set();
   let cursor = "";
   for (let i = 0; i < 10; i++) {
+    signal.throwIfAborted();
     const url = new URL("https://firebase.googleapis.com/v1beta1/projects");
     url.searchParams.set("pageSize", "100");
     if (cursor) url.searchParams.set("pageToken", cursor);
