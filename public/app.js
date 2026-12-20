@@ -725,13 +725,13 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     const options = state.products
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html += `<section data-view="Infrastructure|Application health|Firebase|Financial reports" class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Firebase project ID<input name="project" required></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button>Save Firebase connection</button></form>${(
+    html += `<section data-view="Infrastructure|Application health|Firebase|Financial reports" class="panel"><h3>Firebase integration</h3><p>Read-only project metadata. Cloud costs, Crashlytics and performance data are not connected.</p><form data-form="integrations/firebase"><label>Product<select name="product">${options}</select></label><label>Short-lived OAuth access token<input name="accessToken" type="password" required autocomplete="off"></label><button type="button" data-discover>Find Firebase projects</button><span role="status"></span><label>Firebase project ID<input name="project" list="firebase-projects" required></label><datalist id="firebase-projects"></datalist><p>Select an authorized project or enter its ID. Saving replaces this product’s token and clears its previous snapshot.</p><button>Save Firebase connection</button></form>${(
       state.firebase || []
     )
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
-          `<p>${esc(c.project)} · ${esc(c.status)} · ${esc(c.last_sync || "Never synced")}</p><form data-form="integrations/firebase-sync"><input type="hidden" name="product" value="${esc(c.product)}"><button>Sync Firebase</button></form>`,
+          `<p>${esc(c.project)} · ${esc(c.status)} · ${esc(c.last_sync || "Never synced")}</p><form data-form="integrations/firebase-sync"><input type="hidden" name="product" value="${esc(c.product)}"><button>Sync Firebase</button></form><details><summary>Disconnect Firebase</summary><form data-form="integrations/firebase-disconnect"><input type="hidden" name="product" value="${esc(c.product)}"><input type="hidden" name="project" value="${esc(c.project)}"><input type="hidden" name="revision" value="${esc(c.revision)}"><label><input type="checkbox" required name="confirm" value="disconnect"> Remove this saved token and metadata for ${esc(c.project)}. Revoke access separately in Google.</label><button>Remove Firebase connection</button></form></details>`,
       )
       .join("")}</section>`;
     if (page === "Finance")
@@ -1187,6 +1187,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     if (["audience/template", "audience/edit"].includes(form.dataset.form))
       bindEmailPreview(form);
     if (form.dataset.form === "integrations/github") bindRepository(form);
+    if (form.dataset.form === "integrations/firebase") bindFirebase(form);
     const title = editors[form.dataset.form];
     if (title) editor(form, title);
   }
@@ -1542,6 +1543,8 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
               f.elements.namedItem("secret")
             )
               f.elements.namedItem("secret").value = "";
+            if (f.dataset.form === "integrations/firebase")
+              f.elements.accessToken.value = "";
             const saved = await api(f.dataset.form, data);
             if (f.dataset.form === "studio/create") selectProject(saved.id);
             if (!(await load()))
@@ -1888,6 +1891,45 @@ function bindEmailPreview(form) {
   }
   form.addEventListener("input", render);
   render();
+}
+
+function bindFirebase(form) {
+  const button = form.querySelector("[data-discover]"),
+    info = form.querySelector("[role=status]"),
+    list = form.querySelector("datalist");
+  const { accessToken, project, product } = form.elements;
+  let revision = 0;
+  function reset() {
+    revision++;
+    list.replaceChildren();
+    project.value = "";
+    info.textContent = "";
+  }
+  accessToken.oninput = reset;
+  product.onchange = reset;
+  button.onclick = async () => {
+    if (!accessToken.reportValidity()) return;
+    reset();
+    const id = revision;
+    button.disabled = true;
+    info.textContent = "Looking up authorized Firebase projects…";
+    try {
+      const rows = await api("integrations/firebase-list", {
+        accessToken: accessToken.value,
+      });
+      if (id !== revision || !form.isConnected) return;
+      list.replaceChildren(...rows.map((r) => new Option(r.label, r.id)));
+      info.textContent = rows.length
+        ? rows.length + " active projects available. Choose a project ID below."
+        : "No active projects found. Check access or enter an ID.";
+    } catch {
+      if (id === revision)
+        info.textContent =
+          "Discovery failed. Check token expiry and project permissions or enter an ID.";
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 function bindRepository(form) {
