@@ -320,17 +320,20 @@ function shell() {
           year: "numeric",
           timeZone: "UTC",
         });
-  $("title").innerHTML =
+  const title = $("title");
+  title.textContent =
     page === "Home"
       ? "Good " +
         (h < 12 ? "morning" : h < 18 ? "afternoon" : "evening") +
-        (name ? ", " + esc(name) : "") +
+        (name ? ", " + name : "") +
         "."
-      : page === "Products" && app
-        ? badge(app) + esc(app.name)
-        : page === "Studio"
-          ? "Marketing Studio"
-          : page;
+      : page === "Studio"
+        ? "Marketing Studio"
+        : page;
+  if (page === "Products" && app) {
+    title.textContent = app.name;
+    title.insertAdjacentHTML("afterbegin", badge(app));
+  }
   $("subtitle").textContent =
     page === "Home"
       ? "Here's what's happening across your business."

@@ -84,6 +84,7 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           upload: never
+          upload-database: false
           output: sarif
       - run: node scripts/check-sarif.js
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
