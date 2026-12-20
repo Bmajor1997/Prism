@@ -29,3 +29,7 @@ No local generation backend has been selected or verified. Before installing any
 ## Deployment, backup and devices
 
 Choose a private backup destination outside the data directory and test restoration in isolation as documented in README and OPERATIONS. Store a separate copy of the vault key. Do not authorize a public launch until a staging restore, certificate validation, account recovery and tenant isolation have been exercised. Native packages are unavailable. Future Windows and macOS releases require signing and macOS notarization. Android requires a protected signing key and iOS requires provisioning and distribution approval. Test physical phones, tablets, touch input, VoiceOver and TalkBack before claiming device compatibility.
+
+### Optional automatic GitHub samples
+
+In Integrations → Accounts, discover a repository and map it directly to one product. In Integrations → GitHub, configure that product with the mapped repository. Choose Automatic GitHub refresh and save an interval of one, six or 24 hours. The default is Off. The worker needs a running server and a configured vault. Each sample normally uses six GitHub API reads. Check the latest sync time after refreshing the page. On errors check account discovery, token permissions and GitHub rate limits. Turn the interval off to prevent future runs. Remapping requires a new opt-in. Public tokenless reads stay manual.

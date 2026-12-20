@@ -695,7 +695,14 @@ function render() {
       .filter((i) => !product || i.product === product)
       .map(
         (i) =>
-          `<article><h4>${esc(i.repository)}</h4><p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${i.account ? "Mapped account" : "Public"}</p><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync development activity</button></form></article>`,
+          `<article><h4>${esc(i.repository)}</h4><p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${i.account ? "Mapped account" : "Public"}</p><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync development activity</button></form>${
+            i.account
+              ? `<form data-form="integrations/schedule">
+${["product", "account", "resource", "repository"].map((k) => `<input type="hidden" name="${k}" value="${esc(i[k])}">`).join("")}
+<label>Automatic GitHub refresh<select name="minutes">${[0, 60, 360, 1440].map((m) => `<option value="${m}" ${m === (i.refresh_minutes || 0) ? "selected" : ""}>${m ? "Every " + m / 60 + " h" : "Off"}</option>`).join("")}</select></label>
+<p>Uses the mapped token to read recent activity. Turning off stops future runs. A current run may finish.</p><button>Save refresh schedule</button></form>`
+              : ""
+          }</article>`,
       )
       .join("")}${(state.events || [])
       .filter((e) => !product || e.product === product)
