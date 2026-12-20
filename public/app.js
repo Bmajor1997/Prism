@@ -1545,6 +1545,14 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
               f.elements.namedItem("secret").value = "";
             if (f.dataset.form === "integrations/firebase")
               f.elements.accessToken.value = "";
+            if (f.dataset.form === "google/start") {
+              f.elements.clientSecret.value = "";
+              const { url } = await api(f.dataset.form, data);
+              if (new URL(url).origin !== "https://accounts.google.com")
+                throw Error("Unexpected authorization address");
+              location.assign(url);
+              return;
+            }
             const saved = await api(f.dataset.form, data);
             if (f.dataset.form === "studio/create") selectProject(saved.id);
             if (!(await load()))

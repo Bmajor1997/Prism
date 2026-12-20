@@ -41,3 +41,9 @@ Discovery requests at most ten 100-project pages with one 15-second deadline. Th
 ### PostHog aggregate reports
 
 Migration 27 links monthly counts to the exact account, assignment and project with cascading removal. The fixed regional query uses a half-open UTC interval ending at the next month or request time. Active people are distinct person IDs across all events. Page views count $pageview. No individual events, raw results or identity fields are stored. Empty or invalid responses retain prior counts. Unmapping fences late responses. Reports are manual and never combined with other analytics sources. Cohorts, retention, funnels, flags, replay and scheduled retrieval remain outstanding.
+
+### Google authorization lifecycle
+
+A signed-in browser initiates a ten-minute, single-use state bound to its opaque session digest and exact redirect. Starting again invalidates that session’s previous attempt. The server holds encrypted client configuration and the PKCE verifier in a bounded process-local map. Restarting during consent requires a new attempt. Deploy a single application process as for the SQLite worker. The callback strips its query immediately, posts the code to the same origin under the existing strict cookie policy and never embeds provider values in HTML. The authorization code is exchanged only at Google's fixed token endpoint. Do not log callback queries or POST bodies.
+
+The server checks the scope and session again before storing an encrypted grant scoped to a new account. The worker refreshes near expiry and conditions writes on the current lease and revision. Directory discovery uses the existing bounded Firebase list adapter. No generic key upload or rotation is accepted for Google grants. Authorization and renewal tests use synthetic grants. Server-side revocation and reconnect without removing mappings remain outstanding.

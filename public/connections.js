@@ -80,7 +80,7 @@ function account(a, providers, products, product, enabled) {
  ${canSync ? form("sync", "", "Sync now", a) : enabled ? "<p>Manual sync has a five-minute cooldown and respects rate limits.</p>" : ""}
  ${jobControls(a)}
  <details><summary>Manage access</summary><p>Reconnecting clears resource links. Disconnecting removes this account and its cached directory. Revoke the key separately at the provider.</p>
- ${enabled ? form("rotate", secret, "Reconnect", a) : ""}${form("disconnect", '<label><input type="checkbox" required> Confirm removal</label>', "Disconnect", a)}</details></article>`;
+ ${enabled && a.provider !== "googleFirebase" ? form("rotate", secret, "Reconnect", a) : ""}${form("disconnect", '<label><input type="checkbox" required> Confirm removal</label>', "Disconnect", a)}</details></article>`;
 }
 
 export function connections(state, page, product) {
@@ -88,9 +88,16 @@ export function connections(state, page, product) {
   const { enabled, accounts, providers } = state.directory;
   if (page === "Integrations") {
     const cards = providers
-      .map(
-        (p) =>
-          `<article><h4>${esc(p.name)}</h4><p>${esc(p.permission)}</p>${enabled ? `<details><summary>Connect account</summary>${form("connect", field("provider", p.id) + '<label>Account label<input name="label" maxlength="64" required></label>' + secret + '<label>Discovery interval<select name="minutes"><option value="1440">Daily</option><option value="360">6 hours</option><option value="60">Hourly</option></select></label>', "Save and discover")}</details>` : ""}</article>`,
+      .map((p) =>
+        p.id === "googleFirebase"
+          ? `<article><h4>Google · Firebase</h4><p>Renewable read-only access to discover Firebase projects. Separate from the manual metadata connection.</p>
+${
+  enabled
+    ? `<details><summary>Authorize Google</summary><p>Register this exact redirect for a Google web client you control. Use your own client only.</p><code>${esc(location.origin)}/google/return</code>
+<form data-form="google/start"><label>Account label<input name="label" required maxlength="64"></label><label>Google client ID<input name="client" required></label><label>Google client secret<input type="password" name="clientSecret" required autocomplete="new-password"></label><button>Continue to Google</button></form></details>`
+    : ""
+}</article>`
+          : `<article><h4>${esc(p.name)}</h4><p>${esc(p.permission)}</p>${enabled ? `<details><summary>Connect account</summary>${form("connect", field("provider", p.id) + '<label>Account label<input name="label" maxlength="64" required></label>' + secret + '<label>Discovery interval<select name="minutes"><option value="1440">Daily</option><option value="360">6 hours</option><option value="60">Hourly</option></select></label>', "Save and discover")}</details>` : ""}</article>`,
       )
       .join("");
     return `<section class="panel registry" data-view="Accounts"><h3>Connected accounts</h3>

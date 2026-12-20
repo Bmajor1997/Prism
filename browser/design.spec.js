@@ -562,3 +562,28 @@ test("PostHog activity requires explicit approval and stays within product and m
       consent: "aggregate",
     });
 });
+
+test("Google callback clears the address bar and exchanges one code only with Prism", async ({
+  page,
+}) => {
+  const requests = [];
+  await page.route("**/api/google/finish", (r) => {
+    requests.push({
+      body: r.request().postDataJSON(),
+      origin: r.request().headers().origin,
+    });
+    return r.fulfill({ status: 400, json: {} });
+  });
+  await page.goto("/google/return?code=mock-code&state=mock-value");
+  await expect(page.getByRole("status")).toHaveText(/could not be saved/);
+  expect(new URL(page.url()).search).toBe("");
+  expect(requests).toEqual([
+    {
+      body: { code: "mock-code", state: "mock-value" },
+      origin: new URL(page.url()).origin,
+    },
+  ]);
+  await page.goto("/google/return?error=access_denied&state=mock-value");
+  await expect(page.getByRole("status")).toHaveText(/could not be saved/);
+  expect(requests.length).toBe(1);
+});
