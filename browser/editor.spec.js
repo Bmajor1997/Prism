@@ -39,6 +39,10 @@ test("local timeline imports, edits, previews, cancels and renders playable medi
   await editor.locator("textarea").fill("Summer release");
   await editor.locator("textarea").blur();
   await expect(editor).toContainText("Saved · v3");
+  await editor.locator(".play").click();
+  await expect(editor.locator("textarea")).toBeDisabled();
+  await editor.locator(".stop").click();
+  await expect(editor.locator("textarea")).toBeEnabled();
   await editor.locator(".seek").focus();
   await page.keyboard.press("End");
   await page.keyboard.press("Home");

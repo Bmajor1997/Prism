@@ -178,7 +178,7 @@ export function mountEditor(root, projects, api) {
     context = destination = null;
   }
   function lock(busy) {
-    for (const element of root.querySelectorAll("button,input,select"))
+    for (const element of root.querySelectorAll("button,input,select,textarea"))
       element.disabled = busy;
     $("voice").disabled =
       busy || !!pending || !audioType || !navigator.mediaDevices?.getUserMedia;
