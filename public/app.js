@@ -923,13 +923,13 @@ function render() {
             .join("")}</details></article>`,
       )
       .join("")}</section>`;
-    html += `<section data-view="Email marketing" class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label><label>Email template name<input name="name" maxlength="200" required></label><label>Email subject<input name="subject" maxlength="200" required></label><label>Email template body<textarea name="body" maxlength="4000" required></textarea></label><button>Save email template</button></form>${(
+    html += `<section data-view="Email marketing" class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label>${templateFields()}<button>Save email template</button></form>${(
       state.emailTemplates || []
     )
       .filter((t) => !product || t.product === product)
       .map(
         (t) =>
-          `<article class="email-template"><h4>${esc(t.name)}</h4><p>${esc(t.subject)}</p><p class="content-copy">${esc(t.body)}</p><form data-form="audience/draft"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="product" value="${esc(t.product)}"><button>Create email draft</button></form></article>`,
+          `<article class="email-template"><h4>${esc(t.name)}</h4><p>${esc(t.subject)}</p><p class="content-copy">${esc(t.body)}</p><form data-form="audience/edit"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="product" value="${esc(t.product)}"><input type="hidden" name="revision" value="${esc(t.revision)}">${templateFields(t)}<button>Update template</button></form><form data-form="audience/draft"><input type="hidden" name="revision" value="${esc(t.revision)}"><input type="hidden" name="id" value="${esc(t.id)}"><input type="hidden" name="product" value="${esc(t.product)}"><button>Create email draft</button></form></article>`,
       )
       .join("")}</section>`;
   }
@@ -1152,6 +1152,7 @@ function render() {
     "studio/create": "New project",
     "audience/contact": "New contact",
     "audience/template": "New template",
+    "audience/edit": "Edit template",
     "feedback/create": "New feedback",
     "feedback/import": "Import feedback",
     "intelligence/note": "New research note",
@@ -1166,6 +1167,8 @@ function render() {
       !document.querySelector(".creative-project")
     )
       continue;
+    if (["audience/template", "audience/edit"].includes(form.dataset.form))
+      bindEmailPreview(form);
     const title = editors[form.dataset.form];
     if (title) editor(form, title);
   }
@@ -1805,4 +1808,43 @@ function revenueChart(entries, product, month) {
   if (error)
     return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
   return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total">${report.total === null ? "Manual USD · No data" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+}
+
+function templateFields(t = {}) {
+  return `<label>Email template name<input name="name" maxlength="200" value="${esc(t.name || "")}" required></label><label>Email subject<input name="subject" maxlength="200" value="${esc(t.subject || "")}" required></label><label>Email template body<textarea name="body" maxlength="4000" required>${esc(t.body || "")}</textarea></label>
+<details><summary>Preview email</summary><p>Use {{name}} for a sample substitution. Preview values stay on this device. Drafts keep the original placeholder.</p>
+<label>Sample name<input class="sample" maxlength="200" autocomplete="off"></label>
+<label>Preview format<select class="format"><option>Formatted</option><option>Plain text</option><option>HTML source</option></select></label>
+<article class="email-proof content-copy"></article></details>`;
+}
+function bindEmailPreview(form) {
+  const proof = form.querySelector(".email-proof");
+  function render() {
+    const sample = form.querySelector(".sample").value;
+    const fill = (field) =>
+      form.elements
+        .namedItem(field)
+        .value.replaceAll("{{name}}", () => sample || "{{name}}");
+    const subject = fill("subject"),
+      body = fill("body");
+    const heading = document.createElement("strong"),
+      copy = document.createElement("p");
+    heading.textContent = subject;
+    body.split("\n").forEach((line, index) => {
+      if (index) copy.append(document.createElement("br"));
+      copy.append(line);
+    });
+    switch (form.querySelector(".format").value) {
+      case "Formatted":
+        proof.replaceChildren(heading, copy);
+        break;
+      case "HTML source":
+        proof.textContent = copy.outerHTML;
+        break;
+      default:
+        proof.textContent = subject + "\n\n" + body;
+    }
+  }
+  form.addEventListener("input", render);
+  render();
 }

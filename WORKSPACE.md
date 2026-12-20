@@ -51,3 +51,9 @@ The [1188 × 796 capture](screens/demo-1188.png) matches the inner workspace dim
 The chart plots recorded buckets. Its dates, scale, and curve follow the selected ledger. Missing growth comparisons stay unavailable. The screenshots use Chromium and do not establish native device compatibility. The application remains a browser frontend.
 
 Studio is a nested Marketing view. Old Studio URLs normalize to `#page=Marketing&section=Marketing+Studio&tool=Asset+library` on unlock. The Products shortcut replaces chat on mobile. Campaign attachments are under Campaigns. Previously captured assistant screens are historical only.
+
+### Email template editing
+
+Open Marketing → Email marketing. Choose **New template** or **Edit template**. Expand **Preview email** to inspect formatted copy, plain text or the escaped HTML body. Try `{{name}}` with a sample name. The sample is local to the dialog and is never saved or assigned to a recipient. HTML typed into the body is literal text. Drafts retain placeholders.
+
+Saving changes updates this product’s template. Existing drafts and approved content retain their previous text. An edit based on a superseded version is rejected. Copy any unsaved text before refreshing to reconcile with the latest template. Sending, recipient substitution and delivery tracking remain unavailable.

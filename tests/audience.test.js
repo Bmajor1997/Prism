@@ -6,6 +6,8 @@ import {
   addContact,
   updateConsent,
   saveEmailTemplate,
+  templateRevision,
+  updateTemplate,
   draftFromTemplate,
   segmentContacts,
 } from "../audience.js";
@@ -80,5 +82,37 @@ test("email templates create product-scoped draft content without recipients or 
   assert.equal(row.platform, "email");
   assert.equal(row.status, "draft");
   assert.equal(row.title, "Meet our app");
+  db.close();
+});
+test("template edits reject stale and foreign revisions and preserve existing drafts", () => {
+  const db = setup();
+  const product = "a";
+  const id = saveEmailTemplate(db, {
+    product,
+    name: "Launch",
+    subject: "First",
+    body: "Original",
+  });
+  const row = () =>
+    db.prepare("SELECT * FROM email_templates WHERE id=?").get(id);
+  const revision = templateRevision(row());
+  const draft = draftFromTemplate(db, { id, product, revision });
+  const edit = { ...row(), revision, body: "Hi {{name}}" };
+  assert.throws(() => updateTemplate(db, { ...edit, product: "b" }));
+  assert.throws(() => updateTemplate(db, { ...edit, subject: "" }));
+  updateTemplate(db, edit);
+  assert.throws(() => updateTemplate(db, { ...edit, body: "Overwrite" }));
+  assert.throws(() => draftFromTemplate(db, { id, product, revision }));
+  assert.equal(row().body, edit.body);
+  assert.equal(
+    db.prepare("SELECT body FROM marketing_content WHERE id=?").get(draft).body,
+    "Original",
+  );
+  assert.equal(
+    db
+      .prepare("SELECT count(*) n FROM audit WHERE action='/api/audience/edit'")
+      .get().n,
+    1,
+  );
   db.close();
 });

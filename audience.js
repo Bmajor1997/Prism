@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { createContent } from "./marketing.js";
 const bounded = (v, max) => typeof v === "string" && v.length <= max;
 const validStatus = (v) =>
@@ -84,7 +84,12 @@ export function updateConsent(db, v) {
     throw e;
   }
 }
-export function saveEmailTemplate(db, v) {
+export function templateRevision({ id, product, name, subject, body }) {
+  return createHash("sha256")
+    .update(JSON.stringify([id, product, name, subject, body]))
+    .digest("hex");
+}
+function validateTemplate(v) {
   if (
     !bounded(v.name, 200) ||
     !v.name.trim() ||
@@ -94,6 +99,31 @@ export function saveEmailTemplate(db, v) {
     !v.body.trim()
   )
     throw Error("Invalid email template");
+}
+export function updateTemplate(db, v) {
+  validateTemplate(v);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const old = db
+      .prepare("SELECT * FROM email_templates WHERE id=? AND product=?")
+      .get(v.id, v.product);
+    if (!old || templateRevision(old) !== v.revision)
+      throw Error("Template changed");
+    db.prepare(
+      "UPDATE email_templates SET name=?,subject=?,body=? WHERE id=? AND product=?",
+    ).run(v.name.trim(), v.subject, v.body, v.id, v.product);
+    db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+      "/api/audience/edit",
+      new Date().toISOString(),
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+export function saveEmailTemplate(db, v) {
+  validateTemplate(v);
   const id = randomUUID();
   db.prepare("INSERT INTO email_templates VALUES (?,?,?,?,?,?)").run(
     id,
@@ -109,7 +139,11 @@ export function draftFromTemplate(db, v) {
   const template = db
     .prepare("SELECT * FROM email_templates WHERE id=? AND product=?")
     .get(v.id, v.product);
-  if (!template) throw Error("Template not found");
+  if (
+    !template ||
+    (v.revision !== undefined && v.revision !== templateRevision(template))
+  )
+    throw Error("Template not found or changed");
   return createContent(db, {
     product: v.product,
     title: template.subject,
