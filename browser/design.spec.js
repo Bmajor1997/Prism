@@ -1,0 +1,227 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import sharp from "sharp";
+import { workspace } from "./fixture.js";
+
+test.use({ locale: "en-US", timezoneId: "UTC", reducedMotion: "reduce" });
+const sizes = [
+  [1440, 900],
+  [390, 844],
+  [768, 1024],
+  [360, 800],
+  [430, 932],
+  [1024, 768],
+  [1188, 796],
+  [1920, 1080],
+  [2560, 1440],
+  [3440, 1440],
+];
+async function open(page, state, hash = "") {
+  await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
+  await page.route("**/api/state", (r) => r.fulfill({ json: state }));
+  await page.goto("/" + hash);
+  await page.click("#login");
+  await expect(page.locator("#login")).toBeHidden();
+}
+// Compare broad layout and palette independently of local font rasterization.
+async function compareLayout(file, data) {
+  const pixels = (source) =>
+    sharp(source).resize(96).blur(1).removeAlpha().raw().toBuffer();
+  const [actual, baseline] = await Promise.all([
+    pixels(data),
+    pixels("screens/completion/after/" + file),
+  ]);
+  expect(actual.length).toBe(baseline.length);
+  const difference = actual.reduce(
+    (sum, value, i) => sum + Math.abs(value - baseline[i]),
+    0,
+  );
+  expect.soft(difference / actual.length, file).toBeLessThan(3);
+}
+async function audit(page) {
+  const result = await new AxeBuilder({ page }).analyze();
+  expect
+    .soft(
+      result.violations
+        .filter((v) => ["critical", "serious"].includes(v.impact))
+        .map((v) => [v.id, v.nodes[0].target]),
+    )
+    .toEqual([]);
+}
+for (const theme of ["dark", "light"])
+  test("workspace gallery " + theme, async ({ page }, info) => {
+    test.setTimeout(300000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(
+      (value) => localStorage.setItem("prism-theme", value),
+      theme,
+    );
+    await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
+    await page.route("**/api/state", (r) =>
+      r.fulfill({ json: workspace(theme) }),
+    );
+    await page.goto("/");
+    async function shots(name) {
+      for (const [width, height] of sizes.slice(
+        0,
+        process.env.PRISM_MATRIX ? 10 : 3,
+      )) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        expect
+          .soft(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+            name + " " + width,
+          )
+          .toBeTruthy();
+        const data = await page.screenshot({ animations: "disabled" });
+        const file = theme + "-" + name + "-" + width + ".webp";
+        if (["HQ", "Home"].includes(name) && [1440, 390, 768].includes(width))
+          await compareLayout(file, data);
+        await sharp(data).webp({ quality: 84 }).toFile(info.outputPath(file));
+      }
+    }
+    await shots("Unlock");
+    await page.click("#login");
+    await expect(page.locator("#login")).toBeHidden();
+    for (const name of [
+      "Home",
+      "Marketing",
+      "Studio",
+      "Products",
+      "Intelligence",
+      "Finance",
+      "Prism AI",
+      "Integrations",
+      "Notifications",
+      "Settings",
+      "HQ",
+    ]) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const selector =
+        {
+          HQ: "#apps [data-app=relish]",
+          Notifications: "#open-notifications",
+          Settings: "#open-settings",
+        }[name] || 'aside [data-page="' + name + '"]';
+      await page.locator(selector).click();
+      await page.mouse.move(1, 1);
+      if (["HQ", "Settings", "Prism AI"].includes(name)) await audit(page);
+      await shots(name.replace(" ", ""));
+      if (["Notifications", "Settings"].includes(name))
+        await page.keyboard.press("Escape");
+    }
+    expect(errors).toEqual([]);
+  });
+test("deep link, history, scoped feedback and keyboard chart", async ({
+  page,
+}) => {
+  await open(
+    page,
+    workspace(),
+    "#page=Products&section=Feedback&product=relish&month=2026-06",
+  );
+  await expect(page.locator("#crumb")).toContainText("Relish / Feedback");
+  await page.getByPlaceholder("Search feedback").fill("missing");
+  await expect(page.getByText("No matching feedback.")).toBeVisible();
+  await page.locator("#tabs").getByText("Product health").click();
+  await expect(page.locator(".signals:visible")).toContainText("Stack traces");
+  await page.goBack();
+  await expect(page.locator(".feedback-item")).toBeVisible();
+  await page.goForward();
+  await expect(page.locator(".signals:visible")).toBeVisible();
+  await page.locator("#tabs").getByText("Overview").click();
+  await page.locator(".plot circle").first().focus();
+  await expect(page.locator(".chart-tip")).toContainText("2026-06-01");
+  await page.locator(".summary-grid [data-section=Marketing]").click();
+  await page.locator(".split [data-section=Campaigns]").click();
+  await expect(page.locator(".campaign-grid")).not.toContainText(
+    "Customer onboarding",
+  );
+  await page.getByText("Board view").click();
+  await expect(page.locator(".campaign-grid h4")).toHaveCount(3);
+  await page.getByRole("button", { name: "New campaign" }).click();
+  await expect(
+    page.locator("dialog[open] select[name=product] option"),
+  ).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "New campaign" }),
+  ).toBeFocused();
+});
+test("workspace states and large collections", async ({ page }, info) => {
+  const state = workspace();
+  state.products = [];
+  state.entries = [];
+  state.subscriptions.products = [];
+  state.notifications = [];
+  state.campaigns = [];
+  await open(page, state);
+  await expect(page.locator(".products")).toContainText("No applications");
+  await page.screenshot({ path: info.outputPath("empty.png") });
+  state.products = Array.from({ length: 100 }, (_, i) => ({
+    id: "p" + i,
+    name: "Product " + i,
+  }));
+  await page.reload();
+  await page.click("#login");
+  await expect(page.locator(".products button")).toHaveCount(100);
+  await page.locator(".products button").last().click();
+  await expect(page.locator("#title")).toContainText("Product 99");
+  await page.locator("#tabs").getByText("Analytics").click();
+  await page.screenshot({ path: info.outputPath("disconnected.png") });
+  await page.route("**/api/state", (r) => r.fulfill({ status: 403 }));
+  await page.locator("#open-settings").click();
+  await page.route("**/api/settings", (r) => r.fulfill({ status: 403 }));
+  await page.getByText("Save workspace settings").click();
+  await expect(page.locator("#settings-status")).toContainText("permission");
+  await page.screenshot({ path: info.outputPath("permission.png") });
+});
+test("pending and failed unlock", async ({ page }, info) => {
+  let release;
+  const wait = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/state", async (r) => {
+    await wait;
+    await r.fulfill({ status: 401 });
+  });
+  await page.route("**/api/session", (r) => r.fulfill({ status: 401 }));
+  await page.goto("/");
+  await page.click("#login");
+  await expect(page.locator("#loading")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("loading.png") });
+  release();
+  await expect(page.locator("#status")).toContainText("Unable");
+  await page.screenshot({ path: info.outputPath("error.png") });
+});
+
+test("feedback inbox combines search, status and priority in either order", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.feedback.push({
+    ...state.feedback[0],
+    id: "closed",
+    title: "Archived keyboard issue",
+    priority: "urgent",
+    status: "resolved",
+  });
+  await open(page, state, "#page=Products&section=Feedback&product=relish");
+  const inbox = page.locator("#feedback-filter");
+  const visible = page.locator(".feedback-item:visible h4");
+  await inbox.selectOption("open");
+  await page.getByPlaceholder("Search feedback").fill("keyboard");
+  await expect(visible).toHaveText(["Keyboard shortcuts"]);
+  await page.getByLabel("Filter feedback by priorities").selectOption("urgent");
+  await expect(visible).toHaveCount(0);
+  await inbox.selectOption("all");
+  await expect(visible).toHaveText(["Archived keyboard issue"]);
+  await page.getByPlaceholder("Search feedback").fill("missing");
+  await inbox.selectOption("resolved");
+  await expect(page.getByText("No matching feedback.")).toBeVisible();
+});

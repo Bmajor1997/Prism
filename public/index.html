@@ -2,25 +2,15 @@
 <html lang="en">
   <meta charset="utf-8" /><meta
     name="viewport"
-    content="width=device-width,initial-scale=1"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
   /><title>Prism — Your entire business. Every perspective.</title
   ><link rel="stylesheet" href="/style.css" />
+  <link rel="icon" href="/prism.svg" type="image/svg+xml" />
   <body class="dark">
+    <script src="/appearance.js"></script>
     <aside>
-      <h1>
-        <svg viewBox="0 0 36 34" aria-hidden="true">
-          <defs>
-            <linearGradient id="brand" x2=".8" y2="1">
-              <stop stop-color="#ff8b85" />
-              <stop offset="1" stop-color="#a18aff" />
-            </linearGradient>
-          </defs>
-          <path
-            fill="url(#brand)"
-            fill-rule="evenodd"
-            d="M18 1L36 33H0ZM18 7L5 30H31Z"
-          /></svg
-        ><span>Prism</span>
+      <h1 aria-label="Prism">
+        <img class="symbol" src="/prism.svg" alt="" /><span>Prism</span>
       </h1>
       <nav id="nav" aria-label="Workspace"></nav>
       <nav id="utilities" aria-label="Utilities"></nav>
@@ -36,6 +26,7 @@
     </aside>
     <main>
       <header>
+        <img class="symbol" src="/prism.svg" alt="" />
         <button
           id="rail"
           aria-label="Toggle sidebar"
@@ -60,6 +51,11 @@
         ></button>
         <button id="login">Unlock workspace</button>
       </header>
+      <section class="welcome">
+        <img class="symbol" alt="" src="/prism.svg" />
+        <h2>Welcome to Prism</h2>
+        <p>Sign in to your business workspace.</p>
+      </section>
       <section class="heading">
         <div>
           <h2 id="title"></h2>
@@ -79,7 +75,7 @@
           /></label>
         </div>
       </section>
-      <div id="tabs"></div>
+      <div role="group" aria-label="Workspace sections" id="tabs"></div>
       <p id="status" role="status">
         Unlock to load your local business records.
       </p>
@@ -119,6 +115,10 @@
         </form>
         <p id="recovery-result" role="status"></p>
       </section>
+      <div id="loading" role="status">
+        <img class="symbol" src="/prism.svg" alt="" />Loading workspace…
+        <div></div>
+      </div>
       <div id="content"></div>
     </main>
     <section
@@ -150,20 +150,30 @@
         Saved for this business. Core metrics, revenue chart and applications
         remain on Home.
       </p>
+      <div id="account-summary"></div>
       <form id="settings-form">
-        <label
-          >Saved theme<select name="theme" aria-label="Saved theme">
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select></label
-        ><label
-          ><input name="marketing" type="checkbox" />Show Home marketing
-          summary</label
-        ><label
-          ><input name="activity" type="checkbox" />Show Home priority
-          activity</label
-        ><label><input name="compact" type="checkbox" />Compact spacing</label>
+        <fieldset>
+          <legend>Appearance</legend>
+          <label
+            >Saved theme<select name="theme" aria-label="Saved theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select></label
+          >
+        </fieldset>
+        <fieldset>
+          <legend>Workspace preferences</legend>
+          <label
+            ><input name="marketing" type="checkbox" />Show Home marketing
+            summary</label
+          ><label
+            ><input name="activity" type="checkbox" />Show Home priority
+            activity</label
+          ><label
+            ><input name="compact" type="checkbox" />Compact spacing</label
+          >
+        </fieldset>
         <fieldset>
           <legend>Home alert visibility</legend>
           <label><input name="critical" type="checkbox" />Critical alerts</label

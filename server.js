@@ -732,6 +732,9 @@ const server = http.createServer(async (req, res) => {
     }
     const file = {
       "/": "index.html",
+      "/workspace.js": "workspace.js",
+      "/appearance.js": "appearance.js",
+      "/prism.svg": "prism.svg",
       "/ui.js": "ui.js",
       "/app.js": "app.js",
       "/discovery.js": "discovery.js",
@@ -744,11 +747,13 @@ const server = http.createServer(async (req, res) => {
     }
     res.setHeader(
       "Content-Type",
-      file.endsWith("css")
-        ? "text/css"
-        : file.endsWith("js")
-          ? "text/javascript"
-          : "text/html",
+      file.endsWith(".svg")
+        ? "image/svg+xml"
+        : file.endsWith("css")
+          ? "text/css"
+          : file.endsWith("js")
+            ? "text/javascript"
+            : "text/html",
     );
     res.end(readFileSync("public/" + file));
   } catch (e) {

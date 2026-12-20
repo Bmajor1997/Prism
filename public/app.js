@@ -1,3 +1,22 @@
+document.addEventListener(
+  "error",
+  (event) => {
+    if (event.target.matches?.(".badge img")) event.target.remove();
+  },
+  true,
+);
+import {
+  route,
+  locationBar,
+  selectProject,
+  bindWorkspace,
+  headquarters,
+  marketingSummary,
+  unavailable,
+  connection,
+  status as chip,
+  filterList,
+} from "./workspace.js";
 import { monthRange, revenueReport } from "./reporting.js";
 let chartGrain = "daily",
   chartRange = "month",
@@ -40,14 +59,21 @@ async function api(path, body) {
     location.reload();
     throw Error("Session expired. Unlock the workspace again.");
   }
+  if (r.status === 403)
+    throw Error(
+      "This action requires permission. Check your account or provider access.",
+    );
   if (!r.ok)
     throw Error("Unable to save or load. Verify your token and input.");
   return r.json();
 }
-async function load() {
+async function load(initial) {
   try {
+    const opening = !$("login").hidden;
+    document.body.classList.add("loading");
+    $("content").setAttribute("aria-busy", "true");
     $("status").textContent = "Loading workspace…";
-    state = await api("state");
+    state = initial ?? (await api("state"));
     $("status").classList.remove("message");
     $("account").hidden = true;
     $("login").hidden = true;
@@ -60,17 +86,21 @@ async function load() {
     $("product").value = selected;
     $("status").textContent =
       `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscription coverage: observed webhooks only`;
-    render();
+    if (opening) restore();
+    else render();
     return true;
   } catch (e) {
     $("status").classList.add("message");
     $("status").textContent = e.message;
+  } finally {
+    document.body.classList.remove("loading");
+    $("content").removeAttribute("aria-busy");
   }
 }
 $("logout").onclick = async () => {
   try {
     await api(hosted ? "auth/logout" : "logout", {});
-    location.reload();
+    location.replace(location.pathname);
   } catch (error) {
     $("status").classList.add("message");
     $("status").textContent = error.message;
@@ -82,10 +112,12 @@ $("login").onclick = async () => {
     return;
   }
   try {
-    await api("state");
-    await load();
+    document.body.classList.add("loading");
+    const initial = await api("state");
+    await load(initial);
     return;
   } catch {
+    document.body.classList.remove("loading");
     /* No valid local session: request the workspace key. */
   }
   token = prompt("Enter your workspace access key") || "";
@@ -118,7 +150,30 @@ const pages = [
   "Intelligence",
   "Finance",
 ];
-let view = "";
+let view = "",
+  restoring = false;
+const lastView = new Map();
+function restore() {
+  const target = route(state, pages, sections);
+  restoring = true;
+  try {
+    for (const dialog of document.querySelectorAll("dialog[open]"))
+      dialog.close();
+    $("product").value = target.product;
+    if (target.month) $("month").value = target.month;
+    go(target.page, target.view);
+    if (target.missing) {
+      $("status").classList.add("message");
+      $("status").textContent = "Product unavailable. Showing all products.";
+    }
+  } finally {
+    restoring = false;
+  }
+}
+window.addEventListener("popstate", () => {
+  if ($("login").hidden) restore();
+});
+
 const sections = {
   Products: [
     "Overview",
@@ -126,6 +181,7 @@ const sections = {
     "Subscriptions",
     "Marketing",
     "Development",
+    "Product health",
     "Feedback",
     "Infrastructure",
   ],
@@ -170,7 +226,7 @@ const sections = {
   ],
   Integrations: ["Directory", "RevenueCat", "GitHub", "Firebase"],
 };
-function go(next, tab = "") {
+function go(next, tab = lastView.get(next) || "") {
   if (next === "Prism AI") $("ai-panel").hidden = false;
   else if (page === "Prism AI") $("ai-panel").hidden = true;
   page = next;
@@ -210,7 +266,7 @@ $("bottom").innerHTML = [
 for (const id of ["nav", "utilities", "bottom"])
   $(id).onclick = (e) => {
     const n = e.target.closest("button")?.dataset.page;
-    if (n === "More") document.body.classList.toggle("more");
+    if (n === "More") toggleNavigation();
     else if (n) go(n);
   };
 for (const [id, name] of Object.entries({
@@ -225,13 +281,30 @@ for (const [id, name] of Object.entries({
 $("open-ai").innerHTML += "<span>AI</span>";
 $("open-search").innerHTML +=
   '<span>Search</span><kbd aria-hidden="true"></kbd>';
-$("rail").onclick = () =>
-  document.body.classList.toggle(
-    matchMedia("(max-width:950px)").matches ? "more" : "rail",
-  );
+function toggleNavigation() {
+  const small = matchMedia("(max-width:950px)").matches;
+  const expanded = document.body.classList.toggle(small ? "more" : "rail");
+  $("rail").setAttribute("aria-expanded", String(small ? expanded : !expanded));
+  if (small && expanded) $("nav").querySelector("button").focus();
+  if (!small)
+    try {
+      localStorage.setItem("prism-rail", String(expanded));
+    } catch {
+      /* Optional preference. */
+    }
+}
+$("rail").onclick = toggleNavigation;
 $("bell").onclick = () => $("open-notifications").click();
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") document.body.classList.remove("more");
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (document.body.classList.contains("more")) {
+      document.body.classList.remove("more");
+      $("rail").focus();
+    } else if (!$("ai-panel").hidden && page !== "Prism AI") {
+      $("ai-panel").hidden = true;
+      $("open-ai").focus();
+    }
+  }
 });
 function shell() {
   const selected = $("product").value,
@@ -239,6 +312,8 @@ function shell() {
   const h = new Date().getHours(),
     raw = state.profile?.split(/[._+-]/)[0] || "",
     name = raw.charAt(0).toUpperCase() + raw.slice(1);
+  document.body.classList.toggle("hq", page === "Products" && !!app);
+  document.body.dataset.workspace = page;
   $("avatar").textContent = name[0] || "P";
   $("profile").innerHTML =
     esc(name || "Prism") +
@@ -282,7 +357,7 @@ function shell() {
     const b = e.target.closest("button");
     if (b) {
       $("product").value = b.dataset.app;
-      go("Products");
+      go("Products", "Overview");
     }
   };
   const unread = (state.notifications || []).filter(
@@ -298,13 +373,23 @@ function shell() {
     "aria-label",
     "Notifications" + (unread ? " · " + unread : ""),
   );
-  document
-    .querySelectorAll("[data-page]")
-    .forEach((b) => b.classList.toggle("active", page === b.dataset.page));
+  document.querySelectorAll("[data-page]").forEach((b) => {
+    b.classList.toggle("active", page === b.dataset.page);
+    if (page === b.dataset.page) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   document.body.classList.toggle("full-ai", page === "Prism AI");
   if (!$("ai-panel").hidden) renderAI();
 }
 function reveal(node) {
+  const project = node.closest(".creative-project");
+  if (project) {
+    const picker = document.querySelector(".project-toolbar select");
+    picker.selectedIndex = [
+      ...document.querySelectorAll(".creative-project"),
+    ].indexOf(project);
+    picker.onchange();
+  }
   const panel = node.closest("#content > section");
   if (panel?.dataset.view) {
     view = panel.dataset.view.split("|")[0];
@@ -316,6 +401,8 @@ function reveal(node) {
 function showView() {
   const names = sections[page] || [];
   if (!names.includes(view)) view = names[0] || "";
+  lastView.set(page, view);
+  locationBar(page, view, restoring);
   $("tabs").innerHTML = names
     .map((n) => `<button aria-pressed="${view === n}">${n}</button>`)
     .join("");
@@ -323,9 +410,14 @@ function showView() {
     if (e.target.tagName === "BUTTON") {
       view = e.target.textContent;
       showView();
-      $("tabs").querySelector("[aria-pressed=true]").focus();
+      $("tabs")
+        .querySelector("[aria-pressed=true]")
+        .focus({ preventScroll: true });
     }
   };
+  $("tabs")
+    .querySelector("[aria-pressed=true]")
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   for (const item of document.querySelectorAll(".content-item"))
     item.hidden = view === "Social media" && item.dataset.platform === "email";
   if ($("ledger")) {
@@ -353,6 +445,8 @@ function showView() {
     platform.options[0].disabled = view === "Social media";
     if (platform.selectedOptions[0]?.disabled) platform.selectedIndex = 1;
   }
+  const activity = document.querySelector(".performance .activity");
+  if (activity) activity.hidden = view === "Analytics";
   for (const panel of $("content").children)
     panel.hidden =
       !!view && !(panel.dataset.view || names[0]).split("|").includes(view);
@@ -396,6 +490,12 @@ function render() {
           (preferences.theme === "system" &&
             matchMedia("(prefers-color-scheme: dark)").matches)),
     );
+  if (preferences.theme)
+    try {
+      localStorage.setItem("prism-theme", preferences.theme);
+    } catch {
+      /* Storage may be disabled. */
+    }
   shell();
   const product = $("product").value,
     month = $("month").value;
@@ -488,7 +588,7 @@ function render() {
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
-          `<article><p>${esc(c.name)} · ${esc(c.status)}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></article>`,
+          `<article data-stage="${esc(c.status)}"><p>${esc(c.name)} · ${chip(c.status, c.status === "active" ? "good" : "neutral")}</p><form data-form="campaign-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Campaign status<select name="status">${["draft", "active", "completed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><button>Update campaign</button></form></article>`,
       )
       .join(
         "",
@@ -498,7 +598,7 @@ function render() {
     const options = products
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    html = `<section class="panel studio-intro"><h2>Prism Studio</h2><p>Shape your next story. Build a brief, script and storyboard with your product's brand.</p><p>Local planning and JSON export. Image generation, video rendering and audio are not connected.</p><form data-form="studio/create"><label>Project product<select name="product">${options}</select></label><label>Project title<input name="title" required maxlength="200"></label><label>Creative format<select name="format"><option>video</option><option>image</option><option>copy</option></select></label><button>Create creative project</button></form></section>`;
+    html = `<section class="panel studio-intro"><h3>Creative projects</h3><p>Plan scripts and storyboards. Export JSON or use the asset library for images.</p><form data-form="studio/create"><label>Project product<select name="product">${options}</select></label><label>Project title<input name="title" required maxlength="200"></label><label>Creative format<select name="format"><option>video</option><option>image</option><option>copy</option></select></label><button>Create creative project</button></form></section>`;
     html += `<section data-view="Brand kits" class="panel"><h3>Product brand kits</h3>${
       products
         .map((p) => {
@@ -521,7 +621,10 @@ function render() {
       })
       .join("");
   }
-  if (page === "Home" && state.settings?.activity !== false)
+  if (
+    (page === "Home" && state.settings?.activity !== false) ||
+    (page === "Products" && product)
+  )
     html += `<section class="panel activity"><button id="all-alerts">View all →</button><h3>Priority activity</h3>${
       (state.notifications || [])
         .filter(
@@ -634,7 +737,7 @@ function render() {
       rows
         .map(
           (f) =>
-            `<article class="feedback-item" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p><form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form><details><summary>Internal notes</summary>${(
+            `<article class="feedback-item" data-type="${esc(f.type)}" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p><form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form><details><summary>Internal notes</summary>${(
               state.feedbackNotes || []
             )
               .filter((n) => n.feedback === f.id)
@@ -660,7 +763,7 @@ function render() {
       .filter((r) => !product || r.product === product)
       .map(
         (r) =>
-          `<article class="research-note"><h4>${esc(r.title)}</h4><p>${esc(r.kind)} · ${esc(r.evidence)} · ${esc(r.updated)}</p><p class="content-copy">${esc(r.body)}</p>${r.source ? `<a href="${esc(r.source)}" target="_blank" rel="noreferrer">Open source</a>` : "<p>No source supplied.</p>"}</article>`,
+          `<article class="research-note" data-kind="${esc(r.kind)}"><h4>${esc(r.title)}</h4><p>${esc(r.kind)} · ${esc(r.evidence)} · ${esc(r.updated)}</p><p class="content-copy">${esc(r.body)}</p>${r.source ? `<a href="${esc(r.source)}" target="_blank" rel="noreferrer">Open source</a>` : "<p>No source supplied.</p>"}</article>`,
       )
       .join("")}</section>`;
     html += `<section data-view="Growth experiments" class="panel"><h3>Growth experiments</h3><p>Track a hypothesis and success metric. Results are observations; no statistical significance is inferred.</p><form data-form="intelligence/experiment"><label>Experiment product<select name="product">${options}</select></label><label>Experiment title<input name="title" maxlength="200" required></label><label>Hypothesis<textarea name="hypothesis" maxlength="2000" required></textarea></label><label>Success metric<input name="metric" maxlength="200" required></label><button>Create experiment</button></form>${(
@@ -717,7 +820,7 @@ function render() {
         ]
           .map(
             ([title, rows]) =>
-              `<h4>${title}</h4><ul>${rows.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.title)}</a> · ${esc(r.status || r.state)} ${esc(r.conclusion || "")} ${r.draft ? "· draft" : ""}</li>`).join("") || "<li>No records returned in this snapshot.</li>"}</ul>`,
+              `<section class="dev-list"><h4>${title} · ${rows.length}</h4>${rows.map((r) => `<div class="row" data-state="${esc(r.conclusion || r.state || r.status)}"><a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.title)}</a>${chip([r.status || r.state, r.conclusion, r.draft ? "draft" : ""].filter(Boolean).join(" · "), r.conclusion === "failure" ? "bad" : r.conclusion === "success" ? "good" : "neutral")}</div>`).join("") || "<p>No records returned in this snapshot.</p>"}</section>`,
           )
           .join("")}</section>`;
       })
@@ -822,15 +925,18 @@ function render() {
   const panel = (tab, title, body) =>
     `<section class="panel" data-view="${tab}"><h3>${title}</h3>${body}</section>`;
   const campaigns = scoped(state.campaigns);
-  if (
-    page === "Marketing" ||
-    page === "Products" ||
-    (page === "Home" && preferences.marketing !== false)
-  ) {
+  if (page === "Home" && preferences.marketing !== false) {
     html += panel(
-      page === "Products" ? "Marketing" : "Overview",
+      "Overview",
       "Marketing workspace",
       `<p>${campaigns.length} campaigns · ${scoped(state.content).length} content items · Local planning only</p><button id="campaign-link">Open campaigns →</button>`,
+    );
+  }
+  if (page === "Marketing" || page === "Products") {
+    html += panel(
+      page === "Products" ? "Marketing" : "Overview",
+      "Campaign overview",
+      marketingSummary(campaigns, scoped(state.content)),
     );
   }
   if (page === "Marketing") {
@@ -846,12 +952,22 @@ function render() {
         "<p>Audience acquisition and conversion tracking are disconnected.</p>",
     );
   }
-  if (page === "Products") {
-    html += panel(
-      "Overview",
-      "Monthly expenses",
-      `<strong>${rows.some((r) => month && r.date.startsWith(month) && r.kind === "expense") ? money(sum(month, "expense")) : "Unavailable"}</strong><p>Recorded USD · Shared costs and provider reports in Finance</p>`,
-    );
+  if (page === "Products" && product) {
+    const expenses = rows.some(
+      (r) => r.date.startsWith(month) && r.kind === "expense",
+    )
+      ? metricMoney(sum(month, "expense"))
+      : "Unavailable";
+    const hq = headquarters(state, product, expenses, scoped);
+    html =
+      hq.intro +
+      html +
+      hq.body +
+      panel(
+        "Subscriptions",
+        "Monthly expenses",
+        `<strong>${expenses}</strong><p>Recorded USD · Provider data is separate.</p><button data-finance>Open financial reports →</button>`,
+      );
   }
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
     const services = [
@@ -866,15 +982,16 @@ function render() {
             scoped(list)
               .map(
                 (i) =>
-                  `<p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${esc(i.error || i.status || "Configured")} · ${esc(i.last_sync || i.last_received || "Never synced")}${i.deliveries == null ? "" : " · " + esc(i.deliveries) + " requests including retries"}</p>`,
+                  `<p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${connection(i)} ${esc(i.error || i.status || "")} · ${esc(i.last_sync || i.last_received || "Never synced")}${i.deliveries == null ? "" : " · " + esc(i.deliveries) + " requests including retries"}</p>`,
               )
-              .join("") || "<p>No observed connection</p>"
+              .join("") ||
+            `<p>${chip("Disconnected")} No observed connection</p>`
           }<button data-service="${name}">Manage ${name}</button></article>`,
       )
       .join("");
     html += panel(
       page === "Products"
-        ? "Overview|Infrastructure"
+        ? "Infrastructure"
         : page === "Intelligence"
           ? "Application health"
           : "Directory",
@@ -894,7 +1011,7 @@ function render() {
             ]
               .map(
                 (name) =>
-                  `<article><h4>${name}</h4>Planned · Unavailable</article>`,
+                  `<article><h4>${name}</h4>${chip("Planned")}<p>Unavailable</p></article>`,
               )
               .join("")
           : "") +
@@ -903,7 +1020,18 @@ function render() {
   }
   if (page === "Intelligence")
     for (const key of ["Errors & crashes", "Performance", "AI debugging"])
-      html += panel(key, key, "No live diagnostic source connected.");
+      html += panel(
+        key,
+        key,
+        unavailable(
+          {
+            "Errors & crashes": ["Incidents", "Affected users", "Stack traces"],
+            Performance: ["Latency", "Throughput", "Availability"],
+            "AI debugging": ["Diagnostic context", "Suggested fixes"],
+          }[key],
+          "No diagnostic source is connected. Review development activity for recorded workflow results.",
+        ),
+      );
   if (page === "Studio") {
     html += panel(
       "Image generation",
@@ -922,10 +1050,65 @@ function render() {
     );
   }
   $("content").innerHTML = html;
+  for (const table of $("content").querySelectorAll("table")) {
+    if (!table.parentElement.classList.contains("table-scroll")) {
+      const region = document.createElement("div");
+      region.className = "table-scroll";
+      table.before(region);
+      region.append(table);
+    }
+    const region = table.parentElement;
+    region.tabIndex = 0;
+    region.setAttribute("role", "region");
+    region.setAttribute(
+      "aria-label",
+      table.caption?.textContent || "Recorded transactions",
+    );
+    if (table.rows.length === 1)
+      region.insertAdjacentHTML(
+        "afterend",
+        "<p>No records available for this selection.</p>",
+      );
+  }
+  const plot = $("content").querySelector(".plot");
+  if (plot) {
+    const tip = document.createElement("output");
+    tip.className = "chart-tip";
+    tip.hidden = true;
+    plot.after(tip);
+    function inspect(e) {
+      const point = e.target.closest("circle");
+      tip.hidden = !point;
+      if (point) tip.textContent = point.getAttribute("aria-label");
+    }
+    for (const event of ["pointerover", "focusin", "pointerdown"])
+      plot.addEventListener(event, inspect);
+    for (const event of ["pointerleave", "focusout"])
+      plot.addEventListener(event, () => (tip.hidden = true));
+  }
+  bindWorkspace(
+    $("content"),
+    (next, tab) =>
+      go(
+        page === "Products" && ["Campaigns", "Content calendar"].includes(tab)
+          ? "Marketing"
+          : next,
+        tab,
+      ),
+    page,
+  );
+  for (const list of document.querySelectorAll(".dev-list"))
+    filterList(list, [...list.querySelectorAll(".row")], "development", [
+      ["state", "states"],
+    ]);
+  const financial = document.querySelector("[data-finance]");
+  if (financial) financial.onclick = () => go("Finance", "Financial reports");
   const editors = {
     campaigns: "New campaign",
     content: "New content",
     "campaign-brief": "Edit brief",
+    "integrations/github": "Configure repository",
+    "studio/create": "New project",
     "audience/contact": "New contact",
     "audience/template": "New template",
     "feedback/create": "New feedback",
@@ -936,6 +1119,11 @@ function render() {
     "finance/reconcile": "Reconcile month",
   };
   for (const form of $("content").querySelectorAll("form[data-form]")) {
+    if (
+      form.dataset.form === "studio/create" &&
+      !document.querySelector(".creative-project")
+    )
+      continue;
     const title = editors[form.dataset.form];
     if (title) editor(form, title);
   }
@@ -961,7 +1149,14 @@ function render() {
       image.loading = "lazy";
       strip.append(image);
     }
-    project.querySelector("h3").after(strip);
+    if (!strip.children.length)
+      strip.textContent = "No saved media for this product.";
+    const media = document.createElement("details");
+    media.className = "project-media";
+    media.open = matchMedia("(min-width:951px)").matches;
+    media.innerHTML = "<summary>Project media</summary>";
+    media.append(strip);
+    project.querySelector("h3").after(media);
     project.prepend(project.querySelector("[data-export]"));
   }
   if ($("campaign-link"))
@@ -976,17 +1171,21 @@ function render() {
     )) {
       if ([...select.options].some((o) => o.value === product)) {
         select.value = product;
-        if (page === "Products" || page === "Integrations")
+        if (["Products", "Integrations", "Marketing"].includes(page))
           for (const o of [...select.options])
             if (o.value !== product) o.remove();
       }
     }
-  if (page === "Home") {
+  if (page === "Home" || (page === "Products" && product)) {
     const chart = document.querySelector(".chart"),
       activity = document.querySelector(".activity");
     if (chart && activity) {
       const group = document.createElement("div");
       group.className = "performance";
+      if (page === "Products") {
+        group.dataset.view = "Overview|Analytics";
+        activity.dataset.view = "Overview";
+      }
       chart.before(group);
       group.append(chart, activity);
     }
@@ -1142,21 +1341,6 @@ function render() {
       encodeURIComponent(product),
   );
 
-  if ($("feedback-filter"))
-    $("feedback-filter").onchange = (e) =>
-      document.querySelectorAll(".feedback-item").forEach((item) => {
-        const choice = e.target.value;
-        item.hidden = !(
-          choice === "all" ||
-          (choice === "open" && item.dataset.feedbackStatus !== "resolved") ||
-          (choice === "resolved" &&
-            item.dataset.feedbackStatus === "resolved") ||
-          (choice === "urgent" &&
-            item.dataset.feedbackPriority === "urgent" &&
-            item.dataset.feedbackStatus !== "resolved")
-        );
-      });
-
   document.querySelectorAll("[data-export]").forEach(
     (button) =>
       (button.onclick = async () => {
@@ -1222,7 +1406,7 @@ function render() {
       (b) =>
         (b.onclick = () => {
           $("product").value = b.dataset.product;
-          go("Products", b.dataset.target);
+          go("Products", b.dataset.target || "Overview");
         }),
     );
   $("content")
@@ -1231,6 +1415,7 @@ function render() {
       (f) =>
         (f.onsubmit = async (e) => {
           e.preventDefault();
+          if (f.getAttribute("aria-busy") === "true") return;
           const data = Object.fromEntries(new FormData(f));
           if (data.amount) {
             data.cents = Math.round(Number(data.amount) * 100);
@@ -1259,14 +1444,20 @@ function render() {
             if (data.events) data.events = JSON.parse(data.events);
             for (const key of ["gross", "refunds", "cents", "fees", "duration"])
               if (key in data) data[key] = Number(data[key]);
-            await api(f.dataset.form, data);
-            if (!(await load())) return;
+            f.setAttribute("aria-busy", "true");
+            const saved = await api(f.dataset.form, data);
+            if (f.dataset.form === "studio/create") selectProject(saved.id);
+            if (!(await load()))
+              throw Error(
+                "Changes saved. Reload the workspace to see the latest records.",
+              );
             $("status").textContent =
               "Local records loaded · " +
               (f.dataset.form === "studio/project"
                 ? "Script saved"
                 : "Changes saved");
           } catch (e) {
+            f.removeAttribute("aria-busy");
             const dialog = f.closest("dialog");
             if (dialog) {
               const error =
@@ -1326,7 +1517,7 @@ function search() {
       : results.length
         ? `${results.length} results (up to 30 shown)`
         : "No matching saved records.";
-  $("search-results").replaceChildren();
+  $("search-results").innerHTML = "<h3>Workspaces</h3>";
   for (const workspace of [...pages, "Integrations", "Prism AI"]) {
     if (
       !workspace
@@ -1342,6 +1533,8 @@ function search() {
     };
     $("search-results").append(command);
   }
+  if (results.length)
+    $("search-results").insertAdjacentHTML("beforeend", "<h3>Records</h3>");
   for (const result of results) {
     const button = document.createElement("button");
     button.className = "search-result";
@@ -1388,19 +1581,24 @@ $("open-search").onclick = () => {
 };
 $("search-query").oninput = search;
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+  if (
+    $("login").hidden &&
+    (event.ctrlKey || event.metaKey) &&
+    event.key.toLowerCase() === "k"
+  ) {
     event.preventDefault();
-    if (!$("search-dialog").open) $("open-search").click();
+    if (!document.querySelector("dialog[open]")) $("open-search").click();
   }
 });
 
 let aiConversation = "";
+const drafts = new Map();
 $("open-ai").onclick = () => {
   if (page === "Prism AI") return go("Home");
   $("ai-panel").hidden = !$("ai-panel").hidden;
   if (!$("ai-panel").hidden) {
     renderAI();
-    $("ai-panel").scrollIntoView({ block: "start" });
+    $("close-ai").focus();
   }
 };
 function renderAI() {
@@ -1416,19 +1614,21 @@ function renderAI() {
   );
   const current = conversations.find((c) => c.id === aiConversation);
   $("ai-panel").innerHTML =
-    `<button id="close-ai">Close</button><h2 id="ai-heading">Prism AI</h2><small>${esc(page)} / ${esc($("product").selectedOptions[0]?.textContent)} </small><details><summary>Voice</summary><p>▂▃▆▇▃▅▂ · Voice input unavailable</p></details><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>${
+    `<button id="close-ai">Close</button><button id="size-ai" aria-pressed="false">Widen</button><h2 id="ai-heading">Prism AI</h2><small>${esc(page)} / ${esc($("product").selectedOptions[0]?.textContent)} </small><details><summary>Voice · Unavailable</summary><p>Voice input is unavailable. Use text conversations below.</p></details><p>${data.enabled ? "Configured model: " + esc(data.model) + ". Sending may incur API charges." : "AI provider not configured. Conversations and notes are saved locally; no AI response will be generated."}</p><p>Only conversation text and its product name are sent. No financial records, credentials or external tools are available to the assistant. Replies are AI-generated and may be inaccurate.</p><div class="conversation-layout"><section class="history"><h3>Conversations</h3><form id="ai-create"><label>Conversation product<select name="product"><option value="">All Products</option>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Conversation title<input name="title" maxlength="200" required></label><button>Create conversation</button></form><label>Open conversation<select id="ai-conversation" aria-label="Open conversation"><option value="">Choose a conversation</option>${conversations.map((c) => `<option value="${esc(c.id)}" ${c.id === aiConversation ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label><div class="threads">${conversations.map((c) => `<button data-thread="${esc(c.id)}" aria-pressed="${!!current && current.id === c.id}">${esc(c.title)}</button>`).join("")}</div></section><section class="messages">${
       current
         ? `<h3>${esc(current.title)}</h3>${data.messages
             .filter((m) => m.conversation === current.id)
             .map(
               (m) =>
-                `<article><h4>${m.role === "assistant" ? "Prism AI · generated reply" : "You · saved note/message"}</h4><p class="content-copy">${esc(m.body)}</p></article>`,
+                `<article class="${m.role === "assistant" ? "reply" : "note"}"><h4>${m.role === "assistant" ? "Prism AI · generated reply" : "You · saved note/message"}</h4><p class="content-copy">${esc(m.body)}</p></article>`,
             )
             .join(
               "",
             )}<form id="ai-message"><label>Message<textarea name="body" maxlength="3000" required></textarea></label><label><input name="authorize" type="checkbox">Authorize sending conversation text to the configured provider; API charges may apply</label><button name="action" value="note">Save local note</button><button name="action" value="ask" ${!data.enabled ? "disabled" : ""}>Ask Prism AI</button></form>`
-        : ""
-    }<h3>Recent usage</h3>${
+        : '<div class="empty-thread">' +
+          icon("AI") +
+          "<h3>Start a conversation</h3><p>Select a saved conversation or create one to collect notes and plan your next steps.</p></div>"
+    }</section></div><details><summary>Recent usage</summary>${
       data.usage
         .filter(
           (u) => !product || conversations.some((c) => c.id === u.conversation),
@@ -1439,10 +1639,53 @@ function renderAI() {
             `<p>${esc(u.model)} · ${esc(u.status)} · ${u.input_tokens ?? "unknown"} input / ${u.output_tokens ?? "unknown"} output tokens · $${(u.cost_micro_usd / 1000000).toFixed(6)} ${u.status !== "completed" ? "reserved estimate" : ""}</p>`,
         )
         .join("") || "<p>No provider requests recorded.</p>"
-    }<p id="ai-status" role="status"></p>`;
+    }</details><p id="ai-status" role="status"></p>`;
+  for (const b of $("ai-panel").querySelectorAll("[data-thread]"))
+    b.onclick = () => {
+      aiConversation = b.dataset.thread;
+      renderAI();
+      $("ai-message")?.elements.body.focus();
+    };
+  const wide = $("size-ai");
+  const updateSize = () => {
+    const active = $("ai-panel").classList.contains("wide");
+    wide.setAttribute("aria-pressed", String(active));
+    wide.textContent = active ? "Narrow" : "Widen";
+  };
+  wide.onclick = () => {
+    $("ai-panel").classList.toggle("wide");
+    updateSize();
+  };
+  updateSize();
+  if (current) {
+    const messages = $("ai-message");
+    messages.elements.body.value = drafts.get(current.id) || "";
+    messages.elements.body.oninput = () =>
+      drafts.set(current.id, messages.elements.body.value);
+    const suggestions = document.createElement("div");
+    suggestions.className = "suggestions";
+    for (const title of [
+      "Draft a brief",
+      "Plan next steps",
+      "Review a decision",
+    ]) {
+      const b = document.createElement("button");
+      b.textContent = title;
+      b.onclick = () => {
+        messages.elements.body.value += title + " ";
+        messages.elements.body.oninput();
+        messages.elements.body.focus();
+      };
+      suggestions.append(b);
+    }
+    messages.before(suggestions);
+  }
   $("close-ai").onclick = () => {
     if (page === "Prism AI") go("Home");
-    else $("ai-panel").hidden = true;
+    else {
+      $("ai-panel").hidden = true;
+      $("open-ai").focus();
+    }
   };
   const owner = $("ai-create").elements.product;
   owner.value = product;
@@ -1471,6 +1714,8 @@ function renderAI() {
       e.preventDefault();
       const values = Object.fromEntries(new FormData(e.target));
       try {
+        if (e.target.getAttribute("aria-busy") === "true") return;
+        e.target.setAttribute("aria-busy", "true");
         $("ai-status").textContent = "Saving/requesting…";
         const action = e.submitter.value;
         await api("ai/" + action, {
@@ -1479,15 +1724,22 @@ function renderAI() {
           body: values.body,
           authorize: values.authorize === "on",
         });
+        drafts.delete(current.id);
         await load();
       } catch (e) {
         $("ai-status").textContent =
           e.message + " Provider calls are never retried automatically.";
+      } finally {
+        e.target.removeAttribute("aria-busy");
       }
     };
 }
 
 $("open-settings").onclick = () => {
+  $("account-summary").textContent = $("profile").innerText.replace(
+    "\n",
+    " · ",
+  );
   const form = $("settings-form"),
     preferences = state.settings || {
       theme: "dark",
@@ -1505,6 +1757,7 @@ $("open-settings").onclick = () => {
     else input.value = value;
   }
   $("settings-status").textContent = "";
+  document.body.classList.remove("more");
   $("settings-dialog").showModal();
 };
 $("settings-form").onsubmit = async (e) => {
@@ -1538,9 +1791,33 @@ function notificationHistory() {
     rows
       .map(
         (n) =>
-          `<article class="notification-item"><h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(n.updated)}</p><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
+          `<article class="notification-item" data-category="${esc(n.key.split(":")[0])}" data-level="${esc(n.severity)}" data-read="${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}">${chip(n.severity, n.severity === "critical" ? "bad" : n.severity === "warning" ? "warn" : "neutral")}<h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(new Date(n.updated).toLocaleString())}</p><button data-link="${esc(n.product)}">Open product</button><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
       )
       .join("") || "<p>No notification history for this product.</p>";
+  filterList(
+    $("notification-history"),
+    [...document.querySelectorAll(".notification-item")],
+    "notifications",
+    [
+      ["category", "categories"],
+      ["level", "severities"],
+      ["read", "states"],
+    ],
+  );
+  for (const b of document.querySelectorAll("[data-link]"))
+    b.onclick = () => {
+      $("notification-dialog").close();
+      $("product").value = b.dataset.link;
+      const category = b.parentElement.dataset.category;
+      go(
+        "Products",
+        category === "github"
+          ? "Development"
+          : category === "feedback"
+            ? "Feedback"
+            : "Product health",
+      );
+    };
   $("notification-history")
     .querySelectorAll("[data-notification]")
     .forEach(
@@ -1562,6 +1839,7 @@ function notificationHistory() {
     );
 }
 $("open-notifications").onclick = () => {
+  document.body.classList.remove("more");
   notificationHistory();
   $("notification-dialog").showModal();
 };
