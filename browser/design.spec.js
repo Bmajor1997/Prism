@@ -629,3 +629,55 @@ test("Google consent form submits only the selected service and clears the clien
     "synthetic-google-secret",
   );
 });
+
+test("Marketing Analytics separates mapped GA4 and Search Console totals", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.directory = {
+    enabled: true,
+    accounts: ["googleAnalytics", "googleSearch"].map((provider) => ({
+      id: provider,
+      label: "Traffic",
+      provider,
+      revision: 1,
+      resources: [{ name: "Website", resource: "12", available: 1 }],
+      mappings: [{ scope: "relish", resource: "12" }],
+    })),
+  };
+  state.googleActivity = state.directory.accounts.map((a) => ({
+    account: a.id,
+    resource: "12",
+    scope: "relish",
+    month: "2026-06",
+    synced: Date.parse("2026-06-30T18:00:00Z"),
+    metrics:
+      a.provider === "googleAnalytics"
+        ? {
+            activeUsers: 105,
+            sessions: 126,
+            engagedSessions: 83,
+            screenPageViews: 320,
+            eventCount: 543,
+            keyEvents: 2.5,
+          }
+        : { clicks: 10, impressions: 200, ctr: 0.05, position: 2.3 },
+  }));
+  await open(
+    page,
+    state,
+    "#page=Marketing&section=Marketing+Analytics&product=relish",
+  );
+  await expect(
+    page.getByRole("heading", { name: "GA4 · Website" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Search Console · Website" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".activity-counts").filter({ hasText: "CTR" }),
+  ).toContainText("5%");
+  await expect(
+    page.locator(".activity-counts").filter({ hasText: "Active users" }),
+  ).toContainText("105");
+});

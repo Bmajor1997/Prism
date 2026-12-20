@@ -189,7 +189,7 @@ export async function finishGoogle(
   if (!result.changes) throw Error("Account limit reached");
 }
 
-export async function googleDirectory(db, key, row, request, signal) {
+export async function googleAccess(db, key, row, request, signal) {
   const context = row.id + ":" + row.provider;
   let grant = JSON.parse(unseal(row.credential, key, context));
   if (grant.expires <= Date.now() + 60000) {
@@ -203,20 +203,25 @@ export async function googleDirectory(db, key, row, request, signal) {
     if (
       !db
         .prepare(
-          "UPDATE provider_accounts SET credential=? WHERE id=? AND claim=? AND revision=?",
+          "UPDATE provider_accounts SET credential=? WHERE id=? AND claim IS ? AND revision=? AND credential=?",
         )
         .run(
           seal(JSON.stringify(grant), key, context),
           row.id,
           row.claim,
           row.revision,
+          row.credential,
         ).changes
     )
       throw Error("Account changed");
   }
+  return grant.access;
+}
+export async function googleDirectory(db, key, row, request, signal) {
+  const access = await googleAccess(db, key, row, request, signal);
   if (row.provider !== "googleFirebase")
-    return discoverResources(row.provider, grant.access, request, signal);
-  const projects = await firebaseProjects(grant.access, request, signal);
+    return discoverResources(row.provider, access, request, signal);
+  const projects = await firebaseProjects(access, request, signal);
   return {
     resources: new Map(
       projects.map((p) => [

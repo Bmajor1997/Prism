@@ -88,6 +88,8 @@ CREATE TABLE posthog_activity(account TEXT NOT NULL,scope TEXT NOT NULL,resource
 attempt INTEGER NOT NULL,claim TEXT UNIQUE,synced INTEGER,error TEXT,people INTEGER,events INTEGER,views INTEGER,
 PRIMARY KEY(account,scope,resource,month),
 FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);`,
+    `ALTER TABLE posthog_activity RENAME TO provider_activity;
+ALTER TABLE provider_activity ADD COLUMN metrics TEXT;`,
   ];
   migrations.forEach((sql, i) => {
     if (

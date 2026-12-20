@@ -140,13 +140,22 @@ ${
 export function activityPanels(state, product, month, page) {
   const panels = [];
   for (const a of state.directory?.accounts || []) {
-    if (!["posthog", "posthogEU"].includes(a.provider)) continue;
+    const analytics = a.provider === "googleAnalytics",
+      search = a.provider === "googleSearch";
+    const google = analytics || search;
+    if (!google && !["posthog", "posthogEU"].includes(a.provider)) continue;
+    const service = analytics ? "GA4" : search ? "Search Console" : "PostHog";
+    const zone = analytics
+      ? "property time"
+      : search
+        ? "Pacific time · final data"
+        : "UTC";
     for (const m of a.mappings) {
       if ((product && m.scope !== product) || (page === "Products" && !product))
         continue;
       const r = a.resources.find((r) => r.resource === m.resource);
       if (!r) continue;
-      const p = state.posthog?.find(
+      const p = (google ? state.googleActivity : state.posthog)?.find(
         (p) =>
           p.account === a.id &&
           p.resource === m.resource &&
@@ -159,16 +168,42 @@ export function activityPanels(state, product, month, page) {
       const blocked = !state.directory.enabled || !r.available || a.error;
       const stale =
         p?.synced && (p.error || blocked || Date.now() - p.synced > 86400000);
-      panels.push(`<section class="panel" data-view="Analytics|Business analytics">
- <h3>PostHog ${a.provider === "posthogEU" ? "EU" : "US"} · ${esc(r.name)}</h3>
- <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} UTC · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
+      const metrics = p?.metrics;
+      const counts = !p?.synced
+        ? []
+        : analytics
+          ? [
+              ["Active users", metrics.activeUsers],
+              ["Sessions", metrics.sessions],
+              ["Engaged sessions", metrics.engagedSessions],
+              ["Views", metrics.screenPageViews],
+              ["Events", metrics.eventCount],
+              ["Key events", metrics.keyEvents],
+            ]
+          : search
+            ? [
+                ["Clicks", metrics.clicks],
+                ["Impressions", metrics.impressions],
+                [
+                  "CTR",
+                  metrics.ctr.toLocaleString(undefined, {
+                    style: "percent",
+                    maximumFractionDigits: 2,
+                  }),
+                ],
+                ["Average position", metrics.position],
+              ]
+            : [
+                ["Active people", p.people],
+                ["Events", p.events],
+                ["Page views", p.views],
+              ];
+      panels.push(`<section class="panel" data-view="Analytics|Business analytics|Marketing Analytics">
+ <h3>${service}${google ? "" : a.provider === "posthogEU" ? " EU" : " US"} · ${esc(r.name)}</h3>
+ <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} ${zone} · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
  ${
    p?.synced
-     ? `<dl class="activity-counts">${[
-         ["Active people", p.people],
-         ["Events", p.events],
-         ["Page views", p.views],
-       ]
+     ? `<dl class="activity-counts">${counts
          .map(
            ([label, n]) =>
              `<div><dt>${label}</dt><dd>${esc(n.toLocaleString())}</dd></div>`,
@@ -176,15 +211,15 @@ export function activityPanels(state, product, month, page) {
          .join("")}</dl>`
      : "<p>Activity unavailable for this month.</p>"
  }
- <p>Active people counts distinct PostHog person IDs with any event. Page views count $pageview events. Reports stay separate across projects and providers.</p>
+ <p>${analytics ? "GA4 reports active users and engaged sessions using the property’s definitions. Key events depend on property configuration." : search ? "Web search only. Click-through rate and average position come from Google. Recent days may be missing." : "Active people counts distinct PostHog person IDs with any event. Page views count $pageview events."} Reports stay separate across projects and providers.</p>
  ${p?.error ? `<p role="alert">${esc(p.error)}</p>` : ""}
  ${
    blocked
      ? "<p>Check project access and refresh discovery in Integrations.</p>"
-     : `<form data-form="posthog-activity">
+     : `<form data-form="${google ? "google" : "posthog"}-activity">
  ${field("account", a.id) + field("scope", m.scope) + field("resource", m.resource) + field("revision", a.revision) + field("month", month)}
- <label><input type="checkbox" name="consent" value="aggregate" required> Authorize one aggregate query using PostHog quota. Provider charges may apply.</label>
- <button>Refresh PostHog activity</button><small>Requires query:read · One request per account every five minutes</small></form>`
+ <label><input type="checkbox" name="consent" value="aggregate" required> Authorize one aggregate query using ${service} quota. Provider charges may apply.</label>
+ <button>Refresh ${service} activity</button><small>${google ? "Read-only" : "Requires query:read"} · One request per account every five minutes</small></form>`
  }
  </section>`);
     }

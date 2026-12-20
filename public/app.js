@@ -996,6 +996,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     );
   }
   if (page === "Marketing") {
+    html += activityPanels(state, product, month, page);
     html += panel(
       "Marketing Analytics",
       "Campaign progress",
@@ -1005,7 +1006,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
             `<p>${status} · ${campaigns.filter((c) => c.status === status).length}</p>`,
         )
         .join("") +
-        "<p>Audience acquisition and conversion tracking are disconnected.</p>",
+        "<p>Campaign status alone does not establish conversion attribution.</p>",
     );
   }
   if (page === "Products" && product) {
