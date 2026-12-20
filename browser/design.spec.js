@@ -587,3 +587,45 @@ test("Google callback clears the address bar and exchanges one code only with Pr
   await expect(page.getByRole("status")).toHaveText(/could not be saved/);
   expect(requests.length).toBe(1);
 });
+
+test("Google consent form submits only the selected service and clears the client secret after rejection", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.directory = {
+    enabled: true,
+    accounts: [],
+    providers: [
+      {
+        id: "googleAnalytics",
+        name: "Google Analytics",
+        permission: "analytics.readonly",
+      },
+      {
+        id: "googleCloud",
+        name: "Google Cloud",
+        permission: "cloud-platform.read-only",
+      },
+    ],
+  };
+  let sent;
+  await page.route("**/api/google/start", (r) => {
+    sent = r.request().postDataJSON();
+    return r.fulfill({ status: 400, json: {} });
+  });
+  await open(page, state, "#page=Integrations&section=Accounts");
+  await page.getByText("Authorize Google Analytics", { exact: true }).click();
+  const form = page.locator('form[data-form="google/start"]:visible');
+  await form.getByLabel("Account label").fill("Traffic");
+  await form
+    .getByLabel("Google client ID")
+    .fill("mock-analytics.apps.googleusercontent.com");
+  const secret = form.getByLabel("Google client secret");
+  await secret.fill("synthetic-google-secret");
+  await form.getByRole("button").click();
+  await expect.poll(() => sent?.provider).toBe("googleAnalytics");
+  await expect(secret).toHaveValue("");
+  await expect(page.locator("body")).not.toContainText(
+    "synthetic-google-secret",
+  );
+});

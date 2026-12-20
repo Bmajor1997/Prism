@@ -142,3 +142,123 @@ test("expired state, missing scope, absent refresh token and revoked sessions ne
     db.close();
   }
 });
+
+test("Google services request separate scopes and constrain discovery to the authorized API", async () => {
+  const samples = [
+    [
+      "googleAnalytics",
+      "analytics.readonly",
+      "analyticsadmin.googleapis.com",
+      {
+        accountSummaries: [
+          {
+            propertySummaries: [
+              { property: "properties/344", displayName: "Website" },
+            ],
+          },
+        ],
+      },
+      "Website",
+    ],
+    [
+      "googleCloud",
+      "cloud-platform.read-only",
+      "cloudresourcemanager.googleapis.com",
+      {
+        projects: [
+          { projectId: "first-project", state: "ACTIVE" },
+          { projectId: "other-project", state: "DELETE_REQUESTED" },
+        ],
+      },
+      "first-project",
+    ],
+    [
+      "googleSearch",
+      "webmasters.readonly",
+      "www.googleapis.com",
+      {
+        siteEntry: [
+          { siteUrl: "sc-domain:example.org", permissionLevel: "siteOwner" },
+          {
+            siteUrl: "https://other.example.org/",
+            permissionLevel: "siteUnverifiedUser",
+          },
+        ],
+      },
+      "sc-domain:example.org",
+    ],
+  ];
+  for (const [provider, permission, host, payload, expected] of samples) {
+    const db = new DatabaseSync(":memory:");
+    migrate(db);
+    const auth = new URL(
+      startGoogle(key, session, redirect, { ...input, provider }),
+    );
+    const scope = "https://www.googleapis.com/auth/" + permission;
+    assert.equal(auth.searchParams.get("scope"), scope);
+    await finishGoogle(
+      db,
+      key,
+      session,
+      redirect,
+      { state: auth.searchParams.get("state"), code: "fake" },
+      () => true,
+      async () => Response.json({ ...tokens, scope, expires_in: 3600 }),
+    );
+    let pages = 0;
+    await syncNext(db, key, {
+      request: async (endpoint, opts) => {
+        const url = new URL(endpoint);
+        assert.equal(url.hostname, host);
+        assert.equal(opts.redirect, "error");
+        assert.equal(
+          opts.headers.Authorization,
+          "Bearer " + tokens.access_token,
+        );
+        pages++;
+        if (provider !== "googleSearch") {
+          if (pages === 1)
+            return Response.json({
+              nextPageToken: "https://other.invalid/page",
+            });
+          assert.equal(
+            url.searchParams.get("pageToken"),
+            "https://other.invalid/page",
+          );
+        }
+        return Response.json(payload);
+      },
+    });
+    const [account] = directory(db, key).accounts;
+    assert.equal(account.provider, provider);
+    assert.equal(account.error, null);
+    assert.deepEqual(
+      account.resources.map((r) => r.name),
+      [expected],
+    );
+    assert.equal(pages, provider === "googleSearch" ? 1 : 2);
+    assert.throws(() =>
+      changeAccount(db, key, {
+        action: "connect",
+        provider,
+        label: "Key",
+        secret: "generic-test-token",
+        minutes: 60,
+      }),
+    );
+    changeAccount(db, key, {
+      ...account,
+      action: "map",
+      resource: account.resources[0].resource,
+      scope: "",
+    });
+    assert.equal(directory(db, key).accounts[0].mappings[0].scope, "");
+    await syncNext(db, key, {
+      clock: () => account.due,
+      request: async () => Response.json({ error: { message: "malformed" } }),
+    });
+    assert.ok(directory(db, key).accounts[0].error);
+    assert.equal(directory(db, key).accounts[0].resources[0].available, 1);
+    db.close();
+  }
+});

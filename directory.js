@@ -1,4 +1,4 @@
-import { googleDirectory } from "./google.js";
+import { googleDirectory, googleServices } from "./google.js";
 import { boundedJSON } from "./provider-response.js";
 export { boundedJSON };
 import { refreshDirectoryAlerts } from "./notifications.js";
@@ -8,11 +8,12 @@ import { validRepository } from "./github.js";
 
 // Only these fixed, read-only endpoints receive credentials. Pagination never follows a supplied URL.
 const adapters = {
-  googleFirebase: [
-    null,
-    "Google · Firebase",
-    "Read-only project discovery with renewable Google access",
-  ],
+  ...Object.fromEntries(
+    Object.entries(googleServices).map(([id, [name, description, scope]]) => [
+      id,
+      [null, name, description + " · " + scope],
+    ]),
+  ),
   github: [
     "https://api.github.com/user/repos",
     "GitHub",
@@ -127,7 +128,7 @@ export function changeAccount(db, key, input, now = Date.now()) {
     if (action === "connect") {
       if (
         typeof provider !== "string" ||
-        provider === "googleFirebase" ||
+        Object.hasOwn(googleServices, provider) ||
         !Object.hasOwn(adapters, provider) ||
         typeof label !== "string" ||
         !label.trim() ||
@@ -175,7 +176,7 @@ export function changeAccount(db, key, input, now = Date.now()) {
       } else if (action === "disconnect") {
         db.prepare("DELETE FROM provider_accounts WHERE id=?").run(id);
       } else if (action === "rotate") {
-        if (row.provider === "googleFirebase")
+        if (Object.hasOwn(googleServices, row.provider))
           throw Error("Use Google authorization");
         db.prepare("DELETE FROM directory_runs WHERE account=?").run(id);
         // A replacement token may belong to another organization. Require explicit remapping.
@@ -373,17 +374,16 @@ export async function syncNext(
   activeRuns.set(claim, controller);
   signal = AbortSignal.any([signal, controller.signal]);
   try {
-    const { resources, remaining } =
-      row.provider === "googleFirebase"
-        ? await googleDirectory(db, key, row, request, signal)
-        : await discover(
-            db,
-            row,
-            unseal(row.credential, key, row.id + ":" + row.provider),
-            request,
-            signal,
-            clock,
-          );
+    const { resources, remaining } = Object.hasOwn(googleServices, row.provider)
+      ? await googleDirectory(db, key, row, request, signal)
+      : await discover(
+          db,
+          row,
+          unseal(row.credential, key, row.id + ":" + row.provider),
+          request,
+          signal,
+          clock,
+        );
     signal.throwIfAborted();
     db.exec("BEGIN IMMEDIATE");
     try {
