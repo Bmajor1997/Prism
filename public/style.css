@@ -1867,3 +1867,22 @@ dialog[open],
     height: 260px;
   }
 }
+
+.activity-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--md);
+  padding-block: var(--md);
+  border-block: var(--edge);
+  overflow-wrap: anywhere;
+}
+.activity-counts dt {
+  color: var(--sub);
+  font-size: var(--type-body);
+}
+.activity-counts dd {
+  font-weight: 600;
+  margin: 4px 0 0;
+  font-size: var(--type-secondary);
+  font-variant-numeric: tabular-nums;
+}

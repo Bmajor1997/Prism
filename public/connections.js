@@ -123,3 +123,58 @@ export function connections(state, page, product) {
   );
   return `<section class="panel" data-view="${target}"><h3>Linked resources</h3>${rows.join("") || "<p>No resources linked here.</p>"}<button data-service="Accounts">Manage accounts</button></section>`;
 }
+
+export function activityPanels(state, product, month, page) {
+  const panels = [];
+  for (const a of state.directory?.accounts || []) {
+    if (!["posthog", "posthogEU"].includes(a.provider)) continue;
+    for (const m of a.mappings) {
+      if ((product && m.scope !== product) || (page === "Products" && !product))
+        continue;
+      const r = a.resources.find((r) => r.resource === m.resource);
+      if (!r) continue;
+      const p = state.posthog?.find(
+        (p) =>
+          p.account === a.id &&
+          p.resource === m.resource &&
+          p.scope === m.scope &&
+          p.month === month,
+      );
+      const owner = m.scope
+        ? state.products.find((x) => x.id === m.scope)?.name
+        : "Business-wide";
+      const blocked = !state.directory.enabled || !r.available || a.error;
+      const stale =
+        p?.synced && (p.error || blocked || Date.now() - p.synced > 86400000);
+      panels.push(`<section class="panel" data-view="Analytics|Business analytics">
+ <h3>PostHog ${a.provider === "posthogEU" ? "EU" : "US"} · ${esc(r.name)}</h3>
+ <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} UTC · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
+ ${
+   p?.synced
+     ? `<dl class="activity-counts">${[
+         ["Active people", p.people],
+         ["Events", p.events],
+         ["Page views", p.views],
+       ]
+         .map(
+           ([label, n]) =>
+             `<div><dt>${label}</dt><dd>${esc(n.toLocaleString())}</dd></div>`,
+         )
+         .join("")}</dl>`
+     : "<p>Activity unavailable for this month.</p>"
+ }
+ <p>Active people counts distinct PostHog person IDs with any event. Page views count $pageview events. Reports stay separate across projects and providers.</p>
+ ${p?.error ? `<p role="alert">${esc(p.error)}</p>` : ""}
+ ${
+   blocked
+     ? "<p>Check project access and refresh discovery in Integrations.</p>"
+     : `<form data-form="posthog-activity">
+ ${field("account", a.id) + field("scope", m.scope) + field("resource", m.resource) + field("revision", a.revision) + field("month", month)}
+ <label><input type="checkbox" name="consent" value="aggregate" required> Authorize one aggregate query using PostHog quota. Provider charges may apply.</label>
+ <button>Refresh PostHog activity</button><small>Requires query:read · One request per account every five minutes</small></form>`
+ }
+ </section>`);
+    }
+  }
+  return panels.join("");
+}

@@ -33,3 +33,7 @@ Migration 26 stores the GitHub reset deadline per connected account. Discovery a
 ### Development notifications
 
 Successful snapshots record critical GitHub workflow failures by product and run. Success on that same run resolves the alert. Missing runs provide no recovery evidence. Repeated observations preserve dismissal and read status. The first release sample seeds history silently. Subsequent samples announce newly seen releases published since the previous snapshot, with five minutes of overlap for timing differences. Delayed or older releases and runs outside the sampled pages may be missed. Open the product's Development section for details. Notifications omit repository names, URLs and provider titles. Replacing or unlinking a repository retires active alerts while preserving the generic history.
+
+### PostHog aggregate reports
+
+Migration 27 links monthly counts to the exact account, assignment and project with cascading removal. The fixed regional query uses a half-open UTC interval ending at the next month or request time. Active people are distinct person IDs across all events. Page views count $pageview. No individual events, raw results or identity fields are stored. Empty or invalid responses retain prior counts. Unmapping fences late responses. Reports are manual and never combined with other analytics sources. Cohorts, retention, funnels, flags, replay and scheduled retrieval remain outstanding.

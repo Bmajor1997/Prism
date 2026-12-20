@@ -33,3 +33,9 @@ Choose a private backup destination outside the data directory and test restorat
 ### Optional automatic GitHub samples
 
 In Integrations → Accounts, discover a repository and map it directly to one product. In Integrations → GitHub, configure that product with the mapped repository. Choose Automatic GitHub refresh and save an interval of one, six or 24 hours. The default is Off. The worker needs a running server and a configured vault. Each sample normally uses six GitHub API reads. Check the latest sync time after refreshing the page. On errors check account discovery, token permissions and GitHub rate limits. Turn the interval off to prevent future runs. Remapping requires a new opt-in. Public tokenless reads stay manual.
+
+### PostHog monthly activity
+
+Use a PostHog Cloud personal API key scoped to the intended projects with project read and query:read permissions. In Integrations → Accounts choose PostHog US or EU matching your project. Discover projects and map the correct project to a product or the business. Reconnecting clears prior mappings and reports.
+
+Choose the month in product Analytics or Intelligence → Business analytics. Check the region and project, authorize the aggregate query and click Refresh PostHog activity. Check counts against the same UTC interval in PostHog. One request per account per five minutes is allowed, subject to provider limits and plan charges. Disconnect in Accounts and revoke the key in PostHog. Automated checks use mocked responses. Live permissions, query compatibility and totals still require verification.

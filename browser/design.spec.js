@@ -467,3 +467,54 @@ test("automatic refresh targets the selected repository binding", async ({
   await page.getByRole("button", { name: "Save refresh schedule" }).click();
   await expect.poll(() => sent).toEqual({ ...binding, minutes: "360" });
 });
+
+test("PostHog activity requires explicit approval and stays within product and month", async ({
+  page,
+}) => {
+  const state = workspace();
+  const mapping = { account: "ac", resource: "12", scope: "relish" };
+  state.directory = {
+    enabled: true,
+    accounts: [
+      {
+        id: "ac",
+        provider: "posthogEU",
+        label: "Europe",
+        revision: 1,
+        resources: [{ name: "Relish activity", resource: "12", available: 1 }],
+        mappings: [mapping, { ...mapping, scope: "votic" }],
+      },
+    ],
+    providers: [{ id: "posthogEU", name: "PostHog EU" }],
+  };
+  state.posthog = [
+    {
+      ...mapping,
+      month: "2026-06",
+      synced: Date.parse("2026-06-30T18:00:00Z"),
+      people: 543,
+      events: 984,
+      views: 672,
+    },
+  ];
+  let sent;
+  await page.route("**/api/posthog-activity", (r) => {
+    sent = r.request().postDataJSON();
+    return r.fulfill({ json: {} });
+  });
+  await open(page, state, "#page=Products&product=relish&section=Analytics");
+  const button = page.getByRole("button", { name: "Refresh PostHog activity" });
+  await expect(page.getByText("543", { exact: true })).toBeVisible();
+  await button.click();
+  expect(sent).toBeUndefined();
+  await page.getByLabel(/Authorize one aggregate/).check();
+  await button.click();
+  await expect
+    .poll(() => sent)
+    .toEqual({
+      ...mapping,
+      month: "2026-06",
+      revision: "1",
+      consent: "aggregate",
+    });
+});
