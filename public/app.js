@@ -681,13 +681,19 @@ function render() {
         .join("") || "<p>No active integration alerts.</p>"
     }</section>`;
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
-    html += `<section data-view="Development|GitHub" class="panel"><h3>Development visibility</h3><p>Read-only public GitHub releases, pull requests, issues and workflow samples. Manual sync; five-minute cooldown after each attempt.</p><form data-form="integrations/github"><label>Product<select name="product">${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><button>Save repository</button></form>${(
+    const options = state.products
+      .map(
+        (p) =>
+          `<option value="${esc(p.id)}" ${p.id === product ? "selected" : ""}>${esc(p.name)}</option>`,
+      )
+      .join("");
+    html += `<section data-view="Development|GitHub" class="panel"><h3>Development visibility</h3><p>Read-only GitHub samples. Map a repository to a product in Accounts for authenticated access. Manual sync has a five-minute cooldown.</p><form data-form="integrations/github"><label>Product<select name="product">${options}</select></label><label>Repository access<select name="access"><option value="">Public · no token</option></select></label><label>GitHub repository<input name="repository" placeholder="owner/repository" required></label><p>Saving replaces this product’s development cache. For mapped repositories grant read access to Contents, Issues, Pull requests and Actions. Unlinking the mapping clears its cached activity.</p><button>Save repository</button></form>${(
       state.integrations || []
     )
       .filter((i) => !product || i.product === product)
       .map(
         (i) =>
-          `<article><h4>${esc(i.repository)}</h4><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync development activity</button></form></article>`,
+          `<article><h4>${esc(i.repository)}</h4><p>${esc(state.products.find((p) => p.id === i.product)?.name)} · ${i.account ? "Mapped account" : "Public"}</p><p>${esc(i.error || (i.last_sync ? "Last synced: " + i.last_sync : "Not synchronized"))}</p><form data-form="integrations/sync"><input type="hidden" name="product" value="${esc(i.product)}"><button>Sync development activity</button></form></article>`,
       )
       .join("")}${(state.events || [])
       .filter((e) => !product || e.product === product)
@@ -1169,6 +1175,7 @@ function render() {
       continue;
     if (["audience/template", "audience/edit"].includes(form.dataset.form))
       bindEmailPreview(form);
+    if (form.dataset.form === "integrations/github") bindRepository(form);
     const title = editors[form.dataset.form];
     if (title) editor(form, title);
   }
@@ -1485,6 +1492,15 @@ function render() {
             delete data.amount;
           }
           try {
+            if (f.dataset.form === "integrations/github") {
+              if (data.access) {
+                const choice =
+                  f.elements.namedItem("access").selectedOptions[0];
+                data.account = choice.dataset.account;
+                data.resource = choice.dataset.resource;
+              }
+              delete data.access;
+            }
             if (f.dataset.form === "campaign-brief")
               data.budget = data.budget === "" ? null : Number(data.budget);
             if (f.dataset.form === "content-status" && data.scheduled)
@@ -1847,4 +1863,39 @@ function bindEmailPreview(form) {
   }
   form.addEventListener("input", render);
   render();
+}
+
+function bindRepository(form) {
+  const product = form.elements.namedItem("product"),
+    access = form.elements.namedItem("access"),
+    repo = form.elements.namedItem("repository");
+  const refresh = () => {
+    access.replaceChildren(new Option("Public · no token", ""));
+    repo.readOnly = false;
+    repo.value = "";
+    if (!state.directory?.enabled) return;
+    for (const a of state.directory.accounts) {
+      if (a.provider !== "github") continue;
+      for (const m of a.mappings) {
+        if (!m.scope || m.scope !== product.value) continue;
+        const resource = a.resources.find(
+          (r) => r.resource === m.resource && r.available,
+        );
+        if (!resource) continue;
+        const choice = new Option(
+          a.label + " · " + resource.name,
+          resource.name,
+        );
+        choice.dataset.account = a.id;
+        choice.dataset.resource = m.resource;
+        access.add(choice);
+      }
+    }
+  };
+  product.onchange = refresh;
+  access.onchange = () => {
+    repo.readOnly = !!access.value;
+    repo.value = access.value;
+  };
+  refresh();
 }

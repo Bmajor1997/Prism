@@ -342,3 +342,38 @@ test("directory alert opens account management with product context", async ({
   ).toBeVisible();
   await expect(page.locator("#product")).toHaveValue("relish");
 });
+
+test("GitHub editor only offers repositories mapped to the selected product", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.directory = {
+    enabled: true,
+    providers: [{ id: "github", name: "GitHub", permission: "Metadata read" }],
+    accounts: [
+      {
+        id: "connection",
+        label: "Engineering",
+        provider: "github",
+        resources: [{ name: "owner/private", resource: "45", available: 1 }],
+        mappings: [{ scope: "relish", resource: "45" }],
+      },
+    ],
+  };
+  await open(page, state, "#page=Integrations&section=GitHub");
+  await page.getByRole("button", { name: "Configure repository" }).click();
+  const dialog = page.getByRole("dialog", { name: "Configure repository" });
+  await dialog
+    .getByRole("combobox", { name: "Product", exact: true })
+    .selectOption("relish");
+  const access = dialog.getByLabel("Repository access");
+  await access.selectOption("owner/private");
+  await expect(dialog.getByLabel("GitHub repository")).toHaveValue(
+    "owner/private",
+  );
+  await dialog
+    .getByRole("combobox", { name: "Product", exact: true })
+    .selectOption("votic");
+  await expect(access.locator("option")).toHaveCount(1);
+  await expect(dialog.getByLabel("GitHub repository")).toHaveValue("");
+});
