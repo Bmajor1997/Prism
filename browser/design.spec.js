@@ -199,3 +199,29 @@ test("pending and failed unlock", async ({ page }, info) => {
   await expect(page.locator("#status")).toContainText("Unable");
   await page.screenshot({ path: info.outputPath("error.png") });
 });
+
+test("feedback inbox combines search, status and priority in either order", async ({
+  page,
+}) => {
+  const state = workspace();
+  state.feedback.push({
+    ...state.feedback[0],
+    id: "closed",
+    title: "Archived keyboard issue",
+    priority: "urgent",
+    status: "resolved",
+  });
+  await open(page, state, "#page=Products&section=Feedback&product=relish");
+  const inbox = page.locator("#feedback-filter");
+  const visible = page.locator(".feedback-item:visible h4");
+  await inbox.selectOption("open");
+  await page.getByPlaceholder("Search feedback").fill("keyboard");
+  await expect(visible).toHaveText(["Keyboard shortcuts"]);
+  await page.getByLabel("Filter feedback by priorities").selectOption("urgent");
+  await expect(visible).toHaveCount(0);
+  await inbox.selectOption("all");
+  await expect(visible).toHaveText(["Archived keyboard issue"]);
+  await page.getByPlaceholder("Search feedback").fill("missing");
+  await inbox.selectOption("resolved");
+  await expect(page.getByText("No matching feedback.")).toBeVisible();
+});

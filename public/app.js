@@ -1341,21 +1341,6 @@ function render() {
       encodeURIComponent(product),
   );
 
-  if ($("feedback-filter"))
-    $("feedback-filter").onchange = (e) =>
-      document.querySelectorAll(".feedback-item").forEach((item) => {
-        const choice = e.target.value;
-        item.hidden = !(
-          choice === "all" ||
-          (choice === "open" && item.dataset.feedbackStatus !== "resolved") ||
-          (choice === "resolved" &&
-            item.dataset.feedbackStatus === "resolved") ||
-          (choice === "urgent" &&
-            item.dataset.feedbackPriority === "urgent" &&
-            item.dataset.feedbackStatus !== "resolved")
-        );
-      });
-
   document.querySelectorAll("[data-export]").forEach(
     (button) =>
       (button.onclick = async () => {

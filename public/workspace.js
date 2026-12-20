@@ -149,7 +149,13 @@ export function marketingSummary(campaigns, items) {
  }<button data-section="Content calendar">Content calendar →</button></section></div><small>Planning only · Publishing and delivery are disconnected.</small>`;
 }
 
-export function filterList(container, items, label, keys) {
+export function filterList(
+  container,
+  items,
+  label,
+  keys,
+  matches = () => true,
+) {
   if (!container || !items.length) return;
   const controls = document.createElement("div");
   controls.className = "filters";
@@ -178,6 +184,7 @@ export function filterList(container, items, label, keys) {
     items.forEach(
       (item, i) =>
         (item.hidden =
+          !matches(item) ||
           !strings[i].includes(query.value.trim().toLowerCase()) ||
           selectors.some(
             ({ key, select }) =>
@@ -199,11 +206,31 @@ export function bindWorkspace(root, go, page) {
     .querySelectorAll("[data-section]")
     .forEach((b) => (b.onclick = () => go(page, b.dataset.section)));
   const feedback = [...root.querySelectorAll(".feedback-item")];
-  filterList(feedback[0]?.parentElement, feedback, "feedback", [
-    ["feedbackStatus", "statuses"],
-    ["feedbackPriority", "priorities"],
-    ["type", "types"],
-  ]);
+  const inbox = $("feedback-filter");
+  const feedbackControls = filterList(
+    feedback[0]?.parentElement,
+    feedback,
+    "feedback",
+    [
+      ["feedbackStatus", "statuses"],
+      ["feedbackPriority", "priorities"],
+      ["type", "types"],
+    ],
+    ({ dataset }) => {
+      const resolved = dataset.feedbackStatus === "resolved";
+      switch (inbox.value) {
+        case "open":
+          return !resolved;
+        case "urgent":
+          return !resolved && dataset.feedbackPriority === "urgent";
+        case "resolved":
+          return resolved;
+        default:
+          return true;
+      }
+    },
+  );
+  if (feedbackControls) inbox.onchange = feedbackControls.oninput;
   const research = [...root.querySelectorAll(".research-note")];
   filterList(research[0]?.parentElement, research, "research", [
     ["kind", "categories"],
