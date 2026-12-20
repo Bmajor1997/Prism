@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { notify } from "./notifications.js";
 const text = (v, max) => typeof v === "string" && v.length <= max;
 function alert(db, row) {
@@ -13,7 +13,7 @@ function alert(db, row) {
     );
   else db.prepare("UPDATE notifications SET active=0 WHERE key=?").run(key);
 }
-export function createFeedback(db, v) {
+function insertFeedback(db, v, id) {
   if (
     !["bug", "feature", "support", "review"].includes(v.type) ||
     !["low", "normal", "high", "urgent"].includes(v.priority) ||
@@ -24,23 +24,63 @@ export function createFeedback(db, v) {
     !text(v.source, 300)
   )
     throw Error("Invalid feedback");
-  const id = randomUUID(),
-    now = new Date().toISOString();
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO feedback VALUES (?,?,?,?,?,?,?,?,?,?)").run(
+    id,
+    v.product,
+    v.type,
+    v.title.trim(),
+    v.body,
+    v.priority,
+    "open",
+    v.source,
+    now,
+    now,
+  );
+  alert(db, { ...v, id, status: "open" });
+}
+export function importFeedback(db, { product, source, records }) {
+  if (
+    !text(product, 128) ||
+    !text(source, 64) ||
+    !source.trim() ||
+    !Array.isArray(records) ||
+    !records.length ||
+    records.length > 50
+  )
+    throw Error("Invalid import");
+  let inserted = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.prepare("INSERT INTO feedback VALUES (?,?,?,?,?,?,?,?,?,?)").run(
-      id,
-      v.product,
-      v.type,
-      v.title.trim(),
-      v.body,
-      v.priority,
-      "open",
-      v.source,
-      now,
-      now,
+    for (const row of records) {
+      if (!text(row?.id, 160) || !row.id.trim())
+        throw Error("Missing external reference");
+      const key = JSON.stringify([product, source.trim(), row.id.trim()]);
+      const id = "import-" + createHash("sha256").update(key).digest("hex");
+      if (db.prepare("SELECT 1 FROM feedback WHERE id=?").get(id)) continue;
+      insertFeedback(
+        db,
+        { ...row, product, source: source.trim() + " · " + row.id.trim() },
+        id,
+      );
+      inserted++;
+    }
+    db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+      "/api/feedback/import",
+      new Date().toISOString(),
     );
-    alert(db, { ...v, id, status: "open" });
+    db.exec("COMMIT");
+    return { inserted, skipped: records.length - inserted };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+export function createFeedback(db, v) {
+  const id = randomUUID();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    insertFeedback(db, v, id);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
