@@ -1,5 +1,5 @@
 import { bindStatement } from "./statements.js";
-import { connections } from "./connections.js";
+import { connections, activityPanels } from "./connections.js";
 document.addEventListener(
   "error",
   (event) => {
@@ -615,6 +615,8 @@ function render() {
           `<article class="card">${a[0]}<strong class="${a[1] === "Unavailable" ? "na" : a[1].startsWith("-") ? "loss" : ""}">${a[1]}</strong><small>${a[2]}</small></article>`,
       )
       .join("")}</div>${revenueChart(state.entries, product, month)}`;
+    if (page === "Intelligence" || page === "Products")
+      html += activityPanels(state, product, month, page);
     if (page === "Home" || (page === "Products" && !product)) html += products;
     if (page === "Finance")
       html += `<section data-view="Revenue|Expenses" class="panel"><h3>Record revenue or expense</h3>${entryForm}<div class="ledger-tools"><label>Ledger dates<select id="ledger-scope"><option>All dates</option><option>Reporting month</option></select></label></div><table id="ledger"><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr data-kind="${esc(r.kind)}" data-date="${esc(r.date)}"><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
