@@ -39,3 +39,9 @@ In Integrations → Accounts, discover a repository and map it directly to one p
 In Integrations → Firebase, choose a product. Use a short-lived Google OAuth access token with firebase.readonly and project list/read access. Select Find Firebase projects. Pick an active ID from the project field or enter an ID if listing is restricted. Confirm the product and ID before saving, then select Sync Firebase and check the status and last sync. Refresh expired access by saving a replacement token. Discovery sends the token to the authenticated Prism server and Google. Only saving stores it in the configured vault.
 
 Under Disconnect Firebase, confirm the project and remove the connection to clear the active record and cached metadata. Backups follow their own retention policy. Revoke Google access separately. Listing and reading metadata use Google API quota. No resources, exports or billing are enabled. Renewable OAuth and monitoring reports remain unavailable.
+
+### PostHog monthly activity
+
+Use a PostHog Cloud personal API key scoped to the intended projects with project read and query:read permissions. In Integrations → Accounts choose PostHog US or EU matching your project. Discover projects and map the correct project to a product or the business. Reconnecting clears prior mappings and reports.
+
+Choose the month in product Analytics or Intelligence → Business analytics. Check the region and project, authorize the aggregate query and click Refresh PostHog activity. Check counts against the same UTC interval in PostHog. One request per account per five minutes is allowed, subject to provider limits and plan charges. Disconnect in Accounts and revoke the key in PostHog. Automated checks use mocked responses. Live permissions, query compatibility and totals still require verification.

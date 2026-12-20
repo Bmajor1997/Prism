@@ -37,3 +37,7 @@ Successful snapshots record critical GitHub workflow failures by product and run
 ### Firebase Management API
 
 Discovery requests at most ten 100-project pages with one 15-second deadline. The cursor is a parameter on the fixed Google endpoint. Only active project identifiers and labels return to the browser. Each saved credential has a revision derived from its randomized sealed value. Removal checks this revision and the product and project, preventing stale disconnects after replacement. The original manual metadata sync continues to check that its credential is current before writing.
+
+### PostHog aggregate reports
+
+Migration 27 links monthly counts to the exact account, assignment and project with cascading removal. The fixed regional query uses a half-open UTC interval ending at the next month or request time. Active people are distinct person IDs across all events. Page views count $pageview. No individual events, raw results or identity fields are stored. Empty or invalid responses retain prior counts. Unmapping fences late responses. Reports are manual and never combined with other analytics sources. Cohorts, retention, funnels, flags, replay and scheduled retrieval remain outstanding.

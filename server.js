@@ -1,5 +1,6 @@
 import { workspaceLimiter } from "./auth-limits.js";
 import { history as timelineHistory, saveTimeline } from "./timeline.js";
+import { activityReports, refreshActivity } from "./posthog.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -474,6 +475,7 @@ const server = http.createServer(async (req, res) => {
               : null,
             products,
             directory: directory(db, vault),
+            posthog: activityReports(db),
             notifications: db
               .prepare(
                 "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
@@ -599,7 +601,9 @@ const server = http.createServer(async (req, res) => {
           throw Error("Product not found");
         if (url.pathname === "/api/studio/timeline")
           return res.end(JSON.stringify(saveTimeline(db, v)));
-        if (url.pathname === "/api/provider-account") {
+        if (url.pathname === "/api/posthog-activity") {
+          await refreshActivity(db, vault, v);
+        } else if (url.pathname === "/api/provider-account") {
           changeAccount(db, vault, v);
           setImmediate(worker.tick);
         } else if (url.pathname === "/api/content-edit") {
