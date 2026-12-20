@@ -3,12 +3,45 @@ import { seal, unseal, digest } from "./security.js";
 import { firebaseProjects, validGoogleToken } from "./firebase.js";
 import { boundedJSON } from "./provider-response.js";
 
-const scope = "https://www.googleapis.com/auth/firebase.readonly";
+export const googleServices = {
+  googleFirebase: [
+    "Google · Firebase",
+    "Discover active Firebase projects",
+    "firebase.readonly",
+  ],
+  googleAnalytics: [
+    "Google Analytics",
+    "Discover GA4 properties",
+    "analytics.readonly",
+    "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+    "accountSummaries",
+  ],
+  googleSearch: [
+    "Search Console",
+    "Discover accessible sites",
+    "webmasters.readonly",
+    "https://www.googleapis.com/webmasters/v3/sites",
+    "siteEntry",
+  ],
+  googleCloud: [
+    "Google Cloud",
+    "Find visible projects. This scope permits broad read access across Cloud services.",
+    "cloud-platform.read-only",
+    "https://cloudresourcemanager.googleapis.com/v3/projects:search",
+    "projects",
+  ],
+};
+function scopeFor(provider) {
+  if (typeof provider !== "string" || !Object.hasOwn(googleServices, provider))
+    throw Error("Unsupported Google service");
+  return "https://www.googleapis.com/auth/" + googleServices[provider][2];
+}
 const pending = new Map();
 const nonce = () => randomBytes(32).toString("base64url");
 
 export function startGoogle(key, session, redirect, input, now = Date.now()) {
-  const { client, clientSecret, label } = input;
+  const { client, clientSecret, label, provider = "googleFirebase" } = input;
+  const scope = scopeFor(provider);
   if (
     !session ||
     !key ||
@@ -33,7 +66,13 @@ export function startGoogle(key, session, redirect, input, now = Date.now()) {
     redirect,
     expires: now + 600000,
     config: seal(
-      JSON.stringify({ client, clientSecret, verifier, label: label.trim() }),
+      JSON.stringify({
+        client,
+        clientSecret,
+        verifier,
+        provider,
+        label: label.trim(),
+      }),
       key,
       id,
     ),
@@ -76,12 +115,15 @@ async function exchange(config, params, signal, request) {
     data.expires_in < 60 ||
     data.expires_in > 86400 ||
     ((params.code || data.scope !== undefined) &&
-      !data.scope?.split(" ").includes(scope))
+      !data.scope
+        ?.split(" ")
+        .includes(scopeFor(config.provider ?? "googleFirebase")))
   )
     throw Error("Invalid Google authorization");
   const refresh = data.refresh_token ?? config.refresh;
   if (!validGoogleToken(refresh)) throw Error("Offline grant required");
   return {
+    provider: config.provider ?? "googleFirebase",
     client: config.client,
     clientSecret: config.clientSecret,
     refresh,
@@ -135,19 +177,20 @@ export async function finishGoogle(
   const result = db
     .prepare(
       `INSERT INTO provider_accounts(id,provider,label,credential,minutes,due)
- SELECT ?,'googleFirebase',?,?,1440,? WHERE (SELECT COUNT(*) FROM provider_accounts)<20`,
+ SELECT ?,?,?,?,1440,? WHERE (SELECT COUNT(*) FROM provider_accounts)<20`,
     )
     .run(
       account,
+      cfg.provider,
       cfg.label,
-      seal(JSON.stringify(grant), key, account + ":googleFirebase"),
+      seal(JSON.stringify(grant), key, account + ":" + cfg.provider),
       now,
     );
   if (!result.changes) throw Error("Account limit reached");
 }
 
 export async function googleDirectory(db, key, row, request, signal) {
-  const context = row.id + ":googleFirebase";
+  const context = row.id + ":" + row.provider;
   let grant = JSON.parse(unseal(row.credential, key, context));
   if (grant.expires <= Date.now() + 60000) {
     grant = await exchange(
@@ -171,6 +214,8 @@ export async function googleDirectory(db, key, row, request, signal) {
     )
       throw Error("Account changed");
   }
+  if (row.provider !== "googleFirebase")
+    return discoverResources(row.provider, grant.access, request, signal);
   const projects = await firebaseProjects(grant.access, request, signal);
   return {
     resources: new Map(
@@ -181,4 +226,88 @@ export async function googleDirectory(db, key, row, request, signal) {
     ),
     remaining: null,
   };
+}
+
+async function discoverResources(provider, token, request, signal) {
+  const [, , , endpoint, field] = googleServices[provider];
+  const resources = new Map(),
+    seen = new Set();
+  function add(id, name, detail) {
+    if (
+      !id ||
+      typeof name !== "string" ||
+      !name.trim() ||
+      name.length > 256 ||
+      id.includes(token) ||
+      name.includes(token) ||
+      resources.size >= 1000
+    )
+      throw Error("Invalid Google resource");
+    resources.set(id, { id, name, detail });
+  }
+  let cursor;
+  for (let i = 0; i < 10; i++) {
+    signal.throwIfAborted();
+    const url = new URL(endpoint);
+    if (provider !== "googleSearch") url.searchParams.set("pageSize", "100");
+    if (cursor) url.searchParams.set("pageToken", cursor);
+    const res = await request(url.href, {
+      headers: { Authorization: "Bearer " + token },
+      signal,
+      redirect: "error",
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw Error("Check service permissions");
+    }
+    const body = await boundedJSON(res);
+    if (body.error || typeof body !== "object" || Array.isArray(body))
+      throw Error("Invalid response");
+    const items = body[field] ?? [];
+    if (!Array.isArray(items)) throw Error("Invalid resources");
+    for (const item of items) {
+      if (provider === "googleAnalytics") {
+        const properties = item.propertySummaries ?? [];
+        if (!Array.isArray(properties)) throw Error("Invalid properties");
+        for (const property of properties) {
+          const id = /^properties\/(\d{1,25})$/.exec(property.property)?.[1];
+          add(id, property.displayName, "GA4 · " + id);
+        }
+      } else if (provider === "googleCloud") {
+        if (
+          typeof item.projectId !== "string" ||
+          !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(item.projectId)
+        )
+          throw Error("Invalid project");
+        if (item.state === "ACTIVE")
+          add(
+            item.projectId,
+            item.displayName || item.projectId,
+            "Project · " + item.projectId,
+          );
+      } else {
+        if (item.permissionLevel === "siteUnverifiedUser") continue;
+        if (
+          !["siteOwner", "siteFullUser", "siteRestrictedUser"].includes(
+            item.permissionLevel,
+          ) ||
+          typeof item.siteUrl !== "string" ||
+          !/^(sc-domain:|https?:\/\/)\S+$/.test(item.siteUrl)
+        )
+          throw Error("Invalid site");
+        add(digest(item.siteUrl), item.siteUrl, item.permissionLevel);
+      }
+    }
+    cursor = body.nextPageToken;
+    if (!cursor) return { resources, remaining: null };
+    if (
+      provider === "googleSearch" ||
+      typeof cursor !== "string" ||
+      cursor.length > 2048 ||
+      seen.has(cursor)
+    )
+      throw Error("Invalid pagination");
+    seen.add(cursor);
+  }
+  throw Error("Directory limit exceeded");
 }
