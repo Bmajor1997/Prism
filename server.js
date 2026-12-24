@@ -968,6 +968,9 @@ function shutdown() {
     accounts.db.close();
     process.exit(0);
   });
+  // A proxy may hold a connection that never carries a request. Give active
+  // requests time to finish, then drop the rest before supervisors force a kill.
+  setTimeout(() => server.closeAllConnections(), 5000).unref();
 }
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
