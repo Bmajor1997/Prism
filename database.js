@@ -94,6 +94,28 @@ ALTER TABLE provider_activity ADD COLUMN metrics TEXT;`,
 days INTEGER NOT NULL CHECK(days IN (1,7)),due INTEGER NOT NULL,expires INTEGER NOT NULL,
 PRIMARY KEY(account,scope,resource), FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
 CREATE INDEX report_due ON report_schedules(due);`,
+    // The ledger gains kinds and optional provider detail. Rows keep their keys.
+    `CREATE TABLE ledger_next(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,transaction_id TEXT NOT NULL,
+kind TEXT NOT NULL CHECK(kind IN ('revenue','refund','refund_reversal')),cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL,currency TEXT NOT NULL,basis TEXT NOT NULL,
+stream TEXT CHECK(stream IN ('subscription','one_time')),item TEXT,store TEXT,country TEXT,commission INTEGER,tax INTEGER,original_currency TEXT,original_amount REAL,
+PRIMARY KEY(product,event),UNIQUE(product,transaction_id,kind));
+INSERT INTO ledger_next(product,event,transaction_id,kind,cents,date,currency,basis) SELECT product,event,transaction_id,kind,cents,date,currency,basis FROM provider_ledger;
+DROP TABLE provider_ledger;
+ALTER TABLE ledger_next RENAME TO provider_ledger;
+CREATE INDEX ledger_product_date ON provider_ledger(product,date);
+CREATE TABLE subscription_events(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,type TEXT NOT NULL,at INTEGER NOT NULL,
+store TEXT NOT NULL,original_transaction TEXT NOT NULL,customer TEXT,plan TEXT NOT NULL,next_plan TEXT,period TEXT,cents INTEGER,
+purchased INTEGER,expires INTEGER,country TEXT,reason TEXT,family INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(product,event));
+CREATE INDEX subscription_event_time ON subscription_events(product,at);
+CREATE TABLE entry_details(entry TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,category TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',
+reference TEXT,original_currency TEXT NOT NULL DEFAULT 'USD',original_cents INTEGER NOT NULL,rate REAL NOT NULL DEFAULT 1,rate_source TEXT,campaign TEXT REFERENCES campaigns(id));
+CREATE UNIQUE INDEX entry_reference ON entry_details(reference) WHERE reference IS NOT NULL;
+CREATE TABLE exchange_rates(currency TEXT NOT NULL,date TEXT NOT NULL,usd REAL NOT NULL CHECK(usd>0),source TEXT NOT NULL,PRIMARY KEY(currency,date));
+CREATE TABLE revenue_basis(product TEXT PRIMARY KEY REFERENCES products(id),basis TEXT NOT NULL CHECK(basis IN ('manual','provider')));
+CREATE TABLE finance_plan(id INTEGER PRIMARY KEY CHECK(id=1),tax_bps INTEGER NOT NULL CHECK(tax_bps BETWEEN 0 AND 9000),cash INTEGER,cash_date TEXT);
+CREATE TABLE bank_lines(id TEXT PRIMARY KEY,account TEXT NOT NULL,date TEXT NOT NULL,description TEXT NOT NULL,cents INTEGER NOT NULL,currency TEXT NOT NULL,
+state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','payout','entry','ignored')),target_product TEXT,target TEXT,imported TEXT NOT NULL);
+CREATE INDEX bank_state_date ON bank_lines(state,date);`,
   ];
   migrations.forEach((sql, i) => {
     if (

@@ -1886,3 +1886,43 @@ dialog[open],
   font-size: var(--type-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+.insight-table,
+.insight-form {
+  margin-top: 1.25rem;
+}
+.insight-table summary h4 {
+  display: inline;
+}
+.insight .card {
+  padding: 1rem;
+}
+.insight th,
+.insight td {
+  white-space: nowrap;
+}
+.insight td {
+  overflow-wrap: normal;
+}
+.insight [data-csv] {
+  margin-top: 0.75rem;
+}
+.insight th[scope="row"] {
+  font-weight: 500;
+  text-align: left;
+}
+@media print {
+  aside,
+  header,
+  #tabs,
+  #tools,
+  #bottom,
+  #status,
+  button,
+  .insight-form {
+    display: none !important;
+  }
+  .table-scroll {
+    overflow: visible;
+  }
+}

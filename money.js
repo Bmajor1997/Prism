@@ -1,0 +1,96 @@
+import { validDate } from "./domain.js";
+export const validMonth = (m) =>
+  typeof m === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) && m >= "0002-01";
+export function shiftMonth(month, delta) {
+  const date = new Date(month + "-01T00:00:00Z");
+  date.setUTCMonth(date.getUTCMonth() + delta);
+  return date.toISOString().slice(0, 7);
+}
+export const monthStart = (month) => Date.parse(month + "-01T00:00:00Z");
+export const monthEnd = (month) => monthStart(shiftMonth(month, 1));
+export const bounded = (v, max) => typeof v === "string" && v.length <= max;
+export const required = (v, max) => bounded(v, max) && !!v.trim();
+export function safe(value) {
+  if (!Number.isSafeInteger(value)) throw Error("Amount exceeds safe cents");
+  return value;
+}
+// Decimal text to integer cents without passing through binary fractions.
+export function parseCents(value, { negative = false } = {}) {
+  let text = String(value ?? "")
+    .trim()
+    .replace(/[$€£\s]/g, "");
+  let sign = 1;
+  if (/^\(.*\)$/.test(text)) {
+    sign = -1;
+    text = text.slice(1, -1);
+  }
+  if (/^[-+]/.test(text)) {
+    if (text[0] === "-") sign *= -1;
+    text = text.slice(1);
+  }
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(text) || text.length > 18)
+    throw Error("Invalid amount");
+  const [whole, part = ""] = text.replaceAll(",", "").split(".");
+  const cents = sign * safe(Number(whole) * 100 + Number(part.padEnd(2, "0")));
+  if (cents < 0 && !negative) throw Error("Amount must not be negative");
+  return cents === 0 ? 0 : cents;
+}
+export const ratio = (a, b) =>
+  a === null || b === null || !(b > 0) ? null : a / b;
+export function transaction(db, action) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = action();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+// RFC 4180 records with a required header row. Unknown columns are ignored.
+export function parseCSV(text, columns, limit = 1000) {
+  if (!required(text, 262144)) throw Error("Provide CSV content");
+  const rows = [[]];
+  let cell = "",
+    quoted = false;
+  const source = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quoted) {
+      if (c === '"' && source[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (c === ",") {
+      rows.at(-1).push(cell);
+      cell = "";
+    } else if (c === "\n") {
+      rows.at(-1).push(cell.replace(/\r$/, ""));
+      cell = "";
+      rows.push([]);
+    } else cell += c;
+  }
+  if (quoted) throw Error("Unclosed quote in CSV");
+  rows.at(-1).push(cell.replace(/\r$/, ""));
+  const [header, ...body] = rows.filter((r) => r.some((c) => c.trim()));
+  const names = header.map((h) => h.trim().toLowerCase());
+  const missing = columns.filter((c) => !names.includes(c));
+  if (missing.length) throw Error("Missing CSV column: " + missing.join(", "));
+  if (!body.length || body.length > limit)
+    throw Error("Import between 1 and " + limit + " rows");
+  return body.map((r) =>
+    Object.fromEntries(names.map((n, i) => [n, (r[i] ?? "").trim()])),
+  );
+}
+export function csvDate(value) {
+  if (validDate(value)) return value;
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  const iso =
+    us && `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
+  if (!iso || !validDate(iso))
+    throw Error("Use YYYY-MM-DD or MM/DD/YYYY dates");
+  return iso;
+}

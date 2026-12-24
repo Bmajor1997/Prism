@@ -56,7 +56,8 @@ async function api(path, body) {
   });
   // Drop all cached records, open dialogs and pending UI work on expiry.
   // Only reset an unlocked page. Hosted mode probes state before sign-in.
-  if (r.status === 401 && $("login").hidden) {
+  // Supplementary reports leave this decision to the workspace state request.
+  if (r.status === 401 && $("login").hidden && !path.startsWith("view?")) {
     document.body.hidden = true;
     location.reload();
     throw Error("Session expired. Unlock the workspace again.");
@@ -67,8 +68,14 @@ async function api(path, body) {
     );
   if (r.status === 429)
     throw Error("Request limit reached. Wait before retrying.");
-  if (!r.ok)
-    throw Error("Unable to save or load. Verify your token and input.");
+  if (!r.ok) {
+    const detail = /^(view|action)\b/.test(path)
+      ? await r.json().catch(() => null)
+      : null;
+    throw Error(
+      detail?.error || "Unable to save or load. Verify your token and input.",
+    );
+  }
   return r.json();
 }
 async function load(initial) {
@@ -181,6 +188,7 @@ const sections = {
     "Product health",
     "Feedback",
     "Infrastructure",
+    "Profitability",
   ],
   Finance: [
     "Overview",
@@ -192,6 +200,10 @@ const sections = {
     "Budgets",
     "Shared allocation",
     "Financial reports",
+    "Profitability",
+    "Planning",
+    "Records & imports",
+    "Reconciliation",
   ],
   Marketing: [
     "Overview",
@@ -223,6 +235,33 @@ const sections = {
   ],
   Integrations: ["Directory", "Accounts", "RevenueCat", "GitHub", "Firebase"],
 };
+// Server-calculated reports by workspace tab.
+const reports = {
+  Products: { Profitability: "finance-profit", Subscriptions: "subscriptions" },
+  Finance: {
+    Subscriptions: "subscriptions",
+    Profitability: "finance-profit",
+    Planning: "finance-planning",
+    "Records & imports": "finance-records",
+    Reconciliation: "finance-bank",
+  },
+};
+const reportNames = {
+  "finance-profit": "Profitability",
+  "finance-planning": "Forecasts and scenarios",
+  "finance-records": "Records, budgets and imports",
+  "finance-bank": "Bank and payout reconciliation",
+  subscriptions: "Subscription intelligence",
+};
+function reportPanels(product) {
+  if (page === "Products" && !product) return "";
+  return Object.entries(reports[page] || {})
+    .map(
+      ([tab, name]) =>
+        `<section class="panel insight" data-view="${esc(tab)}" data-insight="${name}"><h3>${reportNames[name]}</h3><div class="insight-output">Loading report…</div></section>`,
+    )
+    .join("");
+}
 function go(next, tab = lastView.get(next) || "") {
   if (next === "Marketing" && tab === "Marketing Studio") return go("Studio");
   page = next;
@@ -486,6 +525,18 @@ function showView() {
   for (const panel of $("content").children)
     panel.hidden =
       !!view && !(panel.dataset.view || names[0]).split("|").includes(view);
+  if ($("content").querySelector("[data-insight]:not([hidden], [data-loaded])"))
+    import("./insight.js")
+      .then(({ mount }) =>
+        mount($("content"), {
+          api,
+          product: $("product").value,
+          month: $("month").value,
+          reload: load,
+          status: (text) => ($("status").textContent = text),
+        }),
+      )
+      .catch(() => {});
 }
 let renderGeneration = 0;
 function bindReport(buttonId, outputId, path) {
@@ -1106,7 +1157,8 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       scoped(state.creativeProjects).length + " saved",
     );
   }
-  $("content").innerHTML = html + connections(state, page, product);
+  $("content").innerHTML =
+    html + connections(state, page, product) + reportPanels(product);
   bindStatement(api, month, product, money);
   if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {

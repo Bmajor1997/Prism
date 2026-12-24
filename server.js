@@ -86,6 +86,7 @@ import {
   scheduleRepository,
   syncDueRepository,
 } from "./repository.js";
+import { actions, readView } from "./views.js";
 import http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -469,6 +470,14 @@ const server = http.createServer(async (req, res) => {
             ),
           ),
         );
+      if (req.method === "GET" && url.pathname === "/api/view")
+        try {
+          return res.end(JSON.stringify(readView(db, url.searchParams)));
+        } catch (e) {
+          if (e.constructor !== Error || e.code) throw e;
+          res.writeHead(400);
+          return res.end(JSON.stringify({ error: e.message }));
+        }
       if (req.method === "GET" && url.pathname === "/api/state") {
         refreshHealth(db);
         const products = db.prepare("SELECT * FROM products").all();
@@ -601,9 +610,11 @@ const server = http.createServer(async (req, res) => {
               ? 2900000
               : url.pathname === "/api/studio/timeline"
                 ? 32000
-                : url.pathname === "/api/feedback/import"
-                  ? 65536
-                  : 8192)
+                : /^\/api\/action\/(records|bank)-import$/.test(url.pathname)
+                  ? 300000
+                  : url.pathname === "/api/feedback/import"
+                    ? 65536
+                    : 8192)
           )
             throw Error("Request too large");
         }
@@ -667,6 +678,28 @@ const server = http.createServer(async (req, res) => {
           throw Error("Product not found");
         if (url.pathname === "/api/studio/timeline")
           return res.end(JSON.stringify(saveTimeline(db, v)));
+        if (url.pathname.startsWith("/api/action/")) {
+          const name = url.pathname.slice(12);
+          if (!Object.hasOwn(actions, name)) {
+            res.writeHead(404);
+            return res.end("{}");
+          }
+          let result;
+          try {
+            result = await actions[name](db, v, { vault });
+          } catch (e) {
+            // Only messages written for the owner. Runtime and database errors
+            // can carry internal detail and keep the generic response.
+            if (e.constructor !== Error || e.code) throw e;
+            res.writeHead(400);
+            return res.end(JSON.stringify({ error: e.message }));
+          }
+          db.prepare("INSERT INTO audit(action,created) VALUES (?,?)").run(
+            url.pathname,
+            new Date().toISOString(),
+          );
+          return res.end(JSON.stringify(result ?? {}));
+        }
         if (url.pathname === "/api/activity-schedule") {
           scheduleActivity(db, v);
           setImmediate(worker.tick);
@@ -920,6 +953,7 @@ const server = http.createServer(async (req, res) => {
       "/google-return.js": "google-return.js",
       "/editor.js": "editor.js",
       "/connections.js": "connections.js",
+      "/insight.js": "insight.js",
       "/handoff.js": "handoff.js",
       "/statements.js": "statements.js",
       "/workspace.js": "workspace.js",
