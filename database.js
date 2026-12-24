@@ -90,6 +90,10 @@ PRIMARY KEY(account,scope,resource,month),
 FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);`,
     `ALTER TABLE posthog_activity RENAME TO provider_activity;
 ALTER TABLE provider_activity ADD COLUMN metrics TEXT;`,
+    `CREATE TABLE report_schedules(id TEXT UNIQUE NOT NULL,account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,
+days INTEGER NOT NULL CHECK(days IN (1,7)),due INTEGER NOT NULL,expires INTEGER NOT NULL,
+PRIMARY KEY(account,scope,resource), FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
+CREATE INDEX report_due ON report_schedules(due);`,
   ];
   migrations.forEach((sql, i) => {
     if (

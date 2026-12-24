@@ -549,6 +549,7 @@ test("PostHog activity requires explicit approval and stays within product and m
   await open(page, state, "#page=Products&product=relish&section=Analytics");
   const button = page.getByRole("button", { name: "Refresh PostHog activity" });
   await expect(page.getByText("543", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Partial month/)).toBeVisible();
   await button.click();
   expect(sent).toBeUndefined();
   await page.getByLabel(/Authorize one aggregate/).check();
@@ -727,4 +728,53 @@ test("Google revocation is separate from disconnect and reports uncertain outcom
   await expect(
     page.getByRole("button", { name: "Disconnect", exact: true }),
   ).toBeVisible();
+});
+
+test("automatic activity reports start only with explicit consent and remain stoppable on provider failure", async ({
+  page,
+}) => {
+  const state = workspace();
+  const mapping = { scope: "relish", resource: "12", account: "ac" };
+  const a = {
+    id: "ac",
+    provider: "posthog",
+    revision: 1,
+    label: "Events",
+    resources: [{ name: "Site", resource: "12", available: 1 }],
+    mappings: [mapping],
+  };
+  state.directory = { enabled: true, accounts: [a] };
+  const calls = [];
+  await page.route("**/api/activity-schedule", (r) => {
+    calls.push(r.request().postDataJSON());
+    state.reportSchedules =
+      calls.length === 1
+        ? [
+            {
+              ...mapping,
+              id: "job",
+              days: 7,
+              due: Date.parse("2026-07-07T00:00:00Z"),
+              expires: Date.parse("2026-07-30T00:00:00Z"),
+            },
+          ]
+        : [];
+    a.error = "Permission denied";
+    return r.fulfill({ json: {} });
+  });
+  await open(page, state, "#page=Products&product=relish&section=Analytics");
+  await page.getByText("Automatic reports · Off").click();
+  const schedule = page.getByRole("button", { name: "Schedule reports" });
+  await schedule.click();
+  expect(calls).toEqual([]);
+  await page.getByLabel(/Authorize recurring queries/).check();
+  await schedule.click();
+  await page.getByText("Automatic reports · Weekly").click();
+  await expect(page.getByText(/Paused until access is restored/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop automatic reports" }).click();
+  await expect(page.getByText("Automatic reports · Off")).toBeVisible();
+  expect(calls).toEqual([
+    { ...mapping, revision: "1", confirm: "authorize-30-days", interval: "7" },
+    { ...mapping, revision: "1", stop: "job" },
+  ]);
 });

@@ -4,7 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { migrate } from "../database.js";
 import { seal, digest } from "../security.js";
-import { activityReports, refreshActivity } from "../provider-activity.js";
+import {
+  activityReports,
+  refreshActivity,
+  scheduleActivity,
+  syncDueActivity,
+} from "../provider-activity.js";
 import { normalizeReport } from "../google-reports.js";
 const key = randomBytes(32).toString("hex");
 const site = "sc-domain:example.invalid";
@@ -159,5 +164,218 @@ test("migration 28 preserves previous PostHog snapshots and cascading mapping re
   assert.deepEqual(activityReports(db, true), []);
   db.exec("DELETE FROM provider_mappings");
   assert.deepEqual(activityReports(db), []);
+  db.close();
+});
+
+test("monthly schedules require opt-in, claim once, cross a month boundary and expire", async () => {
+  const { db, input } = setup("googleAnalytics");
+  const day = 86400000,
+    now = Date.parse("2024-02-29T12:00:00Z");
+  const enable = { ...input, confirm: "authorize-30-days", interval: "1" };
+  let reads = 0;
+  const request = async () => {
+    reads++;
+    return Response.json(ga);
+  };
+  const run = (time) =>
+    syncDueActivity(db, key, new AbortController().signal, request, time);
+  assert.equal(await run(now), false);
+  for (const invalid of [
+    { confirm: "" },
+    { interval: "0" },
+    { scope: "b" },
+    { revision: 2 },
+  ])
+    assert.throws(() => scheduleActivity(db, { ...enable, ...invalid }, now));
+  scheduleActivity(db, enable, now);
+  assert.throws(() => scheduleActivity(db, enable, now));
+  const pending = run(now);
+  assert.equal(await run(now), false);
+  assert.equal(await pending, true);
+  assert.equal(await run(now + day - 1), false);
+  assert.equal(await run(now + day), true);
+  assert.deepEqual(
+    activityReports(db, true)
+      .map((r) => r.month)
+      .sort(),
+    ["2024-02", "2024-03"],
+  );
+  assert.equal(await run(now + 30 * day), false);
+  assert.equal(reads, 2);
+  const old = db.prepare("SELECT id FROM report_schedules").get();
+  scheduleActivity(db, enable, now + 31 * day);
+  assert.throws(() => scheduleActivity(db, { ...input, stop: old.id }));
+  const current = db.prepare("SELECT id FROM report_schedules").get();
+  scheduleActivity(db, { ...input, stop: current.id });
+  assert.equal(await run(now + 32 * day), false);
+  scheduleActivity(db, enable, now + 32 * day);
+  db.exec("DELETE FROM provider_mappings");
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM report_schedules").get().n,
+    0,
+  );
+  db.close();
+});
+
+test("an uncertain scheduled result cannot trigger an immediate second charge", async () => {
+  const { db, input } = setup("googleSearch");
+  const now = Date.now();
+  scheduleActivity(
+    db,
+    { ...input, confirm: "authorize-30-days", interval: "7" },
+    now,
+  );
+  let calls = 0;
+  const request = async () => {
+    calls++;
+    throw Error("timeout");
+  };
+  for (const at of [now, now + 3600000, now + 6 * 86400000])
+    await syncDueActivity(db, key, new AbortController().signal, request, at);
+  assert.equal(calls, 1);
+  assert.ok(activityReports(db, true)[0].error);
+  db.close();
+});
+
+function addPostHog(db, id, resource) {
+  db.prepare(
+    "INSERT INTO provider_accounts(id,provider,label,credential,minutes,due) VALUES (?,'posthog',?,?,60,0)",
+  ).run(id, id, seal("mock-posthog-credential", key, id + ":posthog"));
+  db.prepare("INSERT INTO provider_resources VALUES (?,?,'Site','x',1)").run(
+    id,
+    resource,
+  );
+  db.prepare("INSERT INTO provider_mappings VALUES (?,'a',?)").run(
+    id,
+    resource,
+  );
+  return {
+    account: id,
+    scope: "a",
+    resource,
+    revision: 1,
+    confirm: "authorize-30-days",
+    interval: "7",
+  };
+}
+const events = (n) => Response.json({ results: [[1, n, 1]] });
+
+test("a project that cannot be queried is refused instead of blocking later schedules", async () => {
+  const { db } = setup("googleSearch");
+  const now = Date.parse("2026-05-10T00:00:00Z");
+  const invalid = addPostHog(db, "one", "proj_abc");
+  const valid = addPostHog(db, "two", "42");
+  assert.throws(() => scheduleActivity(db, invalid, now - 1));
+  scheduleActivity(db, valid, now);
+  let reads = 0;
+  await syncDueActivity(
+    db,
+    key,
+    new AbortController().signal,
+    async () => {
+      reads++;
+      return events(5);
+    },
+    now,
+  );
+  assert.equal(reads, 1);
+  db.close();
+});
+
+test("one scheduled run finalizes a month that closed after its last read", async () => {
+  const { db } = setup("googleSearch");
+  const start = Date.parse("2026-05-08T00:00:00Z");
+  scheduleActivity(db, addPostHog(db, "one", "42"), start);
+  let reads = 0,
+    fail = false;
+  for (let day = 0; day < 30; day++) {
+    fail = day === 28;
+    await syncDueActivity(
+      db,
+      key,
+      new AbortController().signal,
+      async () => {
+        reads++;
+        if (fail) throw Error("offline");
+        return events(reads * 100);
+      },
+      start + day * 86400000,
+    );
+  }
+  // Weekly runs fall on May 8, 15, 22, 29 and June 5.
+  assert.equal(reads, 5);
+  const [may] = activityReports(db);
+  assert.equal(may.month, "2026-05");
+  assert.equal(may.attempt, Date.parse("2026-06-05T00:00:00Z"));
+  assert.equal(may.events, 400);
+  assert.ok(may.error);
+  // The failed closing attempt is not repeated ahead of the current month.
+  db.exec("UPDATE report_schedules SET expires=9e15");
+  await syncDueActivity(
+    db,
+    key,
+    new AbortController().signal,
+    async () => events(900),
+    Date.parse("2026-06-12T00:00:00Z"),
+  );
+  assert.deepEqual(
+    activityReports(db).map((r) => [r.month, r.events]),
+    [
+      ["2026-05", 400],
+      ["2026-06", 900],
+    ],
+  );
+  db.close();
+});
+
+test("Search Console reads the previous month until final rows can exist", async () => {
+  const { db, input } = setup("googleSearch");
+  const months = [];
+  const now = Date.parse("2026-06-02T00:00:00Z");
+  scheduleActivity(
+    db,
+    { ...input, confirm: "authorize-30-days", interval: "1" },
+    now,
+  );
+  for (const at of [now, now + 86400000, now + 2 * 86400000])
+    await syncDueActivity(
+      db,
+      key,
+      new AbortController().signal,
+      async (url, options) => {
+        months.push(JSON.parse(options.body).startDate);
+        return Response.json(search);
+      },
+      at,
+    );
+  // June 4 closes May because its last attempt was before settlement.
+  assert.deepEqual(months, ["2026-05-01", "2026-05-01", "2026-05-01"]);
+  await syncDueActivity(
+    db,
+    key,
+    new AbortController().signal,
+    async (url, options) => {
+      months.push(JSON.parse(options.body).startDate);
+      return Response.json(search);
+    },
+    now + 3 * 86400000,
+  );
+  assert.equal(months.at(-1), "2026-06-01");
+  db.close();
+});
+
+test("a read cut off by a restart is reported instead of looking healthy", async () => {
+  const { db } = setup("googleSearch");
+  const now = Date.parse("2026-05-10T00:00:00Z");
+  scheduleActivity(db, addPostHog(db, "one", "42"), now);
+  syncDueActivity(
+    db,
+    key,
+    new AbortController().signal,
+    () => new Promise(() => {}),
+    now,
+  );
+  assert.equal(activityReports(db, false, now + 1000)[0].error, null);
+  assert.match(activityReports(db, false, now + 61000)[0].error, /interrupted/);
   db.close();
 });

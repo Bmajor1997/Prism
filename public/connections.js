@@ -177,6 +177,10 @@ export function activityPanels(state, product, month, page) {
       const stale =
         p?.synced && (p.error || blocked || Date.now() - p.synced > 86400000);
       const metrics = p?.metrics;
+      // Match the server: a month is final three days after it ends.
+      const [year, number] = month.split("-").map(Number);
+      const partial =
+        p?.synced && p.synced < Date.UTC(year, number, 1) + 3 * 86400000;
       const counts = !p?.synced
         ? []
         : analytics
@@ -206,6 +210,18 @@ export function activityPanels(state, product, month, page) {
                 ["Events", p.events],
                 ["Page views", p.views],
               ];
+      const schedule = state.reportSchedules?.find(
+        (s) =>
+          s.account === a.id &&
+          s.scope === m.scope &&
+          s.resource === m.resource,
+      );
+      const active = schedule?.expires > Date.now();
+      const identity =
+        field("account", a.id) +
+        field("scope", m.scope) +
+        field("resource", m.resource) +
+        field("revision", a.revision);
       panels.push(`<section class="panel" data-view="Analytics|Business analytics|Marketing Analytics">
  <h3>${service}${google ? "" : a.provider === "posthogEU" ? " EU" : " US"} · ${esc(r.name)}</h3>
  <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} ${zone} · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
@@ -219,16 +235,29 @@ export function activityPanels(state, product, month, page) {
          .join("")}</dl>`
      : "<p>Activity unavailable for this month.</p>"
  }
+ ${partial ? "<p>Partial month. Counts stop at the last retrieval and may still be revised.</p>" : ""}
  <p>${analytics ? "GA4 reports active users and engaged sessions using the property’s definitions. Key events depend on property configuration." : search ? "Web search only. Click-through rate and average position come from Google. Recent days may be missing." : "Active people counts distinct PostHog person IDs with any event. Page views count $pageview events."} Reports stay separate across projects and providers.</p>
  ${p?.error ? `<p role="alert">${esc(p.error)}</p>` : ""}
  ${
    blocked
      ? "<p>Check project access and refresh discovery in Integrations.</p>"
      : `<form data-form="${google ? "google" : "posthog"}-activity">
- ${field("account", a.id) + field("scope", m.scope) + field("resource", m.resource) + field("revision", a.revision) + field("month", month)}
+ ${identity + field("month", month)}
  <label><input type="checkbox" name="consent" value="aggregate" required> Authorize one aggregate query using ${service} quota. Provider charges may apply.</label>
  <button>Refresh ${service} activity</button><small>${google ? "Read-only" : "Requires query:read"} · One request per account every five minutes</small></form>`
  }
+ <details><summary>Automatic reports · ${active ? (schedule.days === 1 ? "Daily" : "Weekly") : schedule ? "Expired" : "Off"}</summary>
+ <p>Refreshes the current month selected by the UTC calendar, regardless of the month being viewed. After a month ends, one run updates its final counts instead. Stopping prevents future reads. A request already sent may finish.</p>
+ <form data-form="activity-schedule">${identity}
+ ${
+   active
+     ? `${field("stop", schedule.id)}<p>${blocked ? "Paused until access is restored" : "Next eligible · " + (schedule.due < schedule.expires ? when(schedule.due) : "No more runs")} · Expires ${when(schedule.expires)}</p><button>Stop automatic reports</button>`
+     : blocked
+       ? "<p>Restore access before scheduling.</p>"
+       : `<label>Report interval<select name="interval"><option value="7">Weekly</option><option value="1">Daily</option></select></label>
+ <label><input type="checkbox" name="confirm" value="authorize-30-days" required> Authorize recurring queries for 30 days, beginning now. Provider charges may apply to each query.</label><button>Schedule reports</button>`
+ }
+ </form></details>
  </section>`);
     }
   }

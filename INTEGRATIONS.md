@@ -40,7 +40,7 @@ Discovery requests at most ten 100-project pages with one 15-second deadline. Th
 
 ### PostHog aggregate reports
 
-Migration 27 links monthly counts to the exact account, assignment and project with cascading removal. The fixed regional query uses a half-open UTC interval ending at the next month or request time. Active people are distinct person IDs across all events. Page views count $pageview. No individual events, raw results or identity fields are stored. Empty or invalid responses retain prior counts. Unmapping fences late responses. Reports are manual and never combined with other analytics sources. Cohorts, retention, funnels, flags, replay and scheduled retrieval remain outstanding.
+Migration 27 links monthly counts to the exact account, assignment and project with cascading removal. The fixed regional query uses a half-open UTC interval ending at the next month or request time. Active people are distinct person IDs across all events. Page views count $pageview. No individual events, raw results or identity fields are stored. Empty or invalid responses retain prior counts. Unmapping fences late responses. Reports stay separate from other analytics sources. Cohorts, retention, funnels, flags, and replay remain outstanding.
 
 ### Google authorization lifecycle
 
@@ -56,8 +56,12 @@ Each grant uses one service and its own required read scope. GA4 account summari
 
 Migration 28 generalizes the PostHog monthly table without deleting existing reports. The authenticated server chooses the report family and validates the mapping before applying the provider credential. GA4 runReport reads active users, sessions, engaged sessions, screen and page views, events and key events in property time. Search Analytics returns final web-search clicks, impressions, CTR and average position in Pacific time. The current month may be incomplete. Search Console data can lag several days. Counts remain separate and carry no implied revenue attribution. A missing row, invalid count, or thresholded GA4 result leaves the last successful snapshot intact.
 
-Reports are user-initiated. Scheduled retrieval, dimensions, historical comparisons and live verification remain outstanding. Restore the previous database snapshot before downgrading past the table rename.
+Manual and opt-in scheduled refreshes share one account budget. Dimensions, historical comparisons and live verification remain outstanding. Restore the previous database snapshot before downgrading past the table rename.
 
 ### Google revocation
 
 The owner can revoke Google access with an authenticated same-origin POST separate from local disconnect. Prism checks the saved account revision and confirmation, then submits the refresh token as a form body to the fixed HTTPS revocation endpoint. It suppresses duplicate in-process attempts. Only a confirmed HTTP 200 triggers local disconnect. Timeouts or provider errors leave local records in place and require checking Google. No automated retry runs. Other authorizations for the same user and Google developer project may be affected.
+
+### Automatic monthly activity
+
+Migration 29 associates each schedule with an existing product or business mapping. The server worker processes one eligible report after checking discovery and repository jobs. The next eligible date is reserved in the same transaction as the monthly report claim. Daily or weekly consent expires after 30 days. Missed intervals are not replayed. A run normally reads the current UTC month. Once a month has been over for three days, the next run re-reads it if its last attempt was earlier, so final counts replace partial ones without an extra query. Search Console has no final rows in the first three days of a month, so those runs read the previous month. An interrupted read is reported as unknown. An interrupted read waits until the next reserved interval, avoiding automatic duplicate consumption after ambiguous outcomes. The account cooldown also applies to manual refresh. Removing the mapping removes the schedule and any pending cache write. A stopped schedule prevents future queries but an in-flight request can still finish.
