@@ -7,6 +7,7 @@ import {
   syncDueActivity,
   scheduleActivity,
 } from "./provider-activity.js";
+import { syncDueDetails } from "./provider-details.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -156,7 +157,8 @@ const worker = startDirectoryWorker(
       : [null],
   async (db, key, signal) =>
     (await syncDueRepository(db, key, signal)) ||
-    (await syncDueActivity(db, key, signal)),
+    (await syncDueActivity(db, key, signal)) ||
+    (await syncDueDetails(db, key, signal)),
 );
 // Rotate through existing tenant databases without creating empty workspaces.
 let cursor = "";
@@ -610,11 +612,15 @@ const server = http.createServer(async (req, res) => {
               ? 2900000
               : url.pathname === "/api/studio/timeline"
                 ? 32000
-                : /^\/api\/action\/(records|bank)-import$/.test(url.pathname)
+                : /^\/api\/action\/(records|bank|reviews)-import$/.test(
+                      url.pathname,
+                    )
                   ? 300000
-                  : url.pathname === "/api/feedback/import"
+                  : url.pathname.startsWith("/api/action/")
                     ? 65536
-                    : 8192)
+                    : url.pathname === "/api/feedback/import"
+                      ? 65536
+                      : 8192)
           )
             throw Error("Request too large");
         }

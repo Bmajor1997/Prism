@@ -133,7 +133,12 @@ export async function developmentSnapshot(repository, request = fetch) {
   const issues = issueRows
     .filter((r) => !r.pull_request)
     .slice(0, 30)
-    .map((r) => normalize(r, "issues"));
+    .map((r) => ({
+      ...normalize(r, "issues"),
+      labels: (Array.isArray(r.labels) ? r.labels : [])
+        .map((l) => String(l?.name ?? l).slice(0, 60))
+        .slice(0, 20),
+    }));
   const workflows = workflowRows.workflow_runs.slice(0, 20).map((r) => {
     if (
       !Number.isSafeInteger(r.id) ||

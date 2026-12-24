@@ -262,3 +262,7 @@ See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) 
 ## Profitability, planning and reconciliation
 
 [Finance and subscription reports](FINANCE.md) defines revenue sources, profit, forecasts, imports, currencies and subscription metrics.
+
+## Product intelligence
+
+[Product intelligence](PRODUCT.md) covers detailed provider reports, event names, releases, health signals and review imports.

@@ -116,6 +116,13 @@ CREATE TABLE finance_plan(id INTEGER PRIMARY KEY CHECK(id=1),tax_bps INTEGER NOT
 CREATE TABLE bank_lines(id TEXT PRIMARY KEY,account TEXT NOT NULL,date TEXT NOT NULL,description TEXT NOT NULL,cents INTEGER NOT NULL,currency TEXT NOT NULL,
 state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','payout','entry','ignored')),target_product TEXT,target TEXT,imported TEXT NOT NULL);
 CREATE INDEX bank_state_date ON bank_lines(state,date);`,
+    `CREATE TABLE event_mappings(product TEXT NOT NULL REFERENCES products(id),role TEXT NOT NULL CHECK(role IN ('funnel','feature')),position INTEGER NOT NULL,event TEXT NOT NULL,label TEXT NOT NULL,PRIMARY KEY(product,role,event));
+CREATE TABLE provider_details(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,kind TEXT NOT NULL,month TEXT NOT NULL,attempt INTEGER NOT NULL,synced INTEGER,error TEXT,data TEXT,
+PRIMARY KEY(account,scope,resource,kind,month),FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
+CREATE TABLE detail_jobs(id TEXT PRIMARY KEY,account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,month TEXT NOT NULL,pending TEXT NOT NULL,created INTEGER NOT NULL,finished INTEGER,saved INTEGER NOT NULL DEFAULT 0,failed INTEGER NOT NULL DEFAULT 0,note TEXT,FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
+CREATE UNIQUE INDEX detail_job_open ON detail_jobs(account,scope,resource) WHERE finished IS NULL;
+CREATE TABLE detail_schedules(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7)),due INTEGER NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(account,scope,resource),FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
+CREATE TABLE feedback_details(feedback TEXT PRIMARY KEY REFERENCES feedback(id) ON DELETE CASCADE,rating INTEGER CHECK(rating BETWEEN 1 AND 5),version TEXT);`,
   ];
   migrations.forEach((sql, i) => {
     if (
