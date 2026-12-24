@@ -4,7 +4,7 @@ Definitions used by Finance → Profitability, Planning, Records & imports and R
 
 ## Which revenue counts
 
-Manual records and RevenueCat records can describe the same sale. Each product counts revenue from one source. Prism uses manual records when any exist, otherwise RevenueCat records. When both exist, the report asks the owner to choose under Profitability for that product. Business totals add each product once. Payouts and bank deposits are cash movements and never add revenue.
+Manual records and RevenueCat records can describe the same sale. Each product counts revenue from one source. Prism uses manual records when any exist, otherwise RevenueCat records. When both exist, the report asks the owner to choose under Profitability for that product. For manual revenue, record refunds with the Refunds category. RevenueCat revenue uses RevenueCat refunds only. Business totals add each product once. Payouts and bank deposits are cash movements and never add revenue.
 
 ## Profit statement
 

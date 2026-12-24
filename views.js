@@ -738,7 +738,7 @@ function subscriptionsView(db, { month, product, now }) {
       tables: [],
       forms: [],
       notes: [
-        "Subscription history is unavailable for this selection. Connect the RevenueCat webhook or import events in Finance. Events received before this feature was installed are counted only after you import them again.",
+        "Subscription history is unavailable for this selection. Connect the RevenueCat webhook under Integrations. Only events received after this feature was installed are counted.",
       ],
     };
   const before = subscriptionMetrics(events, shiftMonth(month, -1), now);

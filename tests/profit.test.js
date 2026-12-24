@@ -162,6 +162,21 @@ test("costs are classified and shared invoices count once in business totals", (
   db.close();
 });
 
+test("a manual refund lowers net revenue and never doubles a provider refund", () => {
+  const db = setup();
+  record(db, {});
+  record(db, { type: "expense:refunds", amount: "30" });
+  const p = profitAndLoss(db, "2026-03", "a");
+  assert.deepEqual(
+    [p.revenue, p.refunds, p.net, p.costs],
+    [10000, 3000, 7000, 0],
+  );
+  ingest(db, "a", sale("one", 100));
+  saveBasis(db, { product: "a", basis: "provider" });
+  assert.equal(profitAndLoss(db, "2026-03", "a").refunds, 0);
+  db.close();
+});
+
 test("currency conversion needs a recent saved rate and keeps the original amount", () => {
   const db = setup();
   const euro = { currency: "EUR", amount: "10.00" };

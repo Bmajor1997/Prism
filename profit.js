@@ -47,6 +47,7 @@ function productMonth(db, product, month, shared) {
     )
     .all(product, month + "%");
   const costs = [...entries.filter((e) => e.kind === "expense"), ...usage];
+  const refund = (r) => r.category === "refunds";
   const fee = (r) => feeCategories.includes(r.category);
   let revenue = null,
     refunds = 0,
@@ -90,6 +91,7 @@ function productMonth(db, product, month, shared) {
     const sales = entries.filter((e) => e.kind === "revenue");
     if (sales.length) {
       revenue = sum(sales);
+      refunds = sum(costs.filter(refund));
       streams = { subscription: 0, one_time: 0, other: 0 };
       for (const r of sales)
         streams[Object.hasOwn(streams, r.category) ? r.category : "other"] +=
@@ -97,7 +99,7 @@ function productMonth(db, product, month, shared) {
     }
   }
   const allocated = sum(shared.rows.filter((r) => r.product === product));
-  const other = costs.filter((r) => !fee(r));
+  const other = costs.filter((r) => !fee(r) && !refund(r));
   return totals({
     product,
     basis,
