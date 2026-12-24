@@ -177,6 +177,10 @@ export function activityPanels(state, product, month, page) {
       const stale =
         p?.synced && (p.error || blocked || Date.now() - p.synced > 86400000);
       const metrics = p?.metrics;
+      // Match the server: a month is final three days after it ends.
+      const [year, number] = month.split("-").map(Number);
+      const partial =
+        p?.synced && p.synced < Date.UTC(year, number, 1) + 3 * 86400000;
       const counts = !p?.synced
         ? []
         : analytics
@@ -231,6 +235,7 @@ export function activityPanels(state, product, month, page) {
          .join("")}</dl>`
      : "<p>Activity unavailable for this month.</p>"
  }
+ ${partial ? "<p>Partial month. Counts stop at the last retrieval and may still be revised.</p>" : ""}
  <p>${analytics ? "GA4 reports active users and engaged sessions using the property’s definitions. Key events depend on property configuration." : search ? "Web search only. Click-through rate and average position come from Google. Recent days may be missing." : "Active people counts distinct PostHog person IDs with any event. Page views count $pageview events."} Reports stay separate across projects and providers.</p>
  ${p?.error ? `<p role="alert">${esc(p.error)}</p>` : ""}
  ${
@@ -242,11 +247,11 @@ export function activityPanels(state, product, month, page) {
  <button>Refresh ${service} activity</button><small>${google ? "Read-only" : "Requires query:read"} · One request per account every five minutes</small></form>`
  }
  <details><summary>Automatic reports · ${active ? (schedule.days === 1 ? "Daily" : "Weekly") : schedule ? "Expired" : "Off"}</summary>
- <p>Refreshes the current month selected by the UTC calendar, regardless of the month being viewed. Stopping prevents future reads. A request already sent may finish.</p>
+ <p>Refreshes the current month selected by the UTC calendar, regardless of the month being viewed. After a month ends, one run updates its final counts instead. Stopping prevents future reads. A request already sent may finish.</p>
  <form data-form="activity-schedule">${identity}
  ${
    active
-     ? `${field("stop", schedule.id)}<p>Next eligible · ${schedule.due < schedule.expires ? when(schedule.due) : "No more runs"} · Expires ${when(schedule.expires)}</p><button>Stop automatic reports</button>`
+     ? `${field("stop", schedule.id)}<p>${blocked ? "Paused until access is restored" : "Next eligible · " + (schedule.due < schedule.expires ? when(schedule.due) : "No more runs")} · Expires ${when(schedule.expires)}</p><button>Stop automatic reports</button>`
      : blocked
        ? "<p>Restore access before scheduling.</p>"
        : `<label>Report interval<select name="interval"><option value="7">Weekly</option><option value="1">Daily</option></select></label>
