@@ -1,4 +1,5 @@
 import { updateSubscription } from "./subscriptions.js";
+import { recordLifecycle } from "./subscription-metrics.js";
 export function normalize(event) {
   if (
     !event ||
@@ -15,7 +16,8 @@ export function normalize(event) {
   ].includes(event.type);
   const refund =
     event.type === "CANCELLATION" && event.cancel_reason === "CUSTOMER_SUPPORT";
-  if (!sale && !refund) return null;
+  const reversal = event.type === "REFUND_REVERSED";
+  if (!sale && !refund && !reversal) return null;
   if (
     typeof event.transaction_id !== "string" ||
     !Number.isFinite(event.price) ||
@@ -26,13 +28,20 @@ export function normalize(event) {
     throw Error("Invalid transaction");
   const cents = Math.round(Math.abs(event.price) * 100);
   if (!Number.isSafeInteger(cents)) throw Error("Invalid price");
+  // Rates are optional estimates from the provider. Absent stays unknown.
+  const share = (rate) =>
+    Number.isFinite(rate) && rate >= 0 && rate <= 1
+      ? Math.round(cents * rate)
+      : null;
+  const label = (value, max) =>
+    typeof value === "string" && value && value.length <= max ? value : null;
   return {
     event: event.id,
     transaction: event.transaction_id,
-    kind: refund ? "refund" : "revenue",
+    kind: refund ? "refund" : reversal ? "refund_reversal" : "revenue",
     cents,
     date: new Date(
-      refund
+      refund || reversal
         ? event.event_timestamp_ms || event.purchased_at_ms
         : event.purchased_at_ms,
     )
@@ -41,19 +50,40 @@ export function normalize(event) {
     currency: "USD",
     basis: "RevenueCat USD price; estimated gross",
     source: "revenuecat",
+    stream:
+      event.type === "NON_RENEWING_PURCHASE"
+        ? "one_time"
+        : Number.isSafeInteger(event.expiration_at_ms)
+          ? "subscription"
+          : event.expiration_at_ms === null
+            ? "one_time"
+            : null,
+    item: label(event.product_id, 300),
+    store: label(event.store, 100),
+    country: /^[A-Z]{2}$/.test(event.country_code) ? event.country_code : null,
+    commission: share(event.commission_percentage),
+    tax: share(event.tax_percentage),
+    originalCurrency: /^[A-Z]{3}$/.test(event.currency) ? event.currency : null,
+    originalAmount: Number.isFinite(event.price_in_purchased_currency)
+      ? Math.abs(event.price_in_purchased_currency)
+      : null,
   };
 }
-export function ingest(db, product, event) {
-  const row = normalize(event);
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const seen = db
-      .prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)")
-      .run(product, event.id);
-    if (seen.changes && row)
-      db.prepare(
-        "INSERT OR IGNORE INTO provider_ledger(product,event,transaction_id,kind,cents,date,currency,basis) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(
+// Shared by webhooks and history imports so both deduplicate identically.
+export function recordEvent(db, product, event, row = normalize(event)) {
+  updateSubscription(db, product, event);
+  recordLifecycle(db, product, event);
+  const seen = db
+    .prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)")
+    .run(product, event.id);
+  if (!seen.changes || !row) return 0;
+  return Number(
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO provider_ledger(product,event,transaction_id,kind,cents,date,currency,basis,stream,item,store,country,commission,tax,original_currency,original_amount)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
         product,
         row.event,
         row.transaction,
@@ -62,8 +92,33 @@ export function ingest(db, product, event) {
         row.date,
         row.currency,
         row.basis,
-      );
-    updateSubscription(db, product, event);
+        row.stream,
+        row.item,
+        row.store,
+        row.country,
+        row.commission,
+        row.tax,
+        row.originalCurrency,
+        row.originalAmount,
+      ).changes,
+  );
+}
+export const refundsNet = (rows) =>
+  rows.reduce(
+    (n, r) =>
+      n +
+      (r.kind === "refund"
+        ? r.cents
+        : r.kind === "refund_reversal"
+          ? -r.cents
+          : 0),
+    0,
+  );
+export function ingest(db, product, event) {
+  const row = normalize(event);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    recordEvent(db, product, event, row);
     db.exec("COMMIT");
     return row;
   } catch (e) {
@@ -81,9 +136,7 @@ export function report(db, month, product) {
     const gross = selected
         .filter((r) => r.kind === "revenue")
         .reduce((n, r) => n + r.cents, 0),
-      refunds = selected
-        .filter((r) => r.kind === "refund")
-        .reduce((n, r) => n + r.cents, 0);
+      refunds = refundsNet(selected);
     return { gross, refunds, net: gross - refunds };
   };
   return {

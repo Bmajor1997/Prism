@@ -10,6 +10,9 @@ export const categories = [
   "email",
   "software",
   "storage",
+  "store_fees",
+  "payment_fees",
+  "refunds",
   "other",
 ];
 const amount = (n) => Number.isSafeInteger(n) && n >= 0;

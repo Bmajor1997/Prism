@@ -1,6 +1,5 @@
-import { updateSubscription } from "./subscriptions.js";
 import { allocationSummary } from "./allocations.js";
-import { normalize } from "./revenuecat.js";
+import { normalize, recordEvent, refundsNet } from "./revenuecat.js";
 import { validDate } from "./domain.js";
 export function importHistory(db, product, events) {
   if (!Array.isArray(events) || events.length > 50 || !events.length)
@@ -9,29 +8,8 @@ export function importHistory(db, product, events) {
   db.exec("BEGIN IMMEDIATE");
   try {
     let inserted = 0;
-    for (const { event, row } of rows) {
-      updateSubscription(db, product, event);
-      const seen = db
-        .prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)")
-        .run(product, event.id);
-      if (seen.changes && row)
-        inserted += Number(
-          db
-            .prepare(
-              "INSERT OR IGNORE INTO provider_ledger VALUES (?,?,?,?,?,?,?,?)",
-            )
-            .run(
-              product,
-              row.event,
-              row.transaction,
-              row.kind,
-              row.cents,
-              row.date,
-              row.currency,
-              row.basis,
-            ).changes,
-        );
-    }
+    for (const { event, row } of rows)
+      inserted += recordEvent(db, product, event, row);
     db.exec("COMMIT");
     return { inserted };
   } catch (e) {
@@ -68,9 +46,7 @@ export function financials(db, month, product) {
   const gross = ledger
       .filter((r) => r.kind === "revenue")
       .reduce((n, r) => n + r.cents, 0),
-    refunds = ledger
-      .filter((r) => r.kind === "refund")
-      .reduce((n, r) => n + r.cents, 0);
+    refunds = refundsNet(ledger);
   const payouts = db
     .prepare("SELECT * FROM payouts WHERE date LIKE ? AND (?='' OR product=?)")
     .all(month + "%", product, product);
@@ -101,9 +77,7 @@ export function financials(db, month, product) {
       const actualGross = rows
           .filter((r) => r.kind === "revenue")
           .reduce((n, r) => n + r.cents, 0),
-        actualRefunds = rows
-          .filter((r) => r.kind === "refund")
-          .reduce((n, r) => n + r.cents, 0);
+        actualRefunds = refundsNet(rows);
       return {
         ...c,
         actualGross,

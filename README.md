@@ -258,3 +258,7 @@ Under Products → Feedback → Import feedback, verify the destination product 
 ### Scheduled encrypted backups
 
 See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) for an optional local Node job and Linux timer. Each run verifies a restore before publishing a fresh archive. Online consistency is per database. Keep using the stopped-server procedure for coordinated release snapshots.
+
+## Profitability, planning and reconciliation
+
+[Finance and subscription reports](FINANCE.md) defines revenue sources, profit, forecasts, imports, currencies and subscription metrics.

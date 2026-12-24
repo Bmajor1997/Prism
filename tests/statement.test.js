@@ -8,7 +8,7 @@ test("statement separates overlapping providers, missing months, refunds and pay
   migrate(db);
   db.exec(`INSERT INTO products VALUES('a','A'),('b','B');
  INSERT INTO entries VALUES ('s','a','revenue',100,'2024-11-30'),('t','a','revenue',100,'2024-12-01'),('u','a','revenue',102,'2025-01-31'),('v','b','revenue',500,'2025-01-01'),('w','a','expense',10,'2025-01-02');
- INSERT INTO provider_ledger VALUES('a','x','x','revenue',102,'2025-01-01','USD','provider'),('a','y','y','refund',11,'2025-01-02','USD','provider');
+ INSERT INTO provider_ledger(product,event,transaction_id,kind,cents,date,currency,basis) VALUES('a','x','x','revenue',102,'2025-01-01','USD','provider'),('a','y','y','refund',11,'2025-01-02','USD','provider');
  INSERT INTO payouts VALUES('a','payout',88,3,'2025-01-07');`);
   const now = new Date("2025-02-07T01:00:00Z");
   const report = exportReport(db, "2025-01", "a", now);

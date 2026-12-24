@@ -52,13 +52,37 @@ test("production refuses unsafe configuration before migrations and redacts inpu
     rmSync(root, { recursive: true, force: true });
   }
 });
+// Modules loaded only when their tab opens are budgeted separately.
+const deferred = ["editor.js", "handoff.js", "insight.js"];
 test("shell assets stay within the mobile transfer budget", () => {
-  const sizes = readdirSync("public")
-    .filter((file) => /\.(js|html|svg|css)$/.test(file))
-    .map((file) => gzipSync(readFileSync(join("public", file))).length);
-  assert.ok(sizes.reduce((a, b) => a + b, 0) < 64 * 1024);
+  const size = (file) => gzipSync(readFileSync(join("public", file))).length;
+  const files = readdirSync("public").filter((file) =>
+    /\.(js|html|svg|css)$/.test(file),
+  );
+  const shell = files.filter((file) => !deferred.includes(file));
+  assert.ok(shell.reduce((n, file) => n + size(file), 0) < 58 * 1024);
+  const sources = shell.map((file) => readFileSync(join("public", file)));
+  for (const file of deferred) {
+    assert.ok(size(file) < 10 * 1024);
+    assert.ok(!sources.some((s) => s.includes(`from "./${file}"`)));
+  }
 });
-
+test("the container image includes every server module", () => {
+  const image = readFileSync("Dockerfile", "utf8");
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const [, next] of source.matchAll(/from "\.\/([\w-]+\.js)"/g))
+      visit(next);
+  };
+  visit("server.js");
+  assert.deepEqual(
+    [...seen].filter((file) => !image.includes(" " + file + " ")),
+    [],
+  );
+});
 test("shutdown completes while a proxy holds an unused connection", async () => {
   const root = mkdtempSync(join(tmpdir(), "prism-stop-"));
   const child = fork("tests/server-child.js", {
