@@ -61,7 +61,7 @@ function insertContact(db, v) {
 const refusal =
   /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|(no|not|non|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
 const departure =
-  /^(unsubscribe|opt(ed)? ?out|withdr[ae]w|revoked|removed|complained|bounced|cleaned|suppressed|blocked|spam|abuse)/i;
+  /^(unsubscribe|opt(ed)? ?out|withdr[ae]w|revoked|removed|complained|bounced|(cleaned|suppressed|blocked|abuse|spam( complaint)?)$)/i;
 // An import adds people and applies opt-outs. It never adds consent to a
 // person who is already on record.
 export function importContacts(db, v, { preview } = {}) {

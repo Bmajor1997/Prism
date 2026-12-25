@@ -13,7 +13,7 @@ export function editContent(db, v) {
     v.body.length > 5000
   )
     throw Error("Invalid content edit");
-  if (row.title === v.title.trim() && row.body === v.body) return;
+  if (row.title === v.title.trim() && row.body === v.body) return false;
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare("INSERT INTO content_revisions VALUES (?,?,?,?)").run(
@@ -27,6 +27,7 @@ export function editContent(db, v) {
     ).run(v.title.trim(), v.body, new Date().toISOString(), v.id, v.product);
     cancelWaiting(db, v.id);
     db.exec("COMMIT");
+    return true;
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;

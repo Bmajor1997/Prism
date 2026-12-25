@@ -917,6 +917,8 @@ test("status words from mailing tools never become consent", () => {
     cleaned: "unsubscribed",
     "Signup form 2026-01-04": "subscribed",
     "Notice at the shop, signed": "subscribed",
+    "Spam-free newsletter form": "subscribed",
+    spam: "unsubscribed",
   };
   const list = Object.entries(words);
   importContacts(db, {
@@ -938,7 +940,7 @@ test("status words from mailing tools never become consent", () => {
     product: "a",
     csv: "email,consent\nx10@example.com,opted_out",
   });
-  assert.equal(audience(db, "a").people.length, 13);
-  assert.equal(eligible(db, "a", "").length, 1);
+  assert.equal(audience(db, "a").people.length, 15);
+  assert.equal(eligible(db, "a", "").length, 2);
   db.close();
 });

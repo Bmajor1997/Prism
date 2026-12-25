@@ -45,6 +45,14 @@ export async function receiveVideo(db, folder, stream, now = Date.now()) {
     receiving.delete(folder);
   }
 }
+// The workspace databases share this disk and must always have room.
+async function room(folder) {
+  const disk = await statfs(folder);
+  if (disk.bavail * disk.bsize < 2 * maxVideo)
+    throw Error(
+      "This server is low on storage. Ask the operator to free space",
+    );
+}
 async function storeVideo(db, folder, stream, now) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await sweepVideos(db, folder, now);
@@ -54,12 +62,7 @@ async function storeVideo(db, folder, stream, now) {
   );
   if (new Set(waiting.filter(Boolean).map((f) => f.ino)).size >= 5)
     throw Error("Five videos are already waiting. Finish or cancel one first");
-  // The workspace databases share this disk and must always have room.
-  const disk = await statfs(folder);
-  if (disk.bavail * disk.bsize < 2 * maxVideo)
-    throw Error(
-      "This server is low on storage. Ask the operator to free space",
-    );
+  await room(folder);
   const id = randomUUID(),
     path = join(folder, id);
   const out = createWriteStream(path, { mode: 0o600, flags: "wx" });
@@ -153,8 +156,11 @@ export function preparePosts(db, v) {
   };
 }
 export function editPost(db, v) {
-  editContent(db, { ...v, title: v.name });
-  return { message: "Text saved. It needs approval again" };
+  return {
+    message: editContent(db, { ...v, title: v.name })
+      ? "Text saved. It needs approval again"
+      : "Nothing changed, so an approval still stands",
+  };
 }
 // An approval belongs to the text that was on screen, not to a later version.
 export function decidePost(db, v) {
@@ -300,9 +306,10 @@ export async function schedulePublication(db, v, context, now = Date.now()) {
     while (files.length < targets.length) {
       const name = randomUUID();
       files.push(name);
-      await link(path(file), path(name)).catch(() =>
-        copyFile(path(file), path(name)),
-      );
+      await link(path(file), path(name)).catch(async () => {
+        await room(context.folder);
+        await copyFile(path(file), path(name));
+      });
     }
     transaction(db, () => {
       const checked = checkPublications(db, targets, context, now);
