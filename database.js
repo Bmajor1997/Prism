@@ -175,6 +175,8 @@ CREATE INDEX ledger_transaction ON provider_ledger(product,transaction_id);
 CREATE UNIQUE INDEX ledger_sale ON provider_ledger(product,transaction_id) WHERE kind='revenue';
 ALTER TABLE subscription_events ADD COLUMN grace INTEGER;
 CREATE INDEX bank_line_target ON bank_lines(target_product,target) WHERE state='payout';`,
+    // Links in earlier emails still opt a removed contact out. No address is kept.
+    `CREATE TABLE email_erased(contact TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),key TEXT NOT NULL);`,
   ];
   const applied = new Set(
     db

@@ -150,6 +150,7 @@ function tenantDatabase(tenant) {
   migrate(db);
   return db;
 }
+const turns = new Map();
 const worker = startDirectoryWorker(
   vault,
   (tenant) => {
@@ -168,17 +169,27 @@ const worker = startDirectoryWorker(
           .all()
           .map((u) => u.id)
       : [null],
-  async (db, key, signal, tenant) =>
-    (await publishDue(
-      db,
-      tenant,
-      { vault, publishing, root: dataDir },
-      signal,
-    )) ||
-    (await sendDueEmail(db, tenant, mail, signal)) ||
-    (await syncDueRepository(db, key, signal)) ||
-    (await syncDueActivity(db, key, signal)) ||
-    (await syncDueDetails(db, key, signal)),
+  async (db, key, signal, tenant) => {
+    const jobs = [
+      () =>
+        publishDue(db, tenant, { vault, publishing, root: dataDir }, signal),
+      () => sendDueEmail(db, tenant, mail, signal),
+      () => syncDueRepository(db, key, signal),
+      () => syncDueActivity(db, key, signal),
+      () => syncDueDetails(db, key, signal),
+    ];
+    // The next turn starts after the job that worked, so a long queue of one
+    // kind cannot hold up the others.
+    const first = turns.get(tenant) ?? 0;
+    for (let i = 0; i < jobs.length && !signal.aborted; i++) {
+      const n = (first + i) % jobs.length;
+      if (await jobs[n]()) {
+        turns.set(tenant, (n + 1) % jobs.length);
+        return true;
+      }
+    }
+    return false;
+  },
 );
 // Rotate through existing tenant databases without creating empty workspaces.
 let cursor = "";

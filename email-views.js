@@ -1,6 +1,7 @@
 import {
   approveEmail,
   blockers,
+  discardEmail,
   eligible,
   eraseContact,
   reference,
@@ -27,7 +28,19 @@ export function emailView(db, { product, options, tenant }) {
  FROM emails e LEFT JOIN email_deliveries d ON d.email=e.id WHERE (?='' OR e.product=?) GROUP BY e.id ORDER BY e.created DESC LIMIT 100`,
     )
     .all(product, product);
-  const sum = (key) => rows.reduce((n, r) => n + (r[key] ?? 0), 0);
+  const all = db
+    .prepare(
+      `SELECT sum(d.sent IS NOT NULL) sent,sum(d.status='delivered') delivered,sum(d.status IN ('bounced','complained')) lost,
+ sum(d.opened IS NOT NULL) opened,sum(d.clicked IS NOT NULL) clicked FROM email_deliveries d JOIN emails e ON e.id=d.email WHERE (?='' OR e.product=?)`,
+    )
+    .get(product, product);
+  const sum = (key) => all[key] ?? 0;
+  // The list below is shortened. Decisions must reach every open email.
+  const open = db
+    .prepare(
+      "SELECT * FROM emails WHERE product=? AND status IN ('draft','approved') ORDER BY created DESC",
+    )
+    .all(product);
   const sent = sum("sent");
   const contacts = db
     .prepare("SELECT * FROM audience_contacts WHERE (?='' OR product=?)")
@@ -51,10 +64,13 @@ export function emailView(db, { product, options, tenant }) {
   const hidden = { name: "product", type: "hidden", value: product };
   const pick = (list, label = "Email") =>
     field("id", label, "select", {
-      options: list.map((r) => [r.id, `${r.name} · ${names[r.kind]}`]),
+      options: list.map((r) => [
+        r.id,
+        `${r.name} · ${names[r.kind]} · “${r.subject.slice(0, 60)}” · saved ${r.created.slice(0, 16).replace("T", " ")} UTC`,
+      ]),
     });
-  const drafts = rows.filter((r) => r.status === "draft"),
-    active = rows.filter((r) => r.status === "approved");
+  const drafts = open.filter((r) => r.status === "draft"),
+    active = open.filter((r) => r.status === "approved");
   const templates = db
     .prepare(
       "SELECT id,name FROM email_templates WHERE product=? ORDER BY name",
@@ -95,7 +111,7 @@ export function emailView(db, { product, options, tenant }) {
       ],
       [
         "Bounced or complained",
-        ratio(sum("bounced") + sum("complained"), sent),
+        ratio(sum("lost"), sent),
         "pct",
         "These people are not emailed again",
       ],
@@ -126,6 +142,28 @@ export function emailView(db, { product, options, tenant }) {
           eligible(db, r.product, r.segment).length,
           r.queued ?? 0,
           r.starts,
+        ]),
+      },
+      drafts.length && {
+        title: "Drafts to review",
+        open: true,
+        columns: [
+          ["Email"],
+          ["Type"],
+          ["Subject"],
+          ["Message"],
+          ["Segment"],
+          ["Eligible now", "n"],
+          ["Saved", "date"],
+        ],
+        rows: drafts.map((r) => [
+          r.name,
+          names[r.kind],
+          r.subject,
+          r.body,
+          r.segment || "Everyone",
+          eligible(db, r.product, r.segment).length,
+          r.created,
         ]),
       },
       history.length && {
@@ -209,7 +247,7 @@ export function emailView(db, { product, options, tenant }) {
                   ],
                 }),
             ].filter(Boolean),
-            note: "Add several welcome emails with different waits to build a sequence. The template text is copied, so later edits do not change this email.",
+            note: "Add several welcome emails with different waits to build a sequence. The template text is copied, so later edits do not change this email. {{name}} becomes the contact's name, or “there” when no name is saved.",
           },
           drafts.length && {
             action: "email-approve",
@@ -234,6 +272,12 @@ export function emailView(db, { product, options, tenant }) {
                 { value: "send" },
               ),
             ],
+          },
+          drafts.length && {
+            action: "email-discard",
+            title: "Discard a draft",
+            submit: "Discard draft",
+            fields: [hidden, pick(drafts, "Draft")],
           },
           active.length && {
             action: "email-stop",
@@ -282,7 +326,7 @@ export function emailView(db, { product, options, tenant }) {
             title: "Import contacts",
             submit: "Import contacts",
             fields: [hidden, file("Contacts CSV")],
-            note: "Columns: email, consent. Optional: name, tags separated by spaces. Consent describes when and how the person agreed. Rows without it stay pending and are never emailed.",
+            note: "Columns: email, consent. Optional: name, tags separated by spaces. Consent describes when and how the person agreed. Rows without it, or that say no, stay pending and are never emailed. “Unsubscribed” or “opted out” records an opt-out. Imported people do not start a welcome sequence.",
           },
           contacts.length && {
             action: "contact-erase",
@@ -320,6 +364,7 @@ export const emailActions = {
   "email-create": saveEmail,
   "email-approve": (db, v, c) => approveEmail(db, v, c.options),
   "email-stop": stopEmail,
+  "email-discard": discardEmail,
   "email-sender": saveSender,
   "email-hook": saveHook,
   "contacts-import": importContacts,

@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { createContent } from "./marketing.js";
-import { liftUnsubscribe } from "./email.js";
+import { importedConsent, liftUnsubscribe, optOut } from "./email.js";
 import { parseCSV, transaction } from "./money.js";
 const bounded = (v, max) => typeof v === "string" && v.length <= max;
 const validStatus = (v) =>
@@ -57,30 +57,44 @@ function insertContact(db, v) {
   );
   return id;
 }
-// An import only adds people. It never changes a consent decision on record.
+// Text in the consent column can also say that somebody refused or left.
+const refusal =
+  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|(no|not|never|without)\b.*)$/i;
+const departure =
+  /^(unsubscribe|opt(ed)?[ -]?out|withdr[ae]w|revoked|removed|complained|bounced)/i;
+// An import adds people and applies opt-outs. It never adds consent to a
+// person who is already on record.
 export function importContacts(db, v) {
   const rows = parseCSV(v.csv, ["email", "consent"]);
   return transaction(db, () => {
-    let added = 0;
+    let added = 0,
+      consented = 0,
+      left = 0;
     rows.forEach((r, i) => {
-      if (
-        db
-          .prepare(
-            "SELECT 1 FROM audience_contacts WHERE product=? AND email=?",
-          )
-          .get(v.product, r.email.trim().toLowerCase())
-      )
+      const consent = r.consent.trim(),
+        leaving = departure.test(consent);
+      const known = db
+        .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")
+        .get(v.product, r.email.trim().toLowerCase());
+      if (known) {
+        if (leaving && known.status !== "unsubscribed") {
+          optOut(db, known, importedConsent + consent.slice(0, 480));
+          left++;
+        }
         return;
+      }
+      const agreed = !!consent && !leaving && !refusal.test(consent);
       try {
         insertContact(db, {
           product: v.product,
           email: r.email,
           name: r.name || "",
           tags: (r.tags || "").trim().split(/\s+/).join(","),
-          status: r.consent.trim() ? "subscribed" : "pending",
-          source: r.consent.trim(),
+          status: leaving ? "unsubscribed" : agreed ? "subscribed" : "pending",
+          source: consent && importedConsent + consent,
         });
         added++;
+        consented += Number(agreed);
       } catch (e) {
         throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
       }
@@ -90,7 +104,10 @@ export function importContacts(db, v) {
         added +
         " imported · " +
         (rows.length - added) +
-        " already in the audience",
+        " already in the audience · " +
+        consented +
+        " with consent" +
+        (left ? " · " + left + " opted out" : ""),
     };
   });
 }
