@@ -211,6 +211,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     const output = panel.querySelector(".insight-output");
     let params = {},
       latest = 0,
+      shown = 0,
       drawn = false,
       redrawing = false,
       jump = false;
@@ -220,6 +221,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const before = params;
       params = { ...params, ...extra };
       jump = "id" in extra;
+      const settled = shown === latest;
       const turn = ++latest;
       output.setAttribute("aria-busy", "true");
       try {
@@ -239,7 +241,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           await new Promise((done) =>
             busy.addEventListener("close", done, { once: true }),
           );
-        if (gentle && output.querySelector("dialog[data-plain]")) return;
+        // A refresh nobody asked for leaves a draft alone. One that took the
+        // place of a requested report must still show it.
+        if (gentle && settled && output.querySelector("dialog[data-plain]"))
+          return;
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
@@ -252,7 +257,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (!drawn) output.replaceChildren();
         output.prepend(alert);
       } finally {
-        if (turn === latest) output.removeAttribute("aria-busy");
+        if (turn === latest) {
+          shown = turn;
+          output.removeAttribute("aria-busy");
+        }
       }
     };
     output.refresh = open;
@@ -282,15 +290,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const place = places.get(key) ?? view.groups?.[0];
       drawn = true;
       // Text that is still being typed moves to the new field with its cursor.
-      const typing =
-        active?.matches("[type=date],[type=search]") &&
-        !active.validity.badInput &&
-        unsent(active)
-          ? [active.value, active.selectionStart, active.selectionEnd]
-          : null;
+      const typing = active?.matches("[type=date],[type=search]") && {
+        text: !active.validity.badInput && unsent(active) ? active.value : null,
+        from: active.selectionStart,
+        to: active.selectionEnd,
+      };
       redrawing = true;
       output.innerHTML = draw(view, place);
       redrawing = false;
+      // The server may tidy a value, so what it drew is what was asked for.
+      for (const field of output.querySelectorAll("[data-filters] [name]"))
+        if (Object.hasOwn(params, field.name)) params[field.name] = field.value;
       if (active)
         (
           (active.name &&
@@ -301,9 +311,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (typing) {
         const field = document.activeElement;
         if (field.name === active.name) {
-          field.value = typing[0];
+          if (typing.text !== null) field.value = typing.text;
           if (field.type === "search")
-            field.setSelectionRange(typing[1], typing[2]);
+            field.setSelectionRange(typing.from, typing.to);
         }
       }
       if (returning?.key === key) {

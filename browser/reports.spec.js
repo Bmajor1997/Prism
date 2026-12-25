@@ -766,6 +766,22 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   await search.press("Enter");
   await expect(panel.locator(".people > li")).toHaveCount(1);
   expect(asked).toEqual(["", "person1@"]);
+  // The cursor stays at the end, and a space the server drops changes nothing.
+  await search.fill("person ");
+  await search.press("Enter");
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  await expect(search).toHaveValue("person");
+  await page.keyboard.type("2");
+  await expect(search).toHaveValue("person2");
+  await search.fill("person");
+  await panel.getByRole("button", { name: "Next" }).first().click();
+  await expect(panel.getByText(/Page 2 of/).first()).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(panel.getByText(/Page 2 of/).first()).toBeVisible();
+  await panel.getByLabel("State").selectOption("");
+  await expect(panel.getByText(/Page 1 of/).first()).toBeVisible();
   // A search that was cleared while it loaded stays cleared.
   await page.unroute("**/api/view?*");
   let finish;
