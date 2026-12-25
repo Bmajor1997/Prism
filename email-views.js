@@ -10,7 +10,7 @@ import {
   saveSender,
   stopEmail,
 } from "./email.js";
-import { importContacts } from "./audience.js";
+import {} from "./audience.js";
 import { ratio } from "./money.js";
 import { field, file, products, title } from "./view-kit.js";
 const names = {
@@ -323,10 +323,13 @@ export function emailView(db, { product, options, tenant }) {
             },
           {
             action: "contacts-import",
+            import: "contacts-import",
+            columns: ["email", "consent"],
+            optional: ["name", "tags"],
             title: "Import contacts",
             submit: "Import contacts",
             fields: [hidden, file("Contacts CSV")],
-            note: "Columns: email, consent. Optional: name, tags separated by spaces. Consent describes when and how the person agreed. Rows without it, or that say no, stay pending and are never emailed. “Unsubscribed” or “opted out” records an opt-out. Imported people do not start a welcome sequence.",
+            note: "Separate tags with spaces. Consent describes when and how the person agreed. Rows without it, or that say no, stay pending and are never emailed. “Unsubscribed” or “opted out” records an opt-out. Imported people do not start a welcome sequence.",
           },
           contacts.length && {
             action: "contact-erase",
@@ -367,6 +370,5 @@ export const emailActions = {
   "email-discard": discardEmail,
   "email-sender": saveSender,
   "email-hook": saveHook,
-  "contacts-import": importContacts,
   "contact-erase": eraseContact,
 };

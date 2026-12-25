@@ -160,6 +160,12 @@ const screens = [
   ["Home", "", ""],
   ["Intelligence", "Goals", ""],
   ["Intelligence", "Briefings", ""],
+  ["Finance", "Profitability", ""],
+  ["Finance", "Profitability", "votic"],
+  ["Finance", "Planning", ""],
+  ["Finance", "Records & imports", ""],
+  ["Finance", "Reconciliation", ""],
+  ["Finance", "Subscriptions", ""],
 ];
 for (const theme of ["dark", "light"])
   test(
@@ -207,3 +213,76 @@ for (const theme of ["dark", "light"])
       }
     },
   );
+
+test("a file is checked before it can be imported", async ({ page }) => {
+  await enter(page, "page=Finance&section=Records+%26+imports");
+  const panel = page.locator("[data-insight]:visible");
+  const open = () =>
+    panel.getByRole("button", { name: "Import revenue or expenses" }).click();
+  const dialog = page.getByRole("dialog");
+  const file = (rows) =>
+    dialog.locator("input[type=file]").setInputFiles({
+      name: "records.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "date,type,amount,category,reference\n" + rows.join("\n"),
+      ),
+    });
+  let saves = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/action/records-import")) saves++;
+  });
+  await open();
+  await dialog.getByLabel("Product").selectOption("relish");
+  await file(["2026-11-03,revenue,12.50,subscription,zz-1", "bad,row,x,y,z"]);
+  await dialog.getByRole("button", { name: "Check file" }).click();
+  await expect(dialog.getByText(/1 row is corrected/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Import 1 row" }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await file([
+    "2026-11-03,revenue,12.50,subscription,zz-1",
+    "2026-11-04,expense,2.25,software,zz-2",
+  ]);
+  await dialog.getByRole("button", { name: "Check file" }).click();
+  await expect(
+    dialog.getByRole("row", { name: /Revenue.*USD.*\$12\.50/ }).first(),
+  ).toBeVisible();
+  expect(saves).toBe(0);
+  await dialog.getByRole("button", { name: "Import 2 rows" }).click();
+  await expect(page.locator("#status")).toContainText("2 imported");
+  expect(saves).toBe(1);
+  // The same file again has nothing left to save.
+  await open();
+  await dialog.getByLabel("Product").selectOption("relish");
+  await file([
+    "2026-11-03,revenue,12.50,subscription,zz-1",
+    "2026-11-04,expense,2.25,software,zz-2",
+  ]);
+  await dialog.getByRole("button", { name: "Check file" }).click();
+  await expect(dialog.getByText(/nothing to import/)).toBeVisible();
+});
+
+test("the simulator follows each change and refuses bad values", async ({
+  page,
+}) => {
+  await enter(page, "page=Finance&section=Planning");
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByRole("button", { name: "Simulator", exact: true }).click();
+  await expect(panel.getByText("Hypothetical")).toBeVisible();
+  const card = panel
+    .locator(".simulated article")
+    .filter({ hasText: "Break-even subscribers" })
+    .locator("strong");
+  const before = await card.textContent();
+  const price = panel.getByLabel("Monthly price (USD)", { exact: true });
+  await price.fill("19.99");
+  await expect(card).not.toHaveText(before);
+  await expect(panel.getByLabel("Monthly price (USD) slider")).toHaveValue(
+    "19.99",
+  );
+  await price.fill("");
+  await expect(panel.getByRole("alert")).toContainText("monthly price");
+  await expect(panel.locator(".simulated article")).toHaveCount(0);
+});

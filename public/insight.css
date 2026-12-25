@@ -424,7 +424,7 @@ figcaption p,
 .pair-heads,
 .pairs li {
   display: grid;
-  grid-template-columns: 1fr 1fr minmax(190px, auto);
+  grid-template-columns: 1fr 1fr 236px;
   gap: var(--md);
 }
 .pair-heads {
