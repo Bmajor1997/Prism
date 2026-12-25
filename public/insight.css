@@ -856,6 +856,12 @@ figcaption p,
   color: var(--sub);
 }
 /* The month plan */
+/* The layout switch belongs to the list below, not to its first item. */
+#plan ~ #mode {
+  float: none;
+  display: block;
+  margin: var(--md) 0;
+}
 .plan-days,
 .plan {
   display: grid;
