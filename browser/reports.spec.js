@@ -815,9 +815,26 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown")));
   await search.fill("person4@");
   await search.blur();
+  await page.mouse.move(300, 300);
   await expect(panel.locator(".people > li")).toContainText([
     "person4@example.com",
   ]);
+  // The wait ended with it, so a later click does not bring that search back.
+  await search.fill("person5@");
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toContainText([
+    "person5@example.com",
+  ]);
+  await panel.getByRole("heading", { name: "1 contact" }).click();
+  await page.waitForTimeout(300);
+  await expect(search).toHaveValue("person5@");
+  // A long press on a button still reaches it.
+  await search.fill("person6@");
+  await panel.getByRole("button", { name: "Add a contact" }).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {

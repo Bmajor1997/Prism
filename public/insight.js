@@ -203,6 +203,28 @@ if (globalThis.document)
     ["keydown", false],
   ])
     addEventListener(name, () => (pressed = down), true);
+// Runs once when the current press ends. A release outside the page is never
+// reported, so other signs that no button is held count too.
+function released(run) {
+  const wait = new AbortController();
+  for (const name of [
+    "pointerup",
+    "pointercancel",
+    "pointermove",
+    "keydown",
+    "blur",
+  ])
+    addEventListener(
+      name,
+      (e) => {
+        if (name === "pointermove" && e.buttons) return;
+        wait.abort();
+        pressed = false;
+        setTimeout(run);
+      },
+      { signal: wait.signal },
+    );
+}
 // Loads each visible report once per workspace render. A changed selection
 // replaces the panel, so late responses never reach another context.
 export function mount(root, { api, product, month, reload, status, chosen }) {
@@ -386,17 +408,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         };
         filters.addEventListener("focusout", (e) => {
           if (redrawing || !typed(e) || !unsent(e.target)) return;
-          // A press that ends the search must still reach its button. A release
-          // outside the page is never reported, so the wait has a limit.
-          if (pressed)
-            addEventListener(
-              "pointerup",
-              () => setTimeout(leave, 0, e.target),
-              {
-                once: true,
-              },
-            );
-          setTimeout(leave, pressed ? 1000 : 0, e.target);
+          // A press that ends the search must still reach its button.
+          const run = () => leave(e.target);
+          if (pressed) released(run);
+          else setTimeout(run);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))
