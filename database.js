@@ -127,23 +127,42 @@ CREATE TABLE feedback_details(feedback TEXT PRIMARY KEY REFERENCES feedback(id) 
 CREATE TABLE campaign_links(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,url TEXT NOT NULL,source TEXT NOT NULL,medium TEXT NOT NULL,content TEXT,created TEXT NOT NULL);
 CREATE TABLE ad_reports(campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,channel TEXT NOT NULL,date TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),impressions INTEGER,clicks INTEGER,conversions INTEGER,PRIMARY KEY(campaign,channel,date));
 CREATE TABLE campaign_reviews(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,result TEXT NOT NULL,next TEXT NOT NULL,created TEXT NOT NULL);`,
+    `CREATE TABLE email_senders(product TEXT PRIMARY KEY REFERENCES products(id),name TEXT NOT NULL,address TEXT NOT NULL,postal TEXT NOT NULL);
+CREATE TABLE email_hooks(product TEXT PRIMARY KEY REFERENCES products(id),secret TEXT NOT NULL);
+CREATE TABLE email_suppressions(product TEXT NOT NULL REFERENCES products(id),key TEXT NOT NULL,reason TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(product,key));
+CREATE TABLE emails(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),campaign TEXT REFERENCES campaigns(id),kind TEXT NOT NULL CHECK(kind IN ('campaign','welcome','reengage')),name TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL,
+segment TEXT NOT NULL,days INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','finished','stopped')),approved INTEGER,starts INTEGER,fingerprint TEXT,created TEXT NOT NULL);
+CREATE TABLE email_deliveries(id TEXT PRIMARY KEY,email TEXT NOT NULL REFERENCES emails(id),contact TEXT NOT NULL REFERENCES audience_contacts(id),
+status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sending','sent','delivered','bounced','complained','failed','skipped','unknown')),due INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
+first_attempt INTEGER,attempt INTEGER,provider TEXT UNIQUE,sent INTEGER,opened INTEGER,clicked INTEGER,reason TEXT,UNIQUE(email,contact));
+CREATE INDEX email_delivery_due ON email_deliveries(status,due);
+CREATE TABLE email_receipts(product TEXT NOT NULL,id TEXT NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(product,id));`,
   ];
-  migrations.forEach((sql, i) => {
-    if (
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
-    )
-      return;
-    db.exec("BEGIN IMMEDIATE");
-    try {
+  const applied = new Set(
+    db
+      .prepare("SELECT version FROM schema_migrations")
+      .all()
+      .map((r) => r.version),
+  );
+  if (migrations.every((_, i) => applied.has(i + 1))) return;
+  // One transaction, so a failed upgrade leaves the previous version intact
+  // and a new workspace waits for the disk once instead of per migration.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    migrations.forEach((sql, i) => {
+      if (
+        db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
+      )
+        return;
       db.exec(sql);
       db.prepare("INSERT INTO schema_migrations VALUES (?,?)").run(
         i + 1,
         new Date().toISOString(),
       );
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
-  });
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }

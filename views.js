@@ -8,6 +8,7 @@ import {
   products,
   title,
 } from "./view-kit.js";
+import { emailActions, emailView } from "./email-views.js";
 import { marketingActions, marketingView } from "./marketing-views.js";
 import {
   behaviorView,
@@ -938,8 +939,9 @@ export const views = {
   releases: releasesView,
   comparison: comparisonView,
   marketing: marketingView,
+  email: emailView,
 };
-export function readView(db, query, now = Date.now()) {
+export function readView(db, query, now = Date.now(), context = {}) {
   const name = query.get("name"),
     month = query.get("month"),
     product = query.get("product") || "";
@@ -949,7 +951,14 @@ export function readView(db, query, now = Date.now()) {
     (product && !db.prepare("SELECT 1 FROM products WHERE id=?").get(product))
   )
     throw Error("Unknown report");
-  const view = views[name](db, { month, product, query, now });
+  const view = views[name](db, {
+    options: {},
+    ...context,
+    month,
+    product,
+    query,
+    now,
+  });
   return {
     ...view,
     name,
@@ -978,4 +987,5 @@ export const actions = {
   "bank-resolve": resolveLine,
   ...productActions,
   ...marketingActions,
+  ...emailActions,
 };

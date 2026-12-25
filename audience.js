@@ -1,5 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { createContent } from "./marketing.js";
+import { liftUnsubscribe } from "./email.js";
+import { parseCSV, transaction } from "./money.js";
 const bounded = (v, max) => typeof v === "string" && v.length <= max;
 const validStatus = (v) =>
   ["pending", "subscribed", "unsubscribed"].includes(v);
@@ -12,6 +14,9 @@ function evidence(v) {
     throw Error("Subscription requires explicit consent source");
 }
 export function addContact(db, v) {
+  return transaction(db, () => insertContact(db, v));
+}
+function insertContact(db, v) {
   evidence(v);
   if (
     !bounded(v.email, 254) ||
@@ -32,32 +37,62 @@ export function addContact(db, v) {
     throw Error("Use up to eight simple comma-separated tags");
   const id = randomUUID(),
     now = new Date().toISOString();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (db.prepare("SELECT count(*) n FROM audience_contacts").get().n >= 1000)
-      throw Error("Audience quota reached");
-    db.prepare("INSERT INTO audience_contacts VALUES (?,?,?,?,?,?,?)").run(
-      id,
-      v.product,
-      v.email.trim().toLowerCase(),
-      v.name,
-      tags.join(","),
-      v.status,
-      now,
-    );
-    db.prepare("INSERT INTO consent_events VALUES (?,?,?,?,?)").run(
-      randomUUID(),
-      id,
-      v.status,
-      v.source,
-      now,
-    );
-    db.exec("COMMIT");
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
+  if (db.prepare("SELECT count(*) n FROM audience_contacts").get().n >= 1000)
+    throw Error("Audience quota reached");
+  db.prepare("INSERT INTO audience_contacts VALUES (?,?,?,?,?,?,?)").run(
+    id,
+    v.product,
+    v.email.trim().toLowerCase(),
+    v.name,
+    tags.join(","),
+    v.status,
+    now,
+  );
+  db.prepare("INSERT INTO consent_events VALUES (?,?,?,?,?)").run(
+    randomUUID(),
+    id,
+    v.status,
+    v.source,
+    now,
+  );
   return id;
+}
+// An import only adds people. It never changes a consent decision on record.
+export function importContacts(db, v) {
+  const rows = parseCSV(v.csv, ["email", "consent"]);
+  return transaction(db, () => {
+    let added = 0;
+    rows.forEach((r, i) => {
+      if (
+        db
+          .prepare(
+            "SELECT 1 FROM audience_contacts WHERE product=? AND email=?",
+          )
+          .get(v.product, r.email.trim().toLowerCase())
+      )
+        return;
+      try {
+        insertContact(db, {
+          product: v.product,
+          email: r.email,
+          name: r.name || "",
+          tags: (r.tags || "").trim().split(/\s+/).join(","),
+          status: r.consent.trim() ? "subscribed" : "pending",
+          source: r.consent.trim(),
+        });
+        added++;
+      } catch (e) {
+        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
+      }
+    });
+    return {
+      message:
+        added +
+        " imported · " +
+        (rows.length - added) +
+        " already in the audience",
+    };
+  });
 }
 export function updateConsent(db, v) {
   evidence(v);
@@ -78,6 +113,12 @@ export function updateConsent(db, v) {
       v.source,
       new Date().toISOString(),
     );
+    if (v.status === "subscribed") {
+      const { email } = db
+        .prepare("SELECT email FROM audience_contacts WHERE id=?")
+        .get(v.id);
+      liftUnsubscribe(db, v.product, email);
+    }
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
