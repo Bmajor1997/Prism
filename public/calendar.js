@@ -30,13 +30,17 @@ const tones = {
 export function planned(content, publications, month) {
   const live = publications.filter((p) => p.status !== "cancelled");
   // A publication says more than the plan it came from, in any month. A failed
-  // one, or one made before the content last changed, leaves the plan open.
+  // one leaves the plan open. So does a published one when the content was
+  // planned again afterwards, for a later day.
   const covered = (c) =>
     live.some(
       (p) =>
         p.content === c.id &&
         p.status !== "failed" &&
-        p.created >= Date.parse(c.updated),
+        (p.status !== "published" ||
+          p.created >= Date.parse(c.updated) ||
+          c.scheduled.slice(0, 10) <=
+            new Date(p.finished).toISOString().slice(0, 10)),
     );
   const sent = live
     .map((p) => ({

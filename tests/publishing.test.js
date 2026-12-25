@@ -825,6 +825,10 @@ test("the calendar closes a plan that was published in another month", () => {
   assert.equal(planned(content, publication("published"), "2026-04").length, 1);
   assert.equal(planned(content, publication("failed"), "2026-03").length, 1);
   assert.equal(planned(content, publication("cancelled"), "2026-03").length, 1);
+  // Setting the date after confirming does not make a second entry.
+  content[0].updated = "2026-03-03T00:00:00Z";
+  for (const status of ["waiting", "processing", "unknown", "published"])
+    assert.equal(planned(content, publication(status), "2026-03").length, 0);
   // Changed and planned again after it was published.
   content[0].updated = "2026-04-02T00:00:00Z";
   content[0].scheduled = "2026-04-20T10:00:00Z";
