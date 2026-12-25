@@ -239,6 +239,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       latest = 0,
       shown = {},
       wanted = false,
+      outdated = false,
       requested = null,
       applied = 0,
       drawn = false,
@@ -275,11 +276,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             busy.addEventListener("close", done, { once: true }),
           );
         // It also leaves a draft alone, unless the text on screen is outdated.
-        if (
-          !wanted &&
-          !gentle?.outdated &&
-          output.querySelector("dialog[data-plain]")
-        )
+        if (!wanted && !outdated && output.querySelector("dialog[data-plain]"))
           return;
         if (!output.isConnected || turn !== latest) return;
         if (gentle) returning = gentle;
@@ -338,7 +335,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         to: active.selectionEnd,
       };
       // Then the drafts move to the same forms of the new report.
-      const drafts = returning?.outdated
+      const drafts = outdated
         ? [...output.querySelectorAll("dialog[data-plain]")]
         : [];
       redrawing = true;
@@ -355,6 +352,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (Object.hasOwn(params, field.name)) params[field.name] = field.value;
       shown = params;
       wanted = false;
+      outdated = false;
       if (active)
         (
           (active.name &&
@@ -639,11 +637,16 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               key: panel.dataset.insight,
               ...used,
               params,
-              outdated: /has changed/.test(e.message),
             };
-            if (!dialog.dataset.plain)
+            const changed = /has changed/.test(e.message);
+            if (!dialog.dataset.plain || changed)
               dialog.onclose = () => {
                 if (!output.isConnected) return;
+                // This form shows the old text, so it is not kept as a draft.
+                if (changed) {
+                  delete dialog.dataset.plain;
+                  outdated = true;
+                }
                 returning = again;
                 open({}, false, again).finally(() => {
                   if (returning === again) returning = null;

@@ -89,8 +89,8 @@ const measures = {
   direct: [
     "Revenue confirmed by records",
     "usd",
-    (c) => c.direct,
-    "Only entries that name the campaign.",
+    (c) => c.confirmed,
+    "Only entries that name the campaign, less refunds.",
   ],
   estimated: [
     "Estimated revenue",

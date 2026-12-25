@@ -391,5 +391,8 @@ test("a refund in a later month lowers the campaign's confirmed revenue", () => 
   ).series;
   assert.deepEqual(line.values.slice(-2), [50000, -50000]);
   assert.equal(line.values.at(-3), null);
+  // The month itself has no confirmed sale, so an estimate would still show.
+  const now = campaignResults(db, "a", month).rows.find((c) => c.id === one);
+  assert.equal(now.direct, null);
   db.close();
 });

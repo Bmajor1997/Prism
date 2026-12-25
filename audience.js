@@ -59,7 +59,7 @@ function insertContact(db, v) {
 }
 // Text in the consent column can also say that somebody refused or left.
 const refusal =
-  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|non ?(subscri|confirm|consent|opt).*|(no|not|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
+  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|non(?! ?profit)\b.*|non ?(subscri|confirm|consent|opt).*|(no|not|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
 const departure =
   /^(unsubscribe|opt(ed)? ?out|withdr[ae]w|revoked|removed|complained|bounced|(cleaned|suppressed|blocked|abuse|spam( complaint)?)$)/i;
 // An import adds people and applies opt-outs. It never adds consent to a

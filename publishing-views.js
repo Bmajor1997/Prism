@@ -599,6 +599,7 @@ export function publishingView(db, { product, publishing, base, query }) {
             steps: ["Content", "Video", "Accounts and audience", "Review"],
             fields: [
               hidden,
+              { name: "seen", type: "hidden", value: new Date().toISOString() },
               ...kinds.flatMap((kind) => [
                 field(kind, platforms[kind].name, "select", {
                   required: false,

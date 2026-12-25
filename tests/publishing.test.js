@@ -607,6 +607,21 @@ test("an upload that announced larger parts finishes with them", async (t) => {
   db.close();
 });
 
+test("text that changed after the form was opened is not published", async (t) => {
+  const { db, schedule, row } = await connected("tiktok", t);
+  db.exec(
+    "UPDATE marketing_content SET updated='2026-03-02T10:00:00.000Z' WHERE id='c'",
+  );
+  await assert.rejects(
+    schedule({ seen: "2026-03-02T09:00:00.000Z" }),
+    /has changed/,
+  );
+  assert.equal(row(), undefined);
+  await schedule({ seen: "2026-03-02T11:00:00.000Z" });
+  assert.equal(row().status, "scheduled");
+  db.close();
+});
+
 test("a refused early renewal keeps the access that still works", async (t) => {
   const early = await connected("instagram", t, { expires: 5 * 86400 });
   await early.schedule();
@@ -624,6 +639,11 @@ test("a refused early renewal keeps the access that still works", async (t) => {
     c.db.prepare("SELECT error FROM social_accounts").get().error;
   assert.equal(error(early), null);
   early.db.close();
+  // Access that was withdrawn is reported at once.
+  const gone = await connected("instagram", t, { expires: 5 * 86400 });
+  await gone.run(async () => reply({}, { status: 400 }));
+  assert.equal(error(gone), "Reconnect needed");
+  gone.db.close();
   // On the last day the owner has to know.
   const late = await connected("instagram", t, { expires: 86400 });
   await late.run(async () => reply({}, { status: 400 }));
