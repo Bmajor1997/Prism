@@ -162,6 +162,8 @@ export function bindImport(form, spec, { api, show: step, data, download }) {
       spec.import + "-template.csv",
       [...spec.columns, ...(spec.optional ?? [])].join(",") + "\r\n",
     );
+  const inputs = form.querySelector("fieldset");
+  let checked;
   next.onclick = async () => {
     if (next.disabled) return;
     const wrong = [...form.elements].find((c) => !c.checkValidity());
@@ -170,10 +172,14 @@ export function bindImport(form, spec, { api, show: step, data, download }) {
     next.disabled = true;
     next.textContent = "Checking…";
     try {
+      const reading = data();
+      inputs.disabled = true;
+      const values = await reading;
       const { preview } = await api("action/import-preview", {
-        ...(await data()),
+        ...values,
         import: spec.import,
       });
+      checked = values;
       output.innerHTML = review(preview);
       const change = preview.ready + preview.changed;
       send.disabled = !!preview.errors || !change;
@@ -189,8 +195,10 @@ export function bindImport(form, spec, { api, show: step, data, download }) {
       alert.textContent = e.message;
       form.querySelector(".dialog-actions").before(alert);
     } finally {
+      inputs.disabled = false;
       next.disabled = false;
       next.textContent = "Check file";
     }
   };
+  return () => checked;
 }

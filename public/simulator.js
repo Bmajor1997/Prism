@@ -164,7 +164,7 @@ export function bindSimulator(root) {
         slider(name).value = value;
       try {
         const { sim, html } = results(values);
-        kept = values;
+        kept = { values, tax: form.elements.tax.defaultValue };
         output.innerHTML = html;
         bindCharts(output);
         alert.hidden = true;
@@ -183,7 +183,13 @@ export function bindSimulator(root) {
       for (const [name, value] of Object.entries(values))
         if (form.elements[name]) form.elements[name].value = value;
     };
-    if (kept) fill(kept);
+    if (kept) {
+      const { tax, ...rest } = kept.values;
+      // A reserve saved since then replaces the one typed here.
+      fill(
+        kept.tax === form.elements.tax.defaultValue ? { ...rest, tax } : rest,
+      );
+    }
     form.oninput = (e) => {
       if (e.target.dataset.for)
         form.elements[e.target.dataset.for].value = e.target.value;

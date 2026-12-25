@@ -14,6 +14,10 @@ body.dark {
   --quiet: #565a70;
   --track: #2b2e3b;
 }
+/* Keeps hidden text for screen readers inside the area that scrolls. */
+.insight .table-scroll {
+  position: relative;
+}
 .insight h4,
 .insight h5 {
   margin: 0;

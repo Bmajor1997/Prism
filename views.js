@@ -42,12 +42,7 @@ import {
 import { importActions } from "./imports.js";
 import { forecast } from "./planning.js";
 import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
-import {
-  discrepancies,
-  resolveLine,
-  suggestions,
-  unmatchedPayouts,
-} from "./bank.js";
+import { discrepancies, resolveLine, reconcile } from "./bank.js";
 import {
   cohorts,
   latest,
@@ -207,13 +202,17 @@ function profitView(db, { month, product, now }) {
         half: true,
         title: "Costs by category",
         note: "This month, without store fees and refunds.",
-        rows: spent
-          .slice(0, 8)
-          .map(([name, n]) => [
-            title(name),
-            n,
-            show(ratio(n, p.costs)) + " of costs",
-          ]),
+        // The business view already lists shared invoices by category.
+        rows: [
+          ...spent.slice(0, 8),
+          ...(product && p.allocated
+            ? [["Shared business costs", p.allocated]]
+            : []),
+        ].map(([name, n]) => [
+          title(name),
+          n,
+          show(ratio(n, p.costs)) + " of costs",
+        ]),
         unit: "usd",
         empty: "No costs are recorded for this month.",
       },
@@ -612,9 +611,11 @@ function recordsView(db, { month, product, query, now }) {
   const filtered = text || span || kind || category;
   const from =
     span === "all" ? "" : shiftMonth(month, span ? 1 - Number(span) : 0);
+  // A recurring expense takes its category and name from its template.
   const where = `FROM entries e LEFT JOIN entry_details d ON d.entry=e.id
+ LEFT JOIN recurring_posts rp ON rp.entry=e.id LEFT JOIN recurring_expenses t ON t.id=rp.template
  WHERE (?='' OR e.product=?) AND e.date>=? AND e.date<=? AND (?='' OR e.kind=?)
- AND (?='' OR COALESCE(d.category,'none')=?) AND (?='' OR instr(lower(COALESCE(d.description,'')),lower(?)))`;
+ AND (?='' OR COALESCE(d.category,t.category,'none')=?) AND (?='' OR instr(lower(COALESCE(d.description,t.name,'')),lower(?)))`;
   const values = [
     product,
     product,
@@ -635,7 +636,7 @@ function recordsView(db, { month, product, query, now }) {
   const page = pageOf(query, "records", found.n, 50);
   const recent = db
     .prepare(
-      `SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.rate_source,
+      `SELECT e.*,COALESCE(d.category,t.category) category,COALESCE(d.description,t.name) description,d.original_currency,d.original_cents,d.rate_source,
  EXISTS(SELECT 1 FROM bank_lines b WHERE b.state='entry' AND b.target=e.id) bank ${where} ORDER BY ${orders[order][1]} LIMIT 50 OFFSET ?`,
     )
     .all(...values, page.offset);
@@ -833,7 +834,7 @@ function recordsView(db, { month, product, query, now }) {
           ["Source"],
           ["Original"],
           ["Exchange rate"],
-          ["", "act"],
+          ["Action", "act"],
         ],
         rows: recent.map((r) => [
           r.date,
@@ -991,22 +992,8 @@ function bankView(db, { month, product, query, now }) {
       "SELECT * FROM bank_lines WHERE date LIKE ? ORDER BY state<>'open',date DESC,id LIMIT 50 OFFSET ?",
     )
     .all(month + "%", page.offset);
-  const mine = (p) => !product || p.product === product;
-  const pending = unmatchedPayouts(db).filter(mine);
   const issues = discrepancies(db, month, product, now);
-  const matched = db
-    .prepare(
-      `SELECT b.id,b.date,b.description,b.cents,b.account,p.date paid,p.reference,p.product,p.cents due FROM bank_lines b
- JOIN payouts p ON p.product=b.target_product AND p.reference=b.target WHERE b.state='payout' AND (b.date LIKE ? OR p.date LIKE ?) ORDER BY b.date DESC LIMIT 100`,
-    )
-    .all(month + "%", month + "%")
-    .filter(mine);
-  const deposits = db
-    .prepare(
-      "SELECT * FROM bank_lines WHERE date LIKE ? AND state='open' AND cents>0 ORDER BY date DESC LIMIT 100",
-    )
-    .all(month + "%");
-  const inMonth = pending.filter((p) => p.date.startsWith(month));
+  const r = reconcile(db, month, product);
   const left = (p) => ({
     name: nameOf(db, p.product),
     detail: "Payout " + p.reference + " · " + (p.paid ?? p.date),
@@ -1017,70 +1004,76 @@ function bankView(db, { month, product, query, now }) {
     detail: l.account + " · " + l.date,
     amount: [l.currency ?? "USD", l.cents],
   });
-  const taken = new Set(),
-    offered = new Set();
-  const suggested = deposits.flatMap((l) => {
-    const p = suggestions(db, l, pending).find((x) => !taken.has(x.rowid));
-    if (!p) return [];
-    taken.add(p.rowid);
-    offered.add(l.id);
-    return [
-      {
-        left: left(p),
-        right: right(l),
-        status: ["Suggested", "accent"],
-        actions: [
-          [
-            "match",
-            {
-              id: l.id,
-              resolution: "payout:" + p.product + ":" + p.reference,
-              title: "Match " + usdText(l.cents) + " from " + l.date,
-            },
-            "Confirm match",
-          ],
-        ],
-      },
-    ];
-  });
   const late = new Set(
     issues
       .filter((i) => i.kind === "Payout not found in bank")
       .map((i) => i.product + "|" + i.detail),
   );
-  const waiting = inMonth.filter((p) => !taken.has(p.rowid));
-  const missing = waiting.filter((p) =>
-    late.has(p.product + "|" + p.reference),
+  const missing = r.alone.filter(
+    (p) => late.has(p.product + "|" + p.reference) && !r.fits(p),
   );
-  const loose = deposits.filter((l) => !offered.has(l.id));
+  const match = (l, p, text) => [
+    "match",
+    {
+      id: l.id,
+      resolution: "payout:" + p.product + ":" + p.reference,
+      title: `Match ${usdText(l.cents)} from ${l.date} to ${nameOf(db, p.product)} ${p.reference}`,
+    },
+    text,
+  ];
+  const offer = (l, list) =>
+    list.map((p) =>
+      match(l, p, `Match ${nameOf(db, p.product)} ${p.reference}`),
+    );
+  const ignore = (l) => [
+    "ignore",
+    { id: l.id, title: "Ignore " + l.description },
+    "Ignore",
+  ];
+  const listed = 100;
   const pairs = [
-    ...suggested,
-    ...waiting.map((p) => ({
+    ...r.suggested.map(({ line, payout, others }) => ({
+      left: left(payout),
+      right: right(line),
+      status: [
+        others.length ? "Several payouts fit" : "Suggested",
+        others.length ? "warn" : "accent",
+      ],
+      actions: [match(line, payout, "Confirm match"), ...offer(line, others)],
+    })),
+    ...r.crowded.map(({ line, others }) => ({
+      left: null,
+      gap: "The payouts with this amount are suggested for closer deposits",
+      right: right(line),
+      status: ["Unmatched", "warn"],
+      actions: [...offer(line, others), ignore(line)],
+    })),
+    ...r.alone.map((p) => ({
       left: left(p),
       right: null,
       gap: missing.includes(p)
         ? "No deposit found"
-        : "No deposit yet, or no statement covers this date",
+        : r.fits(p)
+          ? "The deposit with this amount is suggested for another payout"
+          : "No deposit yet, or no statement covers this date",
       status: missing.includes(p) ? ["Missing", "bad"] : ["Pending", "warn"],
       actions: [],
     })),
-    ...loose.map((l) => ({
+    ...r.loose.slice(0, listed).map((l) => ({
       left: null,
       gap: "No payout has this amount near this date",
       right: right(l),
       status: ["Unmatched", "warn"],
-      actions: [
-        ["ignore", { id: l.id, title: "Ignore " + l.description }, "Ignore"],
-      ],
+      actions: [ignore(l)],
     })),
-    ...matched.map((m) => ({
+    ...r.matched.map((m) => ({
       left: left(m),
       right: right(m),
       status: ["Matched", "good"],
       actions: [["reopen", { id: m.id, title: "Undo this match" }, "Undo"]],
     })),
   ];
-  const sum = (list, key = "cents") => list.reduce((n, r) => n + r[key], 0);
+  const sum = (list) => list.reduce((n, p) => n + p.cents, 0);
   const sourcesOf = sourceRows(db, month, product);
   return {
     cards: [
@@ -1093,11 +1086,11 @@ function bankView(db, { month, product, query, now }) {
       ],
       [
         "Payouts waiting",
-        inMonth.length || matched.length ? sum(inMonth) : null,
+        r.waiting.length || r.settled.n ? sum(r.waiting) : null,
         "usd",
-        inMonth.length
-          ? inMonth.length + " without a confirmed deposit"
-          : matched.length
+        r.waiting.length
+          ? r.waiting.length + " without a confirmed deposit"
+          : r.settled.n
             ? "Every payout this month is matched"
             : "No payouts are recorded this month",
       ],
@@ -1115,8 +1108,8 @@ function bankView(db, { month, product, query, now }) {
         title: "Payouts this month",
         unit: "usd",
         parts: [
-          ["Matched to a deposit", sum(matched, "due"), "", "done"],
-          ["Pending", sum(inMonth) - sum(missing), "", "pending"],
+          ["Matched to a deposit", r.settled.cents, "", "done"],
+          ["Pending", sum(r.waiting) - sum(missing), "", "pending"],
           ["Not found in the bank", sum(missing), "", "over"],
         ],
         empty:
@@ -1125,7 +1118,11 @@ function bankView(db, { month, product, query, now }) {
       {
         type: "pairs",
         title: "Provider payouts and bank deposits",
-        note: "A match needs the exact amount within five days. You confirm every match.",
+        note:
+          "A match needs the exact amount within five days. You confirm every match." +
+          (r.loose.length > listed || r.matched.length === 100
+            ? " Only the newest 100 unmatched and 100 matched deposits are listed here. Totals count all of them, and Bank transactions lists every one."
+            : ""),
         heads: ["Provider payout", "Bank deposit"],
         rows: pairs,
         empty:
@@ -1183,8 +1180,8 @@ function bankView(db, { month, product, query, now }) {
           ["Description"],
           ["Amount", "money"],
           ["Status"],
-          ["", "act"],
-          ["", "act"],
+          ["Decide", "act"],
+          ["Record", "act"],
         ],
         rows: lines.map((l) => [
           l.date,

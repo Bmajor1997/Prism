@@ -346,26 +346,32 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           if (form.dataset.sent) e.preventDefault();
         };
         const step = bindForm(form);
-        if (spec.import)
+        const checked =
+          spec.import &&
           bindImport(form, spec, {
             api,
             show: step,
             data: () => entered(form, spec),
             download,
           });
-        submit(form, spec);
+        submit(form, spec, checked);
         dialog.showModal();
       };
-      for (const b of output.querySelectorAll("[data-act]"))
-        b.onclick = () => launch(b.dataset.act, JSON.parse(b.dataset.preset));
-      const submit = (form, spec) => {
+      // Sorting replaces rows, so one listener serves every row button.
+      output.onclick = (e) => {
+        const b = e.target.closest("[data-act]");
+        if (b) launch(b.dataset.act, JSON.parse(b.dataset.preset));
+      };
+      const submit = (form, spec, checked) => {
         form.onsubmit = async (event) => {
           event.preventDefault();
           if (form.getAttribute("aria-busy") === "true") return;
           form.setAttribute("aria-busy", "true");
           form.querySelector("[role=alert]")?.remove();
           try {
-            const data = await entered(form, spec);
+            // An import saves exactly what was checked.
+            const data =
+              (checked ? checked() : null) ?? (await entered(form, spec));
             // Closing the dialog during an upload stops before anything happens.
             if (!form.closest("dialog").open) return;
             form.dataset.sent = "true";

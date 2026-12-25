@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
-import { discrepancies, importBank } from "../bank.js";
+import { discrepancies, importBank, reconcile, resolveLine } from "../bank.js";
 import { generateBriefing } from "../briefings.js";
 import { costSummary, setBudget } from "../costs.js";
 import { financials, importHistory, payout } from "../finance.js";
@@ -374,4 +374,84 @@ test("the server survives malformed addresses and split characters", async () =>
     await once(child, "exit");
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const paid = (db, product, reference, cents, date) =>
+  payout(db, { product, reference, cents, fees: 0, date });
+const bankFile = (db, rows) =>
+  importBank(db, {
+    account: "Main",
+    csv: "date,description,amount\n" + rows.join("\n"),
+  });
+test("reconciliation looks past the month and the selected product", () => {
+  const db = setup();
+  db.exec("INSERT INTO products VALUES('b','Other')");
+  paid(db, "b", "B1", 50000, "2026-02-10");
+  paid(db, "a", "A1", 100000, "2026-01-31");
+  bankFile(db, ["2026-02-10,Other deposit,500.00", "2026-02-02,Late,1000.00"]);
+  const a = reconcile(db, "2026-02", "a");
+  // The deposit that belongs to the other product is not called unexplained.
+  assert.deepEqual([a.loose.length, a.suggested.length], [0, 1]);
+  const january = reconcile(db, "2026-01", "a");
+  assert.equal(january.suggested[0].payout.reference, "A1");
+  assert.equal(january.alone.length, 0);
+  resolveLine(db, {
+    id: january.suggested[0].line.id,
+    resolution: "payout:a:A1",
+  });
+  // The payout counts once, in its own month.
+  assert.equal(reconcile(db, "2026-01", "a").settled.cents, 100000);
+  assert.equal(reconcile(db, "2026-02", "a").settled.cents, 0);
+  assert.equal(reconcile(db, "2026-02", "a").matched.length, 1);
+  db.close();
+});
+test("equal payouts are all offered, closest date first", () => {
+  const db = setup();
+  db.exec("INSERT INTO products VALUES('b','Other')");
+  paid(db, "a", "A1", 10000, "2026-03-03");
+  paid(db, "b", "B1", 10000, "2026-03-05");
+  bankFile(db, ["2026-03-05,Deposit,100.00"]);
+  const [s] = reconcile(db, "2026-03").suggested;
+  assert.equal(s.payout.reference, "B1");
+  assert.deepEqual(
+    s.others.map((p) => p.reference),
+    ["A1"],
+  );
+  const { visuals } = view(db, "finance-bank", "2026-03", "2026-04-20");
+  const row = visuals.find((v) => v.type === "pairs").rows[0];
+  assert.deepEqual(
+    row.actions.map(([, preset]) => preset.resolution),
+    ["payout:b:B1", "payout:a:A1"],
+  );
+  db.close();
+});
+test("a busy month still suggests its oldest deposit", () => {
+  const db = setup();
+  paid(db, "a", "A1", 7700, "2026-03-01");
+  bankFile(db, [
+    ...Array.from({ length: 130 }, (_, i) => `2026-03-20,D${i},1.00`),
+    "2026-03-01,Oldest,77.00",
+  ]);
+  assert.equal(
+    reconcile(db, "2026-03").suggested[0].line.description,
+    "Oldest",
+  );
+  db.close();
+});
+test("ledger filters see the category and name of a recurring expense", () => {
+  const db = setup();
+  db.exec(`INSERT INTO recurring_expenses VALUES('t','a','Design tool',5000,'software','2026-03-01',NULL);
+ INSERT INTO entries(id,product,kind,cents,date) VALUES('e','a','expense',5000,'2026-03-01');
+ INSERT INTO recurring_posts VALUES('t','2026-03','e')`);
+  for (const query of [{ category: "software" }, { q: "design" }])
+    assert.equal(
+      view(db, "finance-records", "2026-03", "2026-04-01", query).cards[0][1],
+      1,
+    );
+  assert.equal(
+    view(db, "finance-records", "2026-03", "2026-04-01", { category: "none" })
+      .cards[0][1],
+    0,
+  );
+  db.close();
 });
