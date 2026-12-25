@@ -686,7 +686,7 @@ export function generateBriefing(db, v, _context, now = Date.now()) {
     throw Error(
       "This briefing was just generated. Wait five minutes to generate it again",
     );
-  return { message: "Briefing generated" };
+  return { message: "Briefing generated", show: { id, archive: "" } };
 }
 export function saveSchedule(db, v, _context, now = Date.now()) {
   const hour = Number(v.hour),
@@ -733,17 +733,18 @@ export function removeSchedule(db, v) {
 export function markBriefing(db, v) {
   const row = db.prepare("SELECT read FROM briefings WHERE id=?").get(v.id);
   if (!row) throw Error("Choose a briefing");
+  const read = v.read === undefined ? !row.read : v.read === "yes";
   transaction(db, () => {
     db.prepare("UPDATE briefings SET read=? WHERE id=?").run(
-      Number(!row.read),
+      Number(read),
       v.id,
     );
     db.prepare("UPDATE notifications SET read=? WHERE key=?").run(
-      Number(!row.read),
+      Number(read),
       "briefing:" + v.id,
     );
   });
-  return { message: row.read ? "Marked unread" : "Marked read" };
+  return { message: read ? "Marked read" : "Marked unread" };
 }
 export function deleteBriefing(db, v) {
   if (v.confirm !== "delete") throw Error("Confirm deletion");

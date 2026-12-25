@@ -20,7 +20,8 @@ function download(name, text) {
   link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   link.download = name;
   link.click();
-  URL.revokeObjectURL(link.href);
+  // Some browsers read the file only after this function returns.
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 // The part of a report someone last opened stays open when it is redrawn.
 const places = new Map();
@@ -141,9 +142,15 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     panel.dataset.loaded = "true";
     const output = panel.querySelector(".insight-output");
     let params = {},
-      latest = 0;
-    const open = async (extra = {}) => {
+      latest = 0,
+      drawn = false,
+      jump = false;
+    // A refused request keeps the report and its earlier selection. A form
+    // that asked for it shows the reason itself.
+    const open = async (extra = {}, strict = false) => {
+      const before = params;
       params = { ...params, ...extra };
+      jump = "id" in extra;
       const turn = ++latest;
       output.setAttribute("aria-busy", "true");
       try {
@@ -159,11 +166,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
+        params = before;
+        if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
         alert.textContent = e.message;
         output.querySelector(":scope > [role=alert]")?.remove();
-        if (!output.querySelector("form")) output.replaceChildren();
+        if (!drawn) output.replaceChildren();
         output.prepend(alert);
       } finally {
         if (turn === latest) output.removeAttribute("aria-busy");
@@ -178,7 +187,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         : null;
       const key = panel.dataset.insight;
       if (!view.groups?.includes(places.get(key))) places.delete(key);
-      const place = view.group ?? places.get(key) ?? view.groups?.[0];
+      if (jump && view.group) places.set(key, view.group);
+      const place = places.get(key) ?? view.groups?.[0];
+      drawn = true;
       output.innerHTML = draw(view, place);
       if (active)
         (
@@ -225,7 +236,18 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           e.preventDefault();
           apply();
         };
-        filters.onchange = apply;
+        // A date is complete when its field is left, not at each digit.
+        const typed = (e) => e.target.matches("[type=date],[type=search]");
+        filters.onchange = (e) => typed(e) || apply();
+        filters.onkeydown = (e) => {
+          if (e.key !== "Enter" || !typed(e)) return;
+          e.preventDefault();
+          apply();
+        };
+        filters.addEventListener("focusout", (e) => {
+          if (typed(e) && e.target.value !== e.target.defaultValue)
+            setTimeout(apply);
+        });
       }
       for (const b of output.querySelectorAll("[data-csv]"))
         b.onclick = () => {
@@ -243,7 +265,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           window.print();
         };
       // One click is enough where nothing has to be entered or confirmed.
+      let sending = false;
       const send = async (spec) => {
+        if (sending) return;
+        sending = true;
         try {
           const saved = await api(
             "action/" + spec.action,
@@ -254,6 +279,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           status(saved.message || "Changes saved");
         } catch (e) {
           status(e.message);
+        } finally {
+          sending = false;
         }
       };
       let used = {};
@@ -290,6 +317,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         output.append(dialog);
         dialog.querySelector("[data-close]").onclick = () => dialog.close();
         const form = dialog.querySelector("form");
+        // Once a save was sent it cannot be taken back, so the dialog stays.
+        dialog.oncancel = (e) => {
+          if (form.dataset.sent) e.preventDefault();
+        };
         bindForm(form);
         submit(form, spec);
         dialog.showModal();
@@ -320,7 +351,11 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
                   throw Error("Choose a file up to 250 KB");
                 data[key] = await value.text();
               }
-            if (spec.view) await open(data);
+            // Closing the dialog during an upload stops before anything happens.
+            if (!form.closest("dialog").open) return;
+            form.dataset.sent = "true";
+            form.querySelector("[data-close]").disabled = true;
+            if (spec.view) await open(data, true);
             else {
               const saved = await api("action/" + spec.action, data);
               if (saved.location) {
@@ -332,7 +367,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               returning = {
                 key: panel.dataset.insight,
                 ...used,
-                params,
+                params: { ...params, ...saved.show },
+                jump: !!saved.show,
               };
               await reload();
               // Queued work finishes in the background, so check back for it.
@@ -355,16 +391,19 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
           } finally {
+            delete form.dataset.sent;
+            form.querySelector("[data-close]").disabled = false;
             form.removeAttribute("aria-busy");
           }
         };
       };
     };
-    open(
-      chosen?.[panel.dataset.insight] ??
-        (returning?.key === panel.dataset.insight
-          ? returning.params
-          : undefined),
-    );
+    const asked = chosen?.[panel.dataset.insight];
+    if (asked || returning?.key !== panel.dataset.insight) open(asked);
+    else {
+      const { params: kept, jump: shown } = returning;
+      open(kept);
+      jump = shown;
+    }
   }
 }

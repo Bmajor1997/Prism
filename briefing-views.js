@@ -315,7 +315,10 @@ export function briefingsView(db, { product, query }) {
         title: full.read ? "Mark unread" : "Mark read",
         direct: true,
         submit: full.read ? "Mark unread" : "Mark read",
-        fields: [{ name: "id", type: "hidden", value: full.id }],
+        fields: [
+          { name: "id", type: "hidden", value: full.id },
+          { name: "read", type: "hidden", value: full.read ? "no" : "yes" },
+        ],
       },
       {
         action: "briefing-schedule",

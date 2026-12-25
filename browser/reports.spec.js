@@ -91,12 +91,69 @@ test("a briefing opens from Home, reads as a report and can be found again", asy
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Weekly");
   await panel.getByLabel("From").fill("2031-01-01");
-  await panel.getByLabel("From").press("Tab");
+  await panel.getByLabel("From").press("Enter");
   await expect(panel.getByText("No briefings match")).toBeVisible();
   await panel.getByLabel("From").fill("");
+  await panel.getByLabel("From").press("Enter");
   await expect(rows).toHaveCount(1);
   await rows.getByRole("button", { name: "Open" }).click();
   await expect(report.locator(".report-kind")).toHaveText("Weekly briefing");
+});
+
+test("dialogs, dates, refreshes and print keep a report intact", async ({
+  page,
+}) => {
+  const panel = await enter(page, "page=Finance&section=Planning");
+  await panel.getByText("Simulate pricing and growth").click();
+  const dialog = panel.getByRole("dialog");
+  await dialog.getByLabel("Monthly churn (%)").fill("150");
+  for (const label of ["Current subscribers", "New subscribers per month"])
+    await dialog.getByLabel(label).fill("10");
+  await dialog.getByLabel("Fixed monthly costs (USD)").fill("10");
+  await dialog.getByRole("button", { name: "Run simulation" }).click();
+  // The reason appears where the person is working.
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.locator("table").first()).toBeVisible();
+
+  // A failed refresh keeps the figures that were already there.
+  await page.route("**/api/view?*", (route) => route.abort());
+  await panel.locator(".insight-output").evaluate((o) => o.refresh());
+  await expect(panel.getByRole("alert").first()).toBeVisible();
+  await expect(panel.locator("table").first()).toBeVisible();
+  await page.unroute("**/api/view?*");
+
+  await page.emulateMedia({ media: "print" });
+  await expect(panel.locator("thead th").first()).toContainText("Month");
+  await expect(panel.locator("thead button").first()).toBeVisible();
+  await page.emulateMedia({ media: null });
+
+  await page.evaluate(
+    () => (location.hash = "page=Intelligence&section=Briefings"),
+  );
+  const shown = page.locator("[data-insight]:visible");
+  await shown.getByRole("button", { name: "Archive" }).click();
+  const from = shown.getByLabel("From");
+  await from.focus();
+  await page.keyboard.type("11012026");
+  await expect(from).toHaveValue("2026-11-01");
+  await page.keyboard.press("Enter");
+  await expect(shown.locator("[data-in=Archive] li")).not.toHaveCount(0);
+  // Opening one and then changing a schedule stays with the schedules.
+  await from.fill("");
+  await from.press("Enter");
+  await shown.getByRole("button", { name: "Open" }).last().click();
+  await expect(shown.locator(".report")).toBeVisible();
+  await shown.getByRole("button", { name: "Schedules" }).click();
+  await shown
+    .getByRole("button", { name: "Change", exact: true })
+    .first()
+    .click();
+  await shown.getByRole("button", { name: "Update schedule" }).click();
+  await expect(page.locator("#status")).toHaveText("Schedule saved");
+  await expect(
+    shown.getByRole("heading", { name: "Briefing schedules" }),
+  ).toBeVisible();
 });
 
 const screens = [

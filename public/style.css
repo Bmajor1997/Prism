@@ -1911,7 +1911,7 @@ dialog[open],
   #tools,
   #bottom,
   #status,
-  button:not([data-product]),
+  button:not([data-product], [data-sort]),
   dialog {
     display: none !important;
   }
