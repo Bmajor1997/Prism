@@ -195,25 +195,25 @@ function bindTable(table, spec) {
 // A touch ends before focus moves and a mouse press after it, so this is known
 // for certain instead of guessed.
 let pressed = false;
-if (globalThis.document)
+if (globalThis.document) {
   for (const [name, down] of [
     ["pointerdown", true],
     ["pointerup", false],
     ["pointercancel", false],
-    ["keydown", false],
   ])
     addEventListener(name, () => (pressed = down), true);
+  // Tab leaves a field by itself, whatever an earlier press did.
+  addEventListener(
+    "keydown",
+    (e) => e.key === "Tab" && (pressed = false),
+    true,
+  );
+}
 // Runs once when the current press ends. A release outside the page is never
-// reported, so other signs that no button is held count too.
+// reported, so movement with no button held counts too.
 function released(run) {
   const wait = new AbortController();
-  for (const name of [
-    "pointerup",
-    "pointercancel",
-    "pointermove",
-    "keydown",
-    "blur",
-  ])
+  for (const name of ["pointerup", "pointercancel", "pointermove"])
     addEventListener(
       name,
       (e) => {
