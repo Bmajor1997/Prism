@@ -16,6 +16,8 @@ import {
   sendDueEmail,
   unsubscribe,
 } from "./email.js";
+import { recordGoals } from "./goals.js";
+import { runBriefings } from "./briefings.js";
 import { publishDue, receiveVideo, videoFolder } from "./publishing.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
@@ -194,6 +196,8 @@ function monthlyTick() {
         const db = tenantDatabase(id);
         try {
           postDue(db);
+          recordGoals(db);
+          runBriefings(db);
         } finally {
           if (db !== legacy) db.close();
         }
@@ -625,6 +629,9 @@ const server = http.createServer(async (req, res) => {
               .prepare(
                 "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
               )
+              .all(),
+            goals: db
+              .prepare("SELECT id,product FROM goals WHERE archived IS NULL")
               .all(),
             webhookHealth: db.prepare("SELECT * FROM webhook_health").all(),
             entries,

@@ -1,0 +1,32 @@
+# Goals and executive briefings
+
+Both use records Prism already holds. They need no paid service, artificial intelligence or extra account.
+
+## Goals
+
+Open Intelligence → Goals. A goal belongs to one product or the whole business and has a target, a start date and either one target date or a monthly, quarterly or annual repeat. The Overview shows up to four goals once any exist.
+
+Measures come from the shared metric list in `metrics.js`: revenue, recurring revenue, profit, margin, costs, subscriptions, growth, retention, churn, acquisition cost, conversions, stability and use. A custom measure takes values the owner records.
+
+- **Totals**, such as revenue, add whole calendar months in the period.
+- **Levels**, such as recurring revenue, move from a baseline to the target. The baseline defaults to the month before the start.
+- **Limits**, such as costs, show how much of the target is used and are judged when the period ends.
+- **Rates**, such as churn, use the last finished month. A month in progress never counts as achieved.
+
+On track means progress is at least the share of time passed. Missing data shows Unavailable, never zero. Forecasts sit in their own table, repeat the average pace so far and need 14 days.
+
+Results are saved when a target is reached and when a period ends. They accept late records for 35 days and then stay fixed. Changing a target keeps earlier results. Archiving keeps all history.
+
+## Briefings
+
+Open Intelligence → Briefings. Generate one at any time or schedule daily, weekly, monthly, quarterly and annual briefings with a scope, delivery hour, time zone and sections. Each scope and frequency has one schedule.
+
+Findings come from fixed rules that compare recorded figures. Each states its evidence and links to the report behind it. They never state a cause. Every briefing lists missing information and the age of its sources.
+
+The server checks schedules every minute. Hosted workspaces take turns, five each minute. Saving a briefing and moving its schedule forward happen together, so a restart neither loses nor repeats one. After downtime only the latest finished period is written. Generate earlier periods manually. A failure is shown on the schedule and tried again after 15 minutes.
+
+Briefings stay in Prism until deleted and appear in notifications. They are not emailed.
+
+## Verification status
+
+Calculations, time zones, daylight saving, recovery and duplicates are tested with fixtures. No live provider data has been used.

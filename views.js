@@ -10,6 +10,8 @@ import {
 } from "./view-kit.js";
 import { emailActions, emailView } from "./email-views.js";
 import { publishingActions, publishingView } from "./publishing-views.js";
+import { goalActions, goalsView, goalSummary } from "./goal-views.js";
+import { briefingActions, briefingsView } from "./briefing-views.js";
 import { marketingActions, marketingView } from "./marketing-views.js";
 import {
   behaviorView,
@@ -825,6 +827,11 @@ function observedSubscriptions(db, { month, product, now }) {
         ]),
       },
       {
+        title: "Entitlements",
+        columns: [["Entitlement"], ["Active subscriptions", "n"]],
+        rows: m.entitlements,
+      },
+      {
         title: "Billing cycles",
         columns: [["Cycle"], ["Active", "n"]],
         rows: m.cycles,
@@ -941,6 +948,9 @@ export const views = {
   comparison: comparisonView,
   marketing: marketingView,
   email: emailView,
+  goals: goalsView,
+  "goal-summary": goalSummary,
+  briefings: briefingsView,
   publishing: publishingView,
 };
 export function readView(db, query, now = Date.now(), context = {}) {
@@ -990,5 +1000,7 @@ export const actions = {
   ...productActions,
   ...marketingActions,
   ...emailActions,
+  ...goalActions,
+  ...briefingActions,
   ...publishingActions,
 };

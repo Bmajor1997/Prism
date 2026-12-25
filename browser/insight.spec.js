@@ -137,3 +137,88 @@ test("product intelligence explains missing sources and saves event names", asyn
     }
   }
 });
+
+test("owner sets a goal and reads a briefing from the overview", async ({
+  page,
+}, info) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.goto("/#page=Intelligence&section=Goals");
+  await page.click("#login");
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByText("Add a goal", { exact: true }).click();
+  const goal = panel.locator("form", { hasText: "Save goal" });
+  await goal.locator("[name=metric]").selectOption("custom");
+  await goal.locator("[name=target]").fill("40");
+  await goal.locator("[name=cadence]").selectOption("monthly");
+  await goal.getByRole("button", { name: "Save goal" }).click();
+  await expect(goal.getByRole("alert")).toContainText("Name a custom goal");
+  await goal.locator("[name=name]").fill("Store reviews");
+  await goal.locator("[name=unit]").selectOption("n");
+  await goal.getByRole("button", { name: "Save goal" }).click();
+  await expect(
+    panel.getByRole("row", {
+      name: /Store reviews Whole business Unavailable/,
+    }),
+  ).toBeVisible();
+  await panel.getByText("Record a custom value").click();
+  await panel.getByLabel("Value so far").fill("45");
+  await panel.getByRole("button", { name: "Record value" }).click();
+  await expect(
+    panel.getByRole("row", {
+      name: /Store reviews Whole business Achieved 45 40/,
+    }),
+  ).toBeVisible();
+
+  const open = (hash) => page.evaluate((h) => (location.hash = h), hash);
+  await open("page=Intelligence&section=Briefings");
+  await panel.getByText("Generate a briefing now").click();
+  const now = panel.locator("form", { hasText: "Generate briefing" });
+  await now.locator("[name=cadence]").selectOption("monthly");
+  await now.getByRole("button", { name: "Generate briefing" }).click();
+  await expect(
+    panel.getByRole("row", { name: /Goal achieved · Store reviews/ }),
+  ).toBeVisible();
+  await panel.getByRole("link", { name: "Goals", exact: true }).click();
+  await expect(panel.getByText("Business goals")).toBeVisible();
+  await open("page=Intelligence&section=Briefings");
+  await panel.getByText("Schedule briefings").click();
+  await panel.getByRole("button", { name: "Save schedule" }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Briefing schedules" }),
+  ).toBeVisible();
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const hash of [
+      "page=Intelligence&section=Goals",
+      "page=Intelligence&section=Briefings",
+      "page=Home",
+    ]) {
+      await open(hash);
+      await expect(
+        panel.getByText(
+          hash === "page=Home" ? "All goals" : "How this is calculated",
+        ),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        hash + width,
+      ).toBeTruthy();
+      const { violations } = await new AxeBuilder({ page })
+        .include("[data-insight]:not([hidden])")
+        .analyze();
+      expect(violations.map((v) => [hash, v.id, v.nodes[0].target])).toEqual(
+        [],
+      );
+      await page.screenshot({
+        path: info.outputPath(hash.split("=").at(-1) + width + ".png"),
+        fullPage: true,
+      });
+    }
+  }
+  expect(errors).toEqual([]);
+});

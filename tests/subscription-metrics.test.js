@@ -177,3 +177,30 @@ test("customer identifiers are never stored in readable form", () => {
   assert.ok(!JSON.stringify(loadEvents(db)).includes("user-1"));
   db.close();
 });
+
+test("entitlements count active subscriptions and admit missing data", () => {
+  const db = setup();
+  const later = at("2026-01-20");
+  const add = (sub, extra) =>
+    ingest(
+      db,
+      "a",
+      event("INITIAL_PURCHASE", sub, "2026-01-10", "2026-02-10", extra),
+    );
+  add("e1", { entitlement_ids: ["pro", "sync"] });
+  add("e2", { entitlement_ids: ["pro", 5] });
+  add("e3", { entitlement_ids: [] });
+  add("e4");
+  const { entitlements } = subscriptionMetrics(
+    loadEvents(db, "a"),
+    "2026-01",
+    later,
+  );
+  assert.deepEqual(entitlements, [
+    ["pro", 2],
+    ["No entitlement", 1],
+    ["Not reported", 1],
+    ["sync", 1],
+  ]);
+  db.close();
+});

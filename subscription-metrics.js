@@ -36,7 +36,7 @@ export function recordLifecycle(db, product, e) {
     return;
   const customer = text(e.original_app_user_id ?? e.app_user_id, 500);
   db.prepare(
-    "INSERT OR IGNORE INTO subscription_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT OR IGNORE INTO subscription_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   ).run(
     product,
     e.id,
@@ -54,6 +54,11 @@ export function recordLifecycle(db, product, e) {
     /^[A-Z]{2}$/.test(e.country_code) ? e.country_code : null,
     text(e.cancel_reason ?? e.expiration_reason, 60),
     Number(e.is_family_share === true),
+    Array.isArray(e.entitlement_ids)
+      ? JSON.stringify(
+          e.entitlement_ids.filter((id) => text(id, 100)).slice(0, 20),
+        )
+      : null,
   );
 }
 
@@ -132,6 +137,7 @@ export function timelines(events) {
       customer: rows.findLast((e) => e.customer)?.customer ?? null,
       country: rows.findLast((e) => e.country)?.country ?? null,
       // Without its first purchase a subscription began before coverage.
+      entitlements: rows.findLast((e) => e.entitlements)?.entitlements ?? null,
       observedStart: rows.some((e) => e.type === "INITIAL_PURCHASE"),
       trial: trial && {
         start: trial.purchased ?? trial.at,
@@ -156,10 +162,10 @@ export function loadEvents(db, product = "") {
     .all(product, product);
 }
 
-export function subscriptionMetrics(events, month, now = Date.now()) {
-  const start = monthStart(month),
-    close = monthEnd(month),
-    at = Math.min(close - 1, now);
+export const subscriptionMetrics = (events, month, now = Date.now()) =>
+  subscriptionRange(events, monthStart(month), monthEnd(month), now);
+export function subscriptionRange(events, start, close, now = Date.now()) {
+  const at = Math.min(close - 1, now);
   if (!events.length || start > now) return null;
   const within = (t) => t >= start && t <= at;
   const subs = timelines(events);
@@ -251,6 +257,13 @@ export function subscriptionMetrics(events, month, now = Date.now()) {
         ),
       ),
     })),
+    entitlements: tally(
+      active.flatMap((s) => {
+        if (s.entitlements === null) return [["Not reported"]];
+        const ids = JSON.parse(s.entitlements);
+        return ids.length ? ids.map((id) => [id]) : [["No entitlement"]];
+      }),
+    ),
     countries: tally(active.map((s) => [s.country ?? "Unknown"])),
     reasons: tally(
       events

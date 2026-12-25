@@ -217,6 +217,8 @@ const sections = {
   ],
   Intelligence: [
     "Business analytics",
+    "Goals",
+    "Briefings",
     "Application health",
     "Errors & crashes",
     "Performance",
@@ -255,6 +257,8 @@ const reports = {
     "Social media": "publishing",
   },
   Intelligence: {
+    Goals: "goals",
+    Briefings: "briefings",
     "User behavior": "behavior",
     "Product comparison": "comparison",
     "Application health": "health",
@@ -276,6 +280,8 @@ const reportNames = {
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
   email: "Email delivery",
+  goals: "Business goals",
+  briefings: "Executive briefings",
   publishing: "Video publishing",
   marketing: "Campaign performance and attribution",
   behavior: "User behavior and acquisition",
@@ -762,10 +768,15 @@ function render() {
         .slice(0, 4)
         .map(
           (n) =>
-            `<article class="${esc(n.severity)} ${n.read ? "read" : ""}"><button data-target="${n.key.startsWith("feedback") ? "Feedback" : n.key.startsWith("github") ? "Development" : "Infrastructure"}" data-product="${esc(n.product)}">${esc(state.products.find((p) => p.id === n.product)?.name || "Product")}</button><time datetime="${esc(n.updated)}" title="${esc(n.updated)}">${esc(new Date(n.updated).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</time><h4>${esc(n.title)}</h4><span class="sr">${esc(n.severity)} · ${n.read ? "Read" : "Unread"}</span></article>`,
+            `<article class="${esc(n.severity)} ${n.read ? "read" : ""}"><button data-target="${n.key.startsWith("feedback") ? "Feedback" : n.key.startsWith("goal:") ? "Goals" : n.key.startsWith("briefing:") ? "Briefings" : n.key.startsWith("github") ? "Development" : "Infrastructure"}" data-product="${esc(n.product ?? "")}">${esc(state.products.find((p) => p.id === n.product)?.name || (n.product ? "Product" : "Business"))}</button><time datetime="${esc(n.updated)}" title="${esc(n.updated)}">${esc(new Date(n.updated).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</time><h4>${esc(n.title)}</h4><span class="sr">${esc(n.severity)} · ${n.read ? "Read" : "Unread"}</span></article>`,
         )
         .join("") || "<p>No active integration alerts.</p>"
     }</section>`;
+  if (
+    page === "Home" &&
+    (state.goals || []).some((g) => !product || g.product === product)
+  )
+    html += `<section class="panel insight" data-insight="goal-summary"><h3>Goals</h3><div class="insight-output">Loading report…</div></section>`;
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
     const options = state.products
       .map(
@@ -1572,7 +1583,12 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       (b) =>
         (b.onclick = () => {
           $("product").value = b.dataset.product;
-          go("Products", b.dataset.target || "Overview");
+          go(
+            ["Goals", "Briefings"].includes(b.dataset.target)
+              ? "Intelligence"
+              : "Products",
+            b.dataset.target || "Overview",
+          );
         }),
     );
   $("content")
@@ -1864,7 +1880,7 @@ function notificationHistory() {
     rows
       .map(
         (n) =>
-          `<article class="notification-item" data-category="${esc(n.key.split(":")[0])}" data-level="${esc(n.severity)}" data-read="${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}">${chip(n.severity, n.severity === "critical" ? "bad" : n.severity === "warning" ? "warn" : "neutral")}<h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || "Product")} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(new Date(n.updated).toLocaleString())}</p><button data-link="${esc(n.product)}">${n.key.startsWith("directory:") ? "Manage accounts" : "Open product"}</button><button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product)}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
+          `<article class="notification-item" data-category="${esc(n.key.split(":")[0])}" data-level="${esc(n.severity)}" data-read="${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}">${chip(n.severity, n.severity === "critical" ? "bad" : n.severity === "warning" ? "warn" : "neutral")}<h3>${esc(n.title)}</h3><p>${esc(state.products.find((p) => p.id === n.product)?.name || (n.product ? "Product" : "Business"))} · ${esc(n.severity)} · ${n.active ? "Active" : "Resolved"} · ${n.dismissed ? "Dismissed" : n.read ? "Read" : "Unread"}</p><p>${esc(new Date(n.updated).toLocaleString())}</p><button data-link="${esc(n.product ?? "")}">${n.key.startsWith("directory:") ? "Manage accounts" : n.key.startsWith("goal:") ? "Open goals" : n.key.startsWith("briefing:") ? "Open briefings" : "Open product"}</button><button data-notification="${esc(n.key)}" data-product="${esc(n.product ?? "")}" data-action="${n.read ? "unread" : "read"}">${n.read ? "Mark unread" : "Mark read"}</button>${!n.dismissed ? `<button data-notification="${esc(n.key)}" data-product="${esc(n.product ?? "")}" data-action="dismiss">Dismiss alert</button>` : ""}</article>`,
       )
       .join("") || "<p>No notification history for this product.</p>";
   filterList(
@@ -1883,6 +1899,8 @@ function notificationHistory() {
       $("product").value = b.dataset.link;
       const category = b.parentElement.dataset.category;
       if (category === "directory") return go("Integrations", "Accounts");
+      if (category === "goal") return go("Intelligence", "Goals");
+      if (category === "briefing") return go("Intelligence", "Briefings");
       go(
         "Products",
         category === "github"

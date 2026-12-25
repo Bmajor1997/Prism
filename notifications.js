@@ -31,12 +31,13 @@ export function refreshHealth(db) {
 }
 export function updateNotification(db, key, product, action) {
   const sql = {
-    read: "UPDATE notifications SET read=1 WHERE key=? AND product=?",
-    dismiss: "UPDATE notifications SET dismissed=1 WHERE key=? AND product=?",
-    unread: "UPDATE notifications SET read=0 WHERE key=? AND product=?",
+    read: "UPDATE notifications SET read=1 WHERE key=? AND product IS ?",
+    dismiss:
+      "UPDATE notifications SET dismissed=1 WHERE key=? AND product IS ?",
+    unread: "UPDATE notifications SET read=0 WHERE key=? AND product IS ?",
   }[action];
   if (!sql) throw Error("Invalid notification action");
-  if (db.prepare(sql).run(key, product).changes !== 1)
+  if (db.prepare(sql).run(key, product || null).changes !== 1)
     throw Error("Notification not found");
 }
 

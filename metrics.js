@@ -107,6 +107,7 @@ function acquisitionCost(db, product, month, now) {
 }
 
 // lower: a falling value is progress. flow: the month accumulates to a total.
+// closes: only a finished month is comparable with another.
 export const metrics = {
   monthly_revenue: {
     name: "Monthly gross revenue",
@@ -137,7 +138,12 @@ export const metrics = {
     flow: true,
     read: pnl("profit"),
   },
-  profit_margin: { name: "Profit margin", unit: "pct", read: pnl("margin") },
+  profit_margin: {
+    name: "Profit margin",
+    closes: true,
+    unit: "pct",
+    read: pnl("margin"),
+  },
   operating_expenses: {
     name: "Costs before fees",
     unit: "usd",
@@ -162,6 +168,7 @@ export const metrics = {
   },
   subscriber_growth: {
     name: "Subscriber growth",
+    closes: true,
     unit: "pct",
     read: subs((m, before) => {
       const b = before();
@@ -170,11 +177,13 @@ export const metrics = {
   },
   retention: {
     name: "Subscriber retention",
+    closes: true,
     unit: "pct",
     read: subs((m) => m.retention),
   },
   churn: {
     name: "Subscriber churn",
+    closes: true,
     unit: "pct",
     lower: true,
     read: subs((m) => m.churn),
@@ -188,6 +197,7 @@ export const metrics = {
   },
   acquisition_cost: {
     name: "Customer acquisition cost",
+    closes: true,
     unit: "usd",
     lower: true,
     read: acquisitionCost,
@@ -200,11 +210,13 @@ export const metrics = {
   },
   app_stability: {
     name: "People without errors",
+    closes: true,
     unit: "pct",
     read: stability,
   },
   active_people: {
     name: "Monthly active people",
+    closes: true,
     unit: "n",
     read: usage((r) => r[1]),
   },
@@ -216,6 +228,7 @@ export const metrics = {
   },
   engagement: {
     name: "Sessions per active person",
+    closes: true,
     unit: "n",
     read: usage((r) => ratio(r[5], r[1])),
   },
