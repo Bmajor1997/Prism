@@ -499,6 +499,19 @@ test("the content calendar shows publications and filters by platform", async ({
   await expect(
     page.locator('.content-item:not([data-platform="youtube"]):visible'),
   ).toHaveCount(0);
+  // The filter belongs to the calendar and ends when another tab opens.
+  await page.getByRole("button", { name: "Social media" }).click();
+  await expect(
+    page.locator('.content-item[data-platform="instagram"]:visible'),
+  ).not.toHaveCount(0);
+  await expect(
+    page.locator('form[data-form="content"] option:disabled', {
+      hasText: "email",
+    }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Content calendar" }).click();
+  await expect(plan.getByLabel("Platform")).toHaveValue("");
+  await expect(plan.getByLabel("Platform")).toBeEnabled();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     expect(

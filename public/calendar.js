@@ -28,19 +28,19 @@ const tones = {
   processing: "accent",
 };
 export function planned(content, publications, month) {
-  const sent = publications
-    .filter((p) => p.status !== "cancelled")
+  const live = publications.filter((p) => p.status !== "cancelled");
+  // A publication says more than the plan it came from, in any month. A failed
+  // one leaves the plan open.
+  const covered = new Set(
+    live.filter((p) => p.status !== "failed").map((p) => p.content),
+  );
+  const sent = live
     .map((p) => ({
       ...p,
       at: new Date(p.finished ?? p.due).toISOString(),
       sent: true,
     }))
     .filter((p) => p.at.startsWith(month));
-  // A publication says more than the plan it came from, so one entry is enough.
-  // A failed one leaves the plan open.
-  const covered = new Set(
-    sent.filter((p) => p.status !== "failed").map((p) => p.content),
-  );
   return [
     ...sent,
     ...content
@@ -123,6 +123,10 @@ export function mount(host, { state, product, month }) {
       );
   };
   form.onchange = draw;
+  host.reset = () => {
+    form.reset();
+    draw();
+  };
   form.onsubmit = (e) => e.preventDefault();
   // A plan entry opens its content on this page.
   host.onclick = (e) => {

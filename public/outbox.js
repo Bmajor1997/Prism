@@ -20,7 +20,7 @@ export const message = (m) =>
     m.social
       ? ""
       : `<div class="segments" role="group" aria-label="Preview width"><button type="button" data-size="wide" aria-pressed="true">Desktop</button><button type="button" data-size="narrow" aria-pressed="false">Phone</button></div>`
-  }<div class="proof-page" tabindex="0" role="region" aria-label="Preview"><p class="proof-from">${esc(m.from ?? "No sender is saved yet")}</p><p class="proof-subject">${esc(m.subject)}</p><div class="proof-body">${esc(m.body)}</div>${m.footer.map((f) => `<p class="proof-foot">${esc(f)}</p>`).join("")}</div>${m.named ? "<small>Shown for someone without a saved name. {{name}} becomes each person's own name.</small>" : ""}${m.note ? `<small>${esc(m.note)}</small>` : ""}</div>`;
+  }<div class="proof-page" tabindex="0" role="region" aria-label="Preview"><p class="proof-from">${esc(m.from ?? "No sender is saved yet")}</p>${m.subject === null ? "" : `<p class="proof-subject">${esc(m.subject)}</p>`}<div class="proof-body">${esc(m.body)}</div>${m.footer.map((f) => `<p class="proof-foot">${esc(f)}</p>`).join("")}</div>${m.named ? "<small>Shown for someone without a saved name. {{name}} becomes each person's own name.</small>" : ""}${m.note ? `<small>${esc(m.note)}</small>` : ""}</div>`;
 export const proof = (b) => message(b);
 
 const email = (e) =>

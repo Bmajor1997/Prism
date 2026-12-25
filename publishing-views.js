@@ -79,17 +79,13 @@ export function publishingView(db, { product, publishing, base }) {
         " AND p.status IN ('scheduled','uploading','processing','unknown') ORDER BY p.due",
     )
     .all(product, product);
-  const failed = rows.filter(
-    (r) =>
-      r.status === "failed" &&
-      // A later attempt replaces an earlier failure.
-      !rows.some(
-        (o) =>
-          o.content === r.content &&
-          o.account === r.account &&
-          o.created > r.created,
-      ),
-  );
+  // A later attempt replaces an earlier failure.
+  const failed = db
+    .prepare(
+      from +
+        " AND p.status='failed' AND NOT EXISTS (SELECT 1 FROM publications o WHERE o.content=p.content AND o.account=p.account AND o.created>p.created) ORDER BY p.finished DESC",
+    )
+    .all(product, product);
   const pieces = db
     .prepare(
       "SELECT c.* FROM marketing_content c WHERE (?='' OR product=?) AND platform IN ('youtube','instagram','tiktok') ORDER BY updated DESC",
@@ -138,7 +134,9 @@ export function publishingView(db, { product, publishing, base }) {
         (r.account_name ? " · " + r.account_name : ""),
     ].join(" · ");
   const again = (r) =>
-    offered.some((c) => c.id === r.content) && [
+    offered.some(
+      (c) => c.id === r.content && reachable(c).some((a) => a.id === r.account),
+    ) && [
       "publish-schedule",
       { content: r.content, account: r.account, title: "Publish " + r.title },
       "Publish again",
@@ -205,10 +203,17 @@ export function publishingView(db, { product, publishing, base }) {
   const byPlatform = (kind) =>
     offered.filter((c) => c.platform === kind).map((c) => c.id);
   const kinds = Object.keys(platforms).filter((k) => byPlatform(k).length);
-  const latest = (platform, note) =>
-    rows.find(
-      (r) => r.platform === platform && r.note?.startsWith(note) && r.finished,
-    );
+  // Only an account's newest result says what its platform allows now.
+  const restricted = (account) => {
+    const last = db
+      .prepare(
+        "SELECT note FROM publications WHERE account=? AND finished IS NOT NULL AND status IN ('published','failed') ORDER BY finished DESC LIMIT 1",
+      )
+      .get(account);
+    return /^(YouTube set this video|TikTok does not allow)/.test(last?.note)
+      ? last.note
+      : null;
+  };
   return {
     groups: [queue, history, places],
     alerts: publishing
@@ -253,9 +258,6 @@ export function publishingView(db, { product, publishing, base }) {
           const own = accounts.filter(
             (a) => a.platform === kind && a.credential,
           );
-          const forced =
-            latest(kind, "YouTube set this video") ??
-            latest(kind, "TikTok does not allow");
           const shared = [
             ["Can publish", "One MP4 video up to 100 MB"],
             [
@@ -288,13 +290,13 @@ export function publishingView(db, { product, publishing, base }) {
             ].join(" · "),
             status: a.error
               ? ["Reconnect needed", "bad"]
-              : forced?.account === a.id
+              : restricted(a.id)
                 ? ["Private only", "warn"]
                 : ["Connected", "good"],
             reason: a.error
               ? a.error
-              : forced?.account === a.id
-                ? forced.note
+              : restricted(a.id)
+                ? restricted(a.id)
                 : review[kind],
             facts: [
               ["Access given", a.created, "date"],
@@ -417,7 +419,8 @@ export function publishingView(db, { product, publishing, base }) {
                     {
                       type: "proof",
                       from: platforms[c.platform].name,
-                      subject: c.title,
+                      // Only YouTube has a title of its own.
+                      subject: c.platform === "youtube" ? c.title : null,
                       body: c.body,
                       footer: [],
                       social: true,

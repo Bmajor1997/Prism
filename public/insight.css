@@ -952,7 +952,9 @@ figcaption p,
   }
   .plan > li {
     min-height: 0;
-    grid-column: auto;
+  }
+  .plan > li[class] {
+    grid-column-start: auto;
   }
   .plan time span {
     display: inline;

@@ -57,7 +57,7 @@ const proof = (e, sender) => {
 };
 const counted = (counts) => ({
   type: "facts",
-  title: "Who receives it now",
+  title: "This audience today",
   rows: Object.entries(counts).map(([k, n]) => [
     k === "subscribed" ? "Eligible" : states[k] + " · left out",
     n,
@@ -175,7 +175,8 @@ export function emailView(db, { product, options, tenant, now }) {
         : statusOf[r.status],
     message: proof(r, senders.get(r.product)),
     facts: [
-      r.status === "draft" && ["Eligible now", reach(r).subscribed, "n"],
+      r.status === "draft" &&
+        r.kind === "campaign" && ["Eligible now", reach(r).subscribed, "n"],
       r.status === "draft" && ["Saved", r.created, "date"],
       r.starts && [r.starts > now ? "Starts" : "Started", r.starts, "date"],
       r.total > 0 && ["Accepted by Resend", r.sent, "n"],
@@ -624,7 +625,18 @@ export function emailView(db, { product, options, tenant, now }) {
                 Object.fromEntries(
                   drafts.map((r) => [
                     r.id,
-                    { ...counted(reach(r)), note: segment(r) },
+                    {
+                      ...counted(reach(r)),
+                      note:
+                        segment(r) +
+                        ". " +
+                        {
+                          campaign: "Every eligible person receives it once.",
+                          welcome:
+                            "None of these people receive it now. It starts for each person who gives consent after you approve it.",
+                          reengage: `Only eligible people without an open or click for ${wait(r.days)} receive it.`,
+                        }[r.kind],
+                    },
                   ]),
                 ),
                 1,

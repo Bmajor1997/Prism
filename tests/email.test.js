@@ -822,6 +822,9 @@ test("approval still needs the exact number, and only for a one-time email", () 
   );
   const form = v.forms.find((f) => f.key === "email-approve");
   const count = form.fields.find((f) => f.name === "count");
+  const { panels } = form.fields.find((f) => f.name === "audience");
+  assert.match(panels[welcome].note, /None of these people receive it now/);
+  assert.match(panels[once].note, /Every eligible person/);
   // The number is never filled in for the owner.
   assert.equal(count.value, undefined);
   assert.equal(count.required, true);

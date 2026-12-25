@@ -1,3 +1,4 @@
+import { planned } from "../public/calendar.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -703,4 +704,80 @@ test("a connected account never claims that its application is approved", async 
     "Check on the platform",
   ]);
   db.close();
+});
+
+test("a failure is offered again only on its own account, and stays listed", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  db.exec(`UPDATE publications SET status='failed',finished=1,created=1;
+ INSERT INTO social_accounts SELECT 'second',product,platform,'other','Second',credential,NULL,created FROM social_accounts;
+ UPDATE social_accounts SET error='Reconnect this account' WHERE id<>'second'`);
+  const look = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    );
+  const failed = () =>
+    look().visuals[0].stages.find((s) => s.name === "Needs attention").items;
+  // The other account could take it, but that is not what failed.
+  assert.ok(look().forms.some((f) => f.key === "publish-schedule"));
+  assert.deepEqual(failed()[0].actions, []);
+  db.exec("UPDATE social_accounts SET error=NULL");
+  assert.equal(failed()[0].actions.length, 1);
+  // Many newer publications of other content do not push it out.
+  const [p] = db.prepare("SELECT * FROM publications").all();
+  for (let i = 0; i < 101; i++) {
+    db.prepare(
+      "INSERT INTO marketing_content SELECT 'c'||?,product,campaign,title,body,platform,status,scheduled,updated FROM marketing_content WHERE id=?",
+    ).run(i, p.content);
+    db.prepare(
+      "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished) SELECT 'p'||?1,product,account,'c'||?1,title,caption,settings,'f'||?1,bytes,hash,'cancelled',due,99,99 FROM publications WHERE id=?2",
+    ).run(i, p.id);
+  }
+  assert.equal(failed().length, 1);
+  db.close();
+});
+test("a private-only mark follows the newest result of each account", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  const status = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    )
+      .visuals.find((b) => b.type === "sources")
+      .items.find((i) => i.facts[0][0] === "Access given").status[0];
+  db.exec(
+    "UPDATE publications SET status='published',finished=1,note='YouTube set this video to private.'",
+  );
+  assert.equal(status(), "Private only");
+  db.exec(
+    "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished) SELECT 'later',product,account,content,title,caption,settings,'f2',bytes,hash,'published',due,2,2 FROM publications",
+  );
+  assert.equal(status(), "Connected");
+  db.close();
+});
+test("the calendar closes a plan that was published in another month", () => {
+  const content = [
+    { id: "c", scheduled: "2026-03-31T10:00:00Z", status: "scheduled" },
+  ];
+  const publication = (status) => [
+    { content: "c", status, due: 0, finished: Date.parse("2026-04-01") },
+  ];
+  assert.equal(planned(content, publication("published"), "2026-03").length, 0);
+  assert.equal(planned(content, publication("published"), "2026-04").length, 1);
+  assert.equal(planned(content, publication("failed"), "2026-03").length, 1);
+  assert.equal(planned(content, publication("cancelled"), "2026-03").length, 1);
 });

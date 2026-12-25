@@ -548,7 +548,11 @@ function showView() {
   draw("tools", studio ? names : [], view);
   for (const item of document.querySelectorAll(".content-item"))
     item.hidden = view === "Social media" && item.dataset.platform === "email";
-  if ($("plan")) $("plan").hidden = view === "Social media";
+  // Its filters belong to the calendar, so they end where it is not shown.
+  if ($("plan")) {
+    $("plan").hidden = view === "Social media";
+    if ($("plan").hidden) $("plan").reset?.();
+  }
   if ($("ledger")) {
     const kind = view === "Expenses" ? "expense" : "revenue";
     const select = document.querySelector(
@@ -569,7 +573,9 @@ function showView() {
     $("ledger-scope").onchange = filter;
     filter();
   }
-  const platform = document.querySelector("[name=platform]");
+  const platform = document.querySelector(
+    'form[data-form="content"] [name=platform]',
+  );
   if (platform) {
     platform.options[0].disabled = view === "Social media";
     if (platform.selectedOptions[0]?.disabled) platform.selectedIndex = 1;
