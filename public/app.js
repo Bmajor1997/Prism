@@ -249,7 +249,7 @@ const reports = {
     Marketing: "marketing",
     Profitability: "finance-profit",
   },
-  Marketing: { "Marketing Analytics": "marketing" },
+  Marketing: { "Marketing Analytics": "marketing", "Email marketing": "email" },
   Intelligence: {
     "User behavior": "behavior",
     "Product comparison": "comparison",
@@ -271,6 +271,7 @@ const reportNames = {
   "finance-records": "Records, budgets and imports",
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
+  email: "Email delivery",
   marketing: "Campaign performance and attribution",
   behavior: "User behavior and acquisition",
   releases: "Releases and blockers",

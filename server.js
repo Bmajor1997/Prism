@@ -8,6 +8,14 @@ import {
   scheduleActivity,
 } from "./provider-activity.js";
 import { syncDueDetails } from "./provider-details.js";
+import {
+  delivery,
+  page,
+  receiveEvent,
+  resolveReference,
+  sendDueEmail,
+  unsubscribe,
+} from "./email.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -117,6 +125,7 @@ if (hosted && (!validOrigin(origin) || !/^[a-f0-9]{64}$/.test(vault || "")))
   throw Error(
     "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
   );
+const mail = delivery(process.env);
 const token = process.env.PRISM_TOKEN;
 if (!hosted && (!token || token.length < 24))
   throw Error("Set PRISM_TOKEN to at least 24 characters");
@@ -155,7 +164,8 @@ const worker = startDirectoryWorker(
           .all()
           .map((u) => u.id)
       : [null],
-  async (db, key, signal) =>
+  async (db, key, signal, tenant) =>
+    (await sendDueEmail(db, tenant, mail, signal)) ||
     (await syncDueRepository(db, key, signal)) ||
     (await syncDueActivity(db, key, signal)) ||
     (await syncDueDetails(db, key, signal)),
@@ -255,6 +265,62 @@ const server = http.createServer(async (req, res) => {
           "INSERT INTO webhook_health VALUES (?,?,1) ON CONFLICT(product) DO UPDATE SET last_received=excluded.last_received,deliveries=webhook_health.deliveries+1",
         )
         .run(connector.product, new Date().toISOString());
+      return res.end("{}");
+    }
+    // Public links carry a signature, so only addresses Prism issued are opened.
+    if (url.pathname.startsWith("/email/unsubscribe/")) {
+      const found = resolveReference(
+        vault,
+        "unsubscribe",
+        url.pathname.slice(19),
+      );
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      if (!found || !["GET", "POST"].includes(req.method)) {
+        res.writeHead(404);
+        return res.end(
+          page(
+            "Link not recognized",
+            "<p>This unsubscribe link is not valid. Reply to the email to ask for removal.</p>",
+          ),
+        );
+      }
+      // Mail scanners open links, so only a submitted request unsubscribes.
+      if (req.method === "GET")
+        return res.end(
+          page(
+            "Unsubscribe",
+            `<p>Stop receiving these emails?</p><form method="post"><button>Unsubscribe</button></form>`,
+          ),
+        );
+      tenantDB = tenantDatabase(found.tenant);
+      unsubscribe(tenantDB, found.id);
+      return res.end(
+        page(
+          "You are unsubscribed",
+          "<p>You will not receive further emails from this sender.</p>",
+        ),
+      );
+    }
+    if (url.pathname.startsWith("/webhooks/resend/") && req.method === "POST") {
+      const found = resolveReference(vault, "webhook", url.pathname.slice(17));
+      if (!found) {
+        res.writeHead(401);
+        return res.end("{}");
+      }
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 65536) throw Error("Too large");
+      }
+      tenantDB = tenantDatabase(found.tenant);
+      const accepted = receiveEvent(
+        tenantDB,
+        found.id,
+        req.headers,
+        raw,
+        vault,
+      );
+      res.writeHead(accepted === "later" ? 503 : accepted ? 200 : 401);
       return res.end("{}");
     }
     if (url.pathname.startsWith("/api/")) {
@@ -474,7 +540,14 @@ const server = http.createServer(async (req, res) => {
         );
       if (req.method === "GET" && url.pathname === "/api/view")
         try {
-          return res.end(JSON.stringify(readView(db, url.searchParams)));
+          return res.end(
+            JSON.stringify(
+              readView(db, url.searchParams, Date.now(), {
+                options: mail,
+                tenant,
+              }),
+            ),
+          );
         } catch (e) {
           if (e.constructor !== Error || e.code) throw e;
           res.writeHead(400);
@@ -612,7 +685,7 @@ const server = http.createServer(async (req, res) => {
               ? 2900000
               : url.pathname === "/api/studio/timeline"
                 ? 32000
-                : /^\/api\/action\/(records|bank|reviews|ads)-import$/.test(
+                : /^\/api\/action\/(records|bank|reviews|ads|contacts)-import$/.test(
                       url.pathname,
                     )
                   ? 300000
@@ -692,7 +765,11 @@ const server = http.createServer(async (req, res) => {
           }
           let result;
           try {
-            result = await actions[name](db, v, { vault });
+            result = await actions[name](db, v, {
+              vault,
+              tenant,
+              options: mail,
+            });
           } catch (e) {
             // Only messages written for the owner. Runtime and database errors
             // can carry internal detail and keep the generic response.

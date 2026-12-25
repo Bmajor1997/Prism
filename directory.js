@@ -479,7 +479,7 @@ export function startDirectoryWorker(key, open, tenants, report) {
           ]);
           if (
             (await syncNext(db, key, { signal })) ||
-            (!signal.aborted && (await report?.(db, key, signal)))
+            (!signal.aborted && (await report?.(db, key, signal, tenant)))
           )
             break;
         } finally {

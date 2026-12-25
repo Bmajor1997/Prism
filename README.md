@@ -38,6 +38,7 @@ Environment variables:
 | Variable                 | Purpose                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | PRISM_TOKEN              | Required workspace/API key, at least 24 characters; inject privately            |
+| PRISM_EMAIL_DELIVERY     | Set to `enabled` to permit approved email. Off by default                       |
 | PRISM_DATA_DIR           | SQLite directory, defaults to data                                              |
 | PORT                     | Loopback HTTP port, defaults to 4310                                            |
 | PLAYWRIGHT_BROWSERS_PATH | Optional persistent browser cache; use the same path for installation and tests |
@@ -233,7 +234,7 @@ The first implementation covers initial purchases, renewals, cancellations, unca
 
 Marketing now stores product-scoped contacts, normalized email addresses, up to eight exact-match tags and pending/subscribed/unsubscribed states. New contacts default to pending in the UI. Recording subscribed status requires an explicit consent-source reference. Each change appends an immutable consent-history row. Duplicate email addresses are rejected per product; other products retain independent consent. Status/tag filters preview a segment without scheduling deliveries. The initial tenant audience cap is 1,000 contacts.
 
-Consent is manually recorded evidence, not an automatic verification of permission or deliverability. No messages, test emails or provider API calls occur. Unsubscribed/pending contacts are not treated as subscribed by segmentation. Public unsubscribe links, confirmed opt-in, deletion/retention tools, consent-policy enforcement, delivery reporting, exports and provider synchronization remain unfinished. Do not enter unnecessary personal data; contacts are included in private tenant backups but excluded from AI prompt construction and global search.
+Consent is manually recorded evidence, not an automatic verification of permission or deliverability. Recording consent sends nothing. Approved delivery is covered in [Email delivery](EMAIL.md). Unsubscribed/pending contacts are not treated as subscribed by segmentation. Public unsubscribe links, confirmed opt-in, deletion/retention tools, consent-policy enforcement, delivery reporting, exports and provider synchronization remain unfinished. Do not enter unnecessary personal data; contacts are included in private tenant backups but excluded from AI prompt construction and global search.
 
 Product email templates store plain-text subject/body and can create local email content drafts in the existing approval/calendar workflow. Draft creation checks product ownership, adds no recipients and never sends. HTML rendering, personalization, recipient snapshots, scheduling delivery and Resend integration remain planned. Unit/browser tests cover consent evidence/history, duplicate normalization, product isolation, segmentation and draft creation.
 
@@ -270,3 +271,7 @@ See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) 
 ## Marketing measurement
 
 [Marketing measurement](MARKETING.md) defines tracked links, campaign costs and attributed, estimated and unattributed revenue.
+
+## Email delivery
+
+[Email delivery](EMAIL.md) covers setup, approval, consent, sequences and suppression. It is off by default.
