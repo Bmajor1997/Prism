@@ -96,6 +96,23 @@ function finance(db, now, month) {
     fees: 9640,
     date: last + "-20",
   });
+  // One payout has a matching deposit and one is still on its way.
+  if (month + "-12" <= iso(now)) {
+    payout(db, {
+      product: "votic",
+      reference: "PAY-1043",
+      cents: 214050,
+      fees: 37800,
+      date: month + "-11",
+    });
+    payout(db, {
+      product: "relish",
+      reference: "STR-779",
+      cents: 287500,
+      fees: 9120,
+      date: month + "-12",
+    });
+  }
   for (const m of [last, month]) {
     const lines = [
       ["12", "App store payout", "2140.50"],

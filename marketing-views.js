@@ -3,7 +3,6 @@ import {
   campaignFromTemplate,
   campaignResults,
   channelResults,
-  importAds,
   saveNote,
   templates,
 } from "./attribution.js";
@@ -235,6 +234,9 @@ export function marketingView(db, { month, product }) {
       },
       options.length && {
         action: "ads-import",
+        import: "ads-import",
+        columns: ["date", "campaign", "spend"],
+        optional: ["currency", "impressions", "clicks", "conversions"],
         title: "Import advertising report",
         submit: "Import advertising costs",
         fields: [
@@ -244,7 +246,7 @@ export function marketingView(db, { month, product }) {
           }),
           file("Report CSV"),
         ],
-        note: "Columns: date, campaign, spend. Optional: currency, impressions, clicks, conversions. The campaign is its name or identifier. Other currencies need a saved exchange rate. Each day's cost is kept once in Finance, and a later report for the same day corrects it.",
+        note: "The campaign is its name or identifier. Other currencies need a saved exchange rate. Each day's cost is kept once in Finance, and a later report for the same day corrects it.",
       },
       options.length && {
         action: "campaign-review",
@@ -282,6 +284,5 @@ const definitions = [
 export const marketingActions = {
   "campaign-template": campaignFromTemplate,
   "campaign-link": addLink,
-  "ads-import": importAds,
   "campaign-review": saveNote,
 };

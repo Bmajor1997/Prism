@@ -55,6 +55,40 @@ export function transaction(db, action) {
     throw error;
   }
 }
+// Runs an import row by row. A real import saves every row or none. A preview
+// tries each row, reports what would happen and takes everything back.
+export function importRows(db, rows, { preview = false, finish } = {}, save) {
+  const run = () => {
+    const results = rows.map((r, i) => {
+      const row = i + 2;
+      if (preview) db.exec("SAVEPOINT import_row");
+      try {
+        return { row, ...save(r, i) };
+      } catch (e) {
+        if (!preview)
+          throw Error("Row " + row + ": " + e.message, { cause: e });
+        db.exec("ROLLBACK TO import_row");
+        return { row, status: "error", detail: reason(e) };
+      } finally {
+        if (preview) db.exec("RELEASE import_row");
+      }
+    });
+    finish?.(results);
+    return results;
+  };
+  if (!preview) return transaction(db, run);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    return run();
+  } finally {
+    db.exec("ROLLBACK");
+  }
+}
+// Database errors can carry internal detail.
+export const reason = (e) =>
+  e.constructor === Error && !e.code ? e.message : "This row cannot be saved";
+export const tallyRows = (results, status) =>
+  results.filter((r) => r.status === status).length;
 // RFC 4180 records with a required header row. Unknown columns are ignored.
 export function parseCSV(text, columns, limit = 1000) {
   if (!required(text, 262144)) throw Error("Provide CSV content");

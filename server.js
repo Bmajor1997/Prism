@@ -763,7 +763,7 @@ const server = http.createServer(async (req, res) => {
             ? 2900000
             : url.pathname === "/api/studio/timeline"
               ? 32000
-              : /^\/api\/action\/(records|bank|reviews|ads|contacts)-import$/.test(
+              : /^\/api\/action\/((records|bank|reviews|ads|contacts)-import|import-preview)$/.test(
                     url.pathname,
                   )
                 ? 300000
@@ -1117,6 +1117,8 @@ const server = http.createServer(async (req, res) => {
       "/charts.js": "charts.js",
       "/format.js": "format.js",
       "/forms.js": "forms.js",
+      "/simulate.js": "simulate.js",
+      "/simulator.js": "simulator.js",
       "/handoff.js": "handoff.js",
       "/statements.js": "statements.js",
       "/workspace.js": "workspace.js",

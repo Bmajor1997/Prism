@@ -52,6 +52,8 @@ A goal bar shows progress to a target and a mark for the time that has passed. A
 
 Inline styles are refused by the content security policy. Place chart marks with SVG attributes.
 
+Every CSV import is a form with `import`, `columns` and `optional`. It becomes a guided dialog: choose a file, review what the server found, import. Row buttons in a table use the `act` unit, which exports leave out. `pairs` shows two records of the same money side by side, `facts` a short list of figures, and `simulator` is the only block that calculates in the browser; it must stay labeled Hypothetical.
+
 ## Verification
 
 Use Node 24, npm ci and npx playwright install chromium. Run npm start for local review. Run npm run test:browser for behavioral checks and the 390, 768 and 1440 px gallery. Run `PRISM_MATRIX=1 npm run test:browser -- design.spec.js` for all ten sizes. Review test-results before another Playwright run. browser/reports.spec.js opens every report in a second workspace that browser/seed.js fills with synthetic records. It checks accessibility, overflow and script errors in both themes. Browser fixtures use a fixed clock, UTC, en-US and intercepted state exclusively in tests. Compare the approved Home and product views visually before accepting new baselines. Investigate layout, font and chart changes before replacing any image. Automated accessibility checks supplement keyboard and assistive technology review.

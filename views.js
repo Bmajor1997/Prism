@@ -5,10 +5,11 @@ import {
   file,
   nameOf,
   pageOf,
-  pageSize,
   productField,
   products,
   title,
+  monthName,
+  usdText,
 } from "./view-kit.js";
 import { emailActions, emailView } from "./email-views.js";
 import { publishingActions, publishingView } from "./publishing-views.js";
@@ -38,21 +39,10 @@ import {
   savePlan,
   unitEconomics,
 } from "./profit.js";
-import { forecast, simulate } from "./planning.js";
-import {
-  addRecord,
-  importRecords,
-  removeRecord,
-  revenueTypes,
-  saveRate,
-} from "./records.js";
-import {
-  discrepancies,
-  importBank,
-  resolveLine,
-  suggestions,
-  unmatchedPayouts,
-} from "./bank.js";
+import { importActions } from "./imports.js";
+import { forecast } from "./planning.js";
+import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
+import { discrepancies, resolveLine, reconcile } from "./bank.js";
 import {
   cohorts,
   latest,
@@ -61,10 +51,24 @@ import {
 } from "./subscription-metrics.js";
 import { parseCents, ratio, shiftMonth, validMonth } from "./money.js";
 
-function profitView(db, { month, product }) {
+const show = (n) => (n === null ? "Unknown" : (n * 100).toFixed(1) + "%");
+const economics = (u, p) => [
+  ["Net revenue per subscription", u.revenuePerSubscriber, "usd"],
+  ["Total cost per subscription", u.costPerSubscriber, "usd"],
+  ["Contribution per subscription", u.contributionPerSubscriber, "usd"],
+  ["Contribution margin", p.contribution, "pct"],
+  ["Customer acquisition cost", u.cac, "usd"],
+  ["Customer lifetime value", u.lifetime, "usd"],
+  ["Break-even monthly net revenue", u.breakEvenRevenue, "usd"],
+];
+function profitView(db, { month, product, now }) {
   const p = profitAndLoss(db, month, product);
   const history = profitHistory(db, month, product);
   const before = history.at(-2);
+  const moved = (key, lower) =>
+    p[key] !== null && before[key] > 0
+      ? { change: (p[key] - before[key]) / before[key], lower }
+      : null;
   const subs = subscriptionMetrics(loadEvents(db, product), month);
   const u = unitEconomics(p, subs);
   const lines = [
@@ -154,16 +158,123 @@ function profitView(db, { month, product }) {
       ]),
     });
   const basis = product && basisFor(db, product);
+  const totals = [
+    "Gross revenue",
+    "Estimated proceeds",
+    "Gross profit",
+    "Estimated operating profit",
+  ];
+  const spent = categoryTotals(p.categories);
+  const measured = history.filter((h) => h.revenue !== null || h.costs).length;
   return {
+    visuals: [
+      {
+        type: "trend",
+        half: true,
+        title: "Revenue and operating profit",
+        note:
+          "Twelve months. A gap means no revenue was recorded." +
+          (month === day(now).slice(0, 7)
+            ? " The last month is still in progress."
+            : ""),
+        labels: history.map((h) => h.month),
+        series: [
+          { name: "Gross revenue", values: history.map((h) => h.revenue) },
+          { name: "Operating profit", values: history.map((h) => h.profit) },
+        ],
+        unit: "usd",
+      },
+      {
+        type: "waterfall",
+        half: true,
+        title: "From revenue to profit",
+        note: "This month. Each step is taken from the total above it.",
+        rows: lines
+          .filter(
+            ([name, n]) =>
+              totals.includes(name) || (n && name !== "Net revenue"),
+          )
+          .map(([name, n]) => [name.split(" · ")[0], n, totals.includes(name)]),
+        empty: "No revenue is recorded for this month, so profit is unknown.",
+      },
+      {
+        type: "bars",
+        half: true,
+        title: "Costs by category",
+        note: "This month, without store fees and refunds.",
+        // The business view already lists shared invoices by category.
+        rows: [
+          ...spent.slice(0, 8),
+          ...(product && p.allocated
+            ? [["Shared business costs", p.allocated]]
+            : []),
+        ].map(([name, n]) => [
+          title(name),
+          n,
+          show(ratio(n, p.costs)) + " of costs",
+        ]),
+        unit: "usd",
+        empty: "No costs are recorded for this month.",
+      },
+      product
+        ? {
+            type: "facts",
+            half: true,
+            title: "Unit economics",
+            rows: economics(u, p),
+          }
+        : {
+            type: "bars",
+            half: true,
+            title: "Operating profit by product",
+            note: "Each product counts its selected revenue source.",
+            rows: p.rows
+              .toSorted(
+                (a, b) => (b.profit ?? -Infinity) - (a.profit ?? -Infinity),
+              )
+              .map((r) => [
+                nameOf(db, r.product),
+                r.profit,
+                r.margin === null
+                  ? "No revenue recorded"
+                  : show(r.margin) + " margin",
+              ]),
+            unit: "usd",
+          },
+      measured > 1 && {
+        type: "trend",
+        half: true,
+        title: "Contribution margin",
+        note: "The share of net revenue left after fees and direct costs.",
+        labels: history.map((h) => h.month),
+        series: [
+          {
+            name: "Contribution margin",
+            values: history.map((h) => h.contribution),
+          },
+        ],
+        unit: "pct",
+      },
+      !product && {
+        type: "facts",
+        half: true,
+        title: "Unit economics",
+        rows: economics(u, p),
+      },
+    ],
     cards: [
       [
         "Gross revenue",
         p.revenue,
         "usd",
-        p.revenue !== null && before.revenue > 0
-          ? (((p.revenue - before.revenue) / before.revenue) * 100).toFixed(1) +
-            "% vs prior month"
-          : "No prior comparison",
+        moved("revenue") ? "" : "No prior comparison",
+        moved("revenue"),
+      ],
+      [
+        "Costs and fees",
+        p.costs + p.fees || null,
+        "usd",
+        "Without refunds and tax",
       ],
       ["Estimated proceeds", p.proceeds, "usd", "After refunds, tax and fees"],
       ["Gross profit", p.grossProfit, "usd", "After direct costs"],
@@ -174,6 +285,7 @@ function profitView(db, { month, product }) {
         p.margin === null
           ? "Before income tax"
           : (p.margin * 100).toFixed(1) + "% margin · before income tax",
+        moved("profit"),
       ],
       [
         "Break-even subscriptions",
@@ -219,19 +331,7 @@ function profitView(db, { month, product }) {
   };
 }
 
-const simulationDefaults = {
-  monthly: "9.99",
-  annual: "79.99",
-  annualShare: "20",
-  subscribers: "",
-  added: "",
-  churn: "",
-  fee: "15",
-  variable: "0",
-  fixed: "",
-  months: "12",
-};
-function planningView(db, { month, product, query, now }) {
+function planningView(db, { month, product, now }) {
   const current = day(now).slice(0, 7);
   const closed = month < current ? month : shiftMonth(current, -1);
   const history = profitHistory(db, closed, product, 6);
@@ -290,70 +390,118 @@ function planningView(db, { month, product, query, now }) {
         t.cents,
       ]);
   });
-  const values = { ...simulationDefaults };
-  for (const key of Object.keys(values))
-    if (query.has(key)) values[key] = query.get(key).slice(0, 20);
-  let sim;
-  if (query.has("monthly")) {
-    const input = { ...values };
-    for (const key of ["monthly", "annual", "variable", "fixed"])
-      input[key] = parseCents(values[key]);
-    sim = simulate(input);
-  }
-  const f = (name, label, hint) =>
-    field(name, label, "number", {
-      value: values[name],
-      step: "any",
-      min: 0,
-      hint,
-    });
+  const last = history.at(-1);
+  const subs = subscriptionMetrics(loadEvents(db, product), closed, now);
+  const fixed = last.costs - last.direct;
+  const past = (key) => history.map((h) => h[key]);
+  const ahead = (list, key) => rows.map((_, i) => list?.[i][key] ?? null);
+  const nothing = history.map(() => null);
+  const needs =
+    "A forecast needs at least three closed months in a row. Record earlier months or wait for the next one to close.";
   return {
-    cards: sim
+    groups: ["Forecast", "Simulator"],
+    cards: rows.length
       ? [
           [
-            "Contribution per subscriber",
-            sim.contribution,
+            "Expected revenue",
+            rows[0][2],
             "usd",
-            "Monthly, after fees and variable cost",
-          ],
-          ["Break-even subscribers", sim.breakEven, "n", "At these prices"],
-          [
-            "Monthly plan over a year",
-            sim.monthlyYear,
-            "usd",
-            "Per subscriber, after expected churn",
+            "Forecast for " + monthName(rows[0][0]),
           ],
           [
-            "Annual plan",
-            sim.annualYear,
+            "Expected costs",
+            rows[0][5],
             "usd",
-            sim.discount === null
-              ? ""
-              : (sim.discount * 100).toFixed(0) +
-                "% below twelve monthly payments",
+            "Forecast for " + monthName(rows[0][0]),
+          ],
+          [
+            "Expected net cash",
+            cash[0][1],
+            "usd",
+            "After refunds, tax and costs",
+          ],
+          [
+            "Projected balance",
+            cash.at(-1)[3],
+            "usd",
+            cash.at(-1)[3] === null
+              ? "Enter your cash balance to project it"
+              : "At the end of " + monthName(rows.at(-1)[0]),
           ],
         ]
       : [],
-    tables: [
-      sim && {
-        title: "Simulated scenarios",
-        columns: [
-          ["Scenario"],
-          ["Ending subscribers", "n"],
-          ["Ending MRR", "usd"],
-          ["Ending monthly profit", "usd"],
-          ["Total profit", "usd"],
-          ["First profitable month", "n"],
+    visuals: [
+      {
+        type: "trend",
+        half: true,
+        title: "Revenue forecast",
+        note: "Solid is recorded. Dashed is a forecast, and the shaded area is its likely range.",
+        labels: [...history.map((h) => h.month), ...rows.map((r) => r[0])],
+        series: [
+          {
+            name: "Gross revenue",
+            values: [...past("revenue"), ...ahead(revenue, "expected")],
+            low: [...nothing, ...ahead(revenue, "low")],
+            high: [...nothing, ...ahead(revenue, "high")],
+            projected: history.length,
+          },
         ],
-        rows: sim.rows.map((r) => [
-          r.name,
-          r.subscribers,
-          r.mrr,
-          r.profit,
-          r.total,
-          r.profitable,
-        ]),
+        unit: "usd",
       },
+      {
+        type: "trend",
+        half: true,
+        title: "Cost forecast",
+        note: "Costs and fees, drawn the same way.",
+        labels: [...history.map((h) => h.month), ...rows.map((r) => r[0])],
+        series: [
+          {
+            name: "Costs and fees",
+            color: 1,
+            values: [
+              ...history.map((h) => h.costs + h.fees || null),
+              ...ahead(costs, "expected"),
+            ],
+            low: [...nothing, ...ahead(costs, "low")],
+            high: [...nothing, ...ahead(costs, "high")],
+            projected: history.length,
+          },
+        ],
+        unit: "usd",
+      },
+      {
+        type: "bars",
+        title: "Expected net cash each month",
+        note: "Before the planning tax reserve.",
+        rows: cash.map(([m, net, reserve, left]) => [
+          m,
+          net,
+          [
+            reserve && "Reserve " + usdText(reserve),
+            left !== null && "Balance " + usdText(left),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ]),
+        unit: "usd",
+        empty: needs,
+      },
+      {
+        type: "simulator",
+        group: "Simulator",
+        tax: plan.tax_bps / 100,
+        // Offered as a starting point. The simulation itself reads no records.
+        recorded: {
+          month: closed,
+          subscribers: subs?.active ?? null,
+          added: subs?.new ?? null,
+          churn:
+            subs?.churn == null ? null : Number((subs.churn * 100).toFixed(1)),
+          fixed: fixed ? Number((fixed / 100).toFixed(2)) : null,
+        },
+      },
+    ],
+    tables: [
       {
         title: "Three-month forecast",
         columns: [
@@ -391,23 +539,6 @@ function planningView(db, { month, product, query, now }) {
     ],
     forms: [
       {
-        view: "finance-planning",
-        title: "Simulate pricing and growth",
-        submit: "Run simulation",
-        fields: [
-          f("monthly", "Monthly price (USD)"),
-          f("annual", "Annual price (USD)"),
-          f("annualShare", "Subscribers on annual (%)"),
-          f("subscribers", "Current subscribers"),
-          f("added", "New subscribers per month"),
-          f("churn", "Monthly churn (%)"),
-          f("fee", "Store and payment fees (%)"),
-          f("variable", "Variable cost per subscriber (USD)"),
-          f("fixed", "Fixed monthly costs (USD)"),
-          f("months", "Months to simulate"),
-        ],
-      },
-      {
         action: "finance-plan",
         title: "Set cash and tax reserve",
         submit: "Save planning settings",
@@ -425,6 +556,7 @@ function planningView(db, { month, product, query, now }) {
       },
     ],
     alerts: [
+      !revenue && needs,
       outdated &&
         "The saved cash balance is from " +
           known +
@@ -441,26 +573,73 @@ function planningView(db, { month, product, query, now }) {
         ". At least three are required. Worst and best are one prediction error either side.",
       "The tax reserve is a planning estimate chosen by you. It is not a tax calculation.",
       "Cash flow assumes revenue is received and costs are paid in the month recorded. Store payouts usually arrive later.",
-      "Simulations use only the values you enter. Worst case lowers new subscribers by 30% and raises churn by 30%. Best case does the opposite.",
+      "Simulations use only the values in the form and save nothing. Worst case lowers new subscribers by 30% and raises churn by 30%. Best case does the opposite.",
     ],
   };
 }
 
+const spans = {
+  "": "This month",
+  3: "Last 3 months",
+  12: "Last 12 months",
+  all: "All dates",
+};
+const orders = {
+  newest: ["Newest first", "e.date DESC,e.id"],
+  oldest: ["Oldest first", "e.date,e.id"],
+  largest: ["Largest amount", "e.cents DESC,e.id"],
+  smallest: ["Smallest amount", "e.cents,e.id"],
+};
+const choice = (query, name, list) => {
+  const v = query.get(name) ?? "";
+  return Object.hasOwn(list, v) ? v : Object.keys(list)[0];
+};
 function recordsView(db, { month, product, query, now }) {
   const p = profitAndLoss(db, month, product);
   const costs = costSummary(db, month, product);
-  const total = db
+  const text = (query.get("q") ?? "").trim().slice(0, 100);
+  const span = choice(query, "span", { "": 1, ...spans });
+  const order = choice(query, "order", orders);
+  const kind = ["revenue", "expense"].includes(query.get("kind"))
+    ? query.get("kind")
+    : "";
+  const category = [...revenueTypes, ...categories, "none"].includes(
+    query.get("category"),
+  )
+    ? query.get("category")
+    : "";
+  const filtered = text || span || kind || category;
+  const from =
+    span === "all" ? "" : shiftMonth(month, span ? 1 - Number(span) : 0);
+  // A recurring expense takes its category and name from its template.
+  const where = `FROM entries e LEFT JOIN entry_details d ON d.entry=e.id
+ LEFT JOIN recurring_posts rp ON rp.entry=e.id LEFT JOIN recurring_expenses t ON t.id=rp.template
+ WHERE (?='' OR e.product=?) AND e.date>=? AND e.date<=? AND (?='' OR e.kind=?)
+ AND (?='' OR COALESCE(d.category,t.category,'none')=?) AND (?='' OR instr(lower(COALESCE(d.description,t.name,'')),lower(?)))`;
+  const values = [
+    product,
+    product,
+    from,
+    span === "all" ? "9999" : month + "-31",
+    kind,
+    kind,
+    category,
+    category,
+    text,
+    text,
+  ];
+  const found = db
     .prepare(
-      "SELECT count(*) n FROM entries WHERE date LIKE ? AND (?='' OR product=?)",
+      `SELECT count(*) n,COALESCE(sum(CASE WHEN e.kind='revenue' THEN e.cents END),0) revenue,COALESCE(sum(CASE WHEN e.kind='expense' THEN e.cents END),0) expense ${where}`,
     )
-    .get(month + "%", product, product).n;
-  const page = pageOf(query, "records", total);
+    .get(...values);
+  const page = pageOf(query, "records", found.n, 50);
   const recent = db
     .prepare(
-      `SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.rate_source FROM entries e LEFT JOIN entry_details d ON d.entry=e.id
- WHERE e.date LIKE ? AND (?='' OR e.product=?) ORDER BY e.date DESC,e.id LIMIT ${pageSize} OFFSET ?`,
+      `SELECT e.*,COALESCE(d.category,t.category) category,COALESCE(d.description,t.name) description,d.original_currency,d.original_cents,d.rate_source,
+ EXISTS(SELECT 1 FROM bank_lines b WHERE b.state='entry' AND b.target=e.id) bank ${where} ORDER BY ${orders[order][1]} LIMIT 50 OFFSET ?`,
     )
-    .all(month + "%", product, product, page.offset);
+    .all(...values, page.offset);
   const recurring = new Set(
     db
       .prepare("SELECT entry FROM recurring_posts")
@@ -475,10 +654,140 @@ function recordsView(db, { month, product, query, now }) {
     ...categories.map((c) => ["expense:" + c, "Expense · " + title(c)]),
   ];
   const today = day(now);
+  const spent = categoryTotals(p.recorded);
+  const history = Array.from({ length: 12 }, (_, i) =>
+    shiftMonth(month, i - 11),
+  );
+  const repeats = new Map(
+    db
+      .prepare(
+        "SELECT substr(e.date,1,7) month,sum(e.cents) cents FROM entries e JOIN recurring_posts r ON r.entry=e.id WHERE (?='' OR e.product=?) GROUP BY 1",
+      )
+      .all(product, product)
+      .map((r) => [r.month, r.cents]),
+  );
+  const all = new Map(
+    db
+      .prepare(
+        "SELECT substr(date,1,7) month,sum(cents) cents FROM entries WHERE kind='expense' AND (?='' OR product=?) GROUP BY 1",
+      )
+      .all(product, product)
+      .map((r) => [r.month, r.cents]),
+  );
+  const source = (r) =>
+    recurring.has(r.id)
+      ? "Recurring expense"
+      : r.bank
+        ? "Bank statement"
+        : r.description?.startsWith("Advertising · ")
+          ? "Advertising import"
+          : "Entered or imported";
+  const group = "Spending and budgets";
   return {
-    cards: [],
+    groups: ["Ledger", group],
+    cards: [
+      [
+        "Records found",
+        found.n,
+        "n",
+        span === "all" ? "All dates" : spans[span],
+      ],
+      ["Revenue", found.n ? found.revenue : null, "usd", "In these records"],
+      ["Expenses", found.n ? found.expense : null, "usd", "In these records"],
+    ],
+    filters: {
+      reset: { records: 1 },
+      fields: [
+        field("q", "Search descriptions", "search", {
+          required: false,
+          maxlength: 100,
+          value: text,
+        }),
+        field("span", "Dates", "select", {
+          required: false,
+          options: ["", "3", "12", "all"].map((k) => [k, spans[k]]),
+          value: span,
+        }),
+        field("kind", "Type", "select", {
+          required: false,
+          options: [
+            ["", "Revenue and expenses"],
+            ["revenue", "Revenue"],
+            ["expense", "Expenses"],
+          ],
+          value: kind,
+        }),
+        field("category", "Category", "select", {
+          required: false,
+          options: [
+            ["", "All categories"],
+            ...choices([...new Set([...revenueTypes, ...categories])]),
+            ["none", "Not classified"],
+          ],
+          value: category,
+        }),
+        field("order", "Order", "select", {
+          options: Object.entries(orders).map(([k, [name]]) => [k, name]),
+          value: order,
+        }),
+      ],
+    },
+    visuals: [
+      {
+        type: "bars",
+        half: true,
+        group,
+        title: "Expenses by category",
+        note: "This month, with fees and refunds.",
+        rows: spent.slice(0, 8).map(([c, n]) => [title(c), n]),
+        unit: "usd",
+        empty: "No expenses are recorded for this month.",
+      },
+      {
+        type: "bars",
+        half: true,
+        group,
+        title: "Budget used",
+        note: "Actual spending against each monthly budget.",
+        rows: costs.budgets.map((b) => [
+          b.scope === "prism" ? "Shared business costs" : nameOf(db, b.scope),
+          ratio(b.actual, b.cents),
+          b.actual > b.cents
+            ? usdText(b.actual - b.cents) + " over budget"
+            : usdText(b.cents - b.actual) + " left",
+          b.actual > b.cents ? "-over" : 0,
+        ]),
+        unit: "pct",
+        empty: "No budgets are set for this month.",
+      },
+      {
+        type: "trend",
+        group,
+        title: "Recurring and other expenses",
+        note: "Recurring expenses are the ones Prism records for you each month.",
+        labels: history,
+        series: [
+          {
+            name: "Recurring",
+            kind: "bar",
+            values: history.map(
+              (m) => repeats.get(m) ?? (all.has(m) ? 0 : null),
+            ),
+          },
+          {
+            name: "Other",
+            kind: "bar",
+            values: history.map((m) =>
+              all.has(m) ? all.get(m) - (repeats.get(m) ?? 0) : null,
+            ),
+          },
+        ],
+        unit: "usd",
+      },
+    ],
     tables: [
       {
+        group,
         title: "Expenses by category",
         columns: [["Category"], ["Amount", "usd"], ["Share", "pct"]],
         rows: categoryTotals(p.recorded).map(([c, n]) => [
@@ -491,6 +800,7 @@ function recordsView(db, { month, product, query, now }) {
         ]),
       },
       {
+        group,
         title: "Budget variance",
         columns: [
           ["Budget"],
@@ -508,8 +818,12 @@ function recordsView(db, { month, product, query, now }) {
         ]),
       },
       {
-        title: "Records this month" + page.label,
+        title: (span ? "Records" : "Records this month") + page.label,
+        pager: page.pager,
         open: true,
+        empty: filtered
+          ? "No records match these filters."
+          : "No records for this month. Add one or import a file.",
         columns: [
           ["Date"],
           ["Product"],
@@ -517,8 +831,10 @@ function recordsView(db, { month, product, query, now }) {
           ["Category"],
           ["Description"],
           ["Amount", "usd"],
+          ["Source"],
           ["Original"],
-          ["Rate source"],
+          ["Exchange rate"],
+          ["Action", "act"],
         ],
         rows: recent.map((r) => [
           r.date,
@@ -527,17 +843,29 @@ function recordsView(db, { month, product, query, now }) {
           r.category ? title(r.category) : "Not classified",
           r.description ?? "",
           r.cents,
+          source(r),
           r.original_currency
             ? r.original_currency + " " + (r.original_cents / 100).toFixed(2)
-            : "USD",
+            : "",
           r.rate_source ?? "",
+          recurring.has(r.id)
+            ? null
+            : [
+                "remove",
+                {
+                  id: r.id,
+                  lock: ["id"],
+                  title: `Remove ${r.date} · ${title(r.kind)} · $${(r.cents / 100).toFixed(2)}`,
+                },
+                "Remove",
+              ],
         ]),
       },
     ],
     forms: [
-      page.form("finance-records", "Show other records"),
       {
         action: "record-add",
+        primary: true,
         title: "Add categorized record",
         submit: "Save categorized record",
         fields: [
@@ -564,13 +892,18 @@ function recordsView(db, { month, product, query, now }) {
       },
       {
         action: "records-import",
+        import: "records-import",
+        columns: ["date", "type", "amount", "category"],
+        optional: ["currency", "description", "reference"],
         title: "Import revenue or expenses",
         submit: "Import records",
         fields: [productField(db, product), file("CSV file")],
-        note: "Columns: date, type (revenue or expense), amount, category. Optional: currency, description, reference.",
+        note: "Each row is one sale or one cost. Type is revenue or expense.",
       },
       {
         action: "budget-set",
+        group,
+        primary: true,
         title: "Set monthly budget",
         submit: "Save budget",
         fields: [
@@ -600,19 +933,15 @@ function recordsView(db, { month, product, query, now }) {
           field("source", "Source"),
         ],
       },
-      recent.some((r) => !recurring.has(r.id)) && {
+      {
+        key: "remove",
+        row: true,
+        danger: true,
         action: "record-remove",
         title: "Remove a record",
         submit: "Remove record",
         fields: [
-          field("id", "Record", "select", {
-            options: recent
-              .filter((r) => !recurring.has(r.id))
-              .map((r) => [
-                r.id,
-                `${r.date} · ${nameOf(db, r.product)} · ${title(r.kind)} · $${(r.cents / 100).toFixed(2)} ${r.description ?? ""}`,
-              ]),
-          }),
+          { name: "id", type: "hidden", value: "" },
           field("confirm", "Permanently remove this record", "checkbox", {
             value: "remove",
           }),
@@ -626,6 +955,29 @@ function recordsView(db, { month, product, query, now }) {
   };
 }
 
+// The two accounts of the same sales, side by side and never added up.
+function sourceRows(db, month, product) {
+  const total = (sql, id) => db.prepare(sql).get(id, month + "%").n;
+  return products(db)
+    .filter((p) => !product || p.id === product)
+    .map((p) => {
+      const { basis, unresolved } = basisFor(db, p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        basis,
+        unresolved,
+        manual: total(
+          "SELECT sum(cents) n FROM entries WHERE kind='revenue' AND product=? AND date LIKE ?",
+          p.id,
+        ),
+        provider: total(
+          "SELECT sum(cents) n FROM provider_ledger WHERE kind='revenue' AND product=? AND date LIKE ?",
+          p.id,
+        ),
+      };
+    });
+}
 function bankView(db, { month, product, query, now }) {
   const all = db
     .prepare(
@@ -633,22 +985,96 @@ function bankView(db, { month, product, query, now }) {
  sum(CASE WHEN currency='USD' AND cents>0 THEN cents END) received FROM bank_lines WHERE date LIKE ?`,
     )
     .get(month + "%");
+  const page = pageOf(query, "lines", all.lines, 50);
   // Unresolved lines come first because they are the ones that need a decision.
-  const page = pageOf(query, "lines", all.lines);
   const lines = db
     .prepare(
-      `SELECT * FROM bank_lines WHERE date LIKE ? ORDER BY state<>'open',date DESC,id LIMIT ${pageSize} OFFSET ?`,
+      "SELECT * FROM bank_lines WHERE date LIKE ? ORDER BY state<>'open',date DESC,id LIMIT 50 OFFSET ?",
     )
     .all(month + "%", page.offset);
-  const payouts = unmatchedPayouts(db);
-  const open = lines.filter((l) => l.state === "open");
   const issues = discrepancies(db, month, product, now);
-  const label = (l) =>
-    `${l.date} · ${l.description} · ${l.currency} ${(l.cents / 100).toFixed(2)}`;
-  const matches = open.flatMap((l) =>
-    suggestions(db, l, payouts).map((p) => [l, p]),
+  const r = reconcile(db, month, product);
+  const left = (p) => ({
+    name: nameOf(db, p.product),
+    detail: "Payout " + p.reference + " · " + (p.paid ?? p.date),
+    amount: ["USD", p.due ?? p.cents],
+  });
+  const right = (l) => ({
+    name: l.description,
+    detail: l.account + " · " + l.date,
+    amount: [l.currency ?? "USD", l.cents],
+  });
+  const late = new Set(
+    issues
+      .filter((i) => i.kind === "Payout not found in bank")
+      .map((i) => i.product + "|" + i.detail),
   );
-  const outgoing = open.filter((l) => l.cents < 0);
+  const missing = r.alone.filter(
+    (p) => late.has(p.product + "|" + p.reference) && !r.fits(p),
+  );
+  const match = (l, p, text) => [
+    "match",
+    {
+      id: l.id,
+      resolution: "payout:" + p.product + ":" + p.reference,
+      title: `Match ${usdText(l.cents)} from ${l.date} to ${nameOf(db, p.product)} ${p.reference}`,
+    },
+    text,
+  ];
+  const offer = (l, list) =>
+    list.map((p) =>
+      match(l, p, `Match ${nameOf(db, p.product)} ${p.reference}`),
+    );
+  const ignore = (l) => [
+    "ignore",
+    { id: l.id, title: "Ignore " + l.description },
+    "Ignore",
+  ];
+  const listed = 100;
+  const pairs = [
+    ...r.suggested.map(({ line, payout, others }) => ({
+      left: left(payout),
+      right: right(line),
+      status: [
+        others.length ? "Several payouts fit" : "Suggested",
+        others.length ? "warn" : "accent",
+      ],
+      actions: [match(line, payout, "Confirm match"), ...offer(line, others)],
+    })),
+    ...r.crowded.map(({ line, others }) => ({
+      left: null,
+      gap: "The payouts with this amount are suggested for closer deposits",
+      right: right(line),
+      status: ["Unmatched", "warn"],
+      actions: [...offer(line, others), ignore(line)],
+    })),
+    ...r.alone.map((p) => ({
+      left: left(p),
+      right: null,
+      gap: missing.includes(p)
+        ? "No deposit found"
+        : r.fits(p)
+          ? "The deposit with this amount is suggested for another payout"
+          : "No deposit yet, or no statement covers this date",
+      status: missing.includes(p) ? ["Missing", "bad"] : ["Pending", "warn"],
+      actions: [],
+    })),
+    ...r.loose.slice(0, listed).map((l) => ({
+      left: null,
+      gap: "No payout has this amount near this date",
+      right: right(l),
+      status: ["Unmatched", "warn"],
+      actions: [ignore(l)],
+    })),
+    ...r.matched.map((m) => ({
+      left: left(m),
+      right: right(m),
+      status: ["Matched", "good"],
+      actions: [["reopen", { id: m.id, title: "Undo this match" }, "Undo"]],
+    })),
+  ];
+  const sum = (list) => list.reduce((n, p) => n + p.cents, 0);
+  const sourcesOf = sourceRows(db, month, product);
   return {
     cards: [
       ["Cash received", all.received, "usd", "Imported USD bank deposits"],
@@ -659,11 +1085,78 @@ function bankView(db, { month, product, query, now }) {
         "Imported for this month",
       ],
       [
+        "Payouts waiting",
+        r.waiting.length || r.settled.n ? sum(r.waiting) : null,
+        "usd",
+        r.waiting.length
+          ? r.waiting.length + " without a confirmed deposit"
+          : r.settled.n
+            ? "Every payout this month is matched"
+            : "No payouts are recorded this month",
+      ],
+      [
         "Discrepancies",
         issues.length,
         "n",
         "Payouts, statements and bank lines",
       ],
+    ],
+    groups: ["Payouts and deposits", "Bank transactions", "Revenue sources"],
+    visuals: [
+      {
+        type: "split",
+        title: "Payouts this month",
+        unit: "usd",
+        parts: [
+          ["Matched to a deposit", r.settled.cents, "", "done"],
+          ["Pending", sum(r.waiting) - sum(missing), "", "pending"],
+          ["Not found in the bank", sum(missing), "", "over"],
+        ],
+        empty:
+          "No payouts are recorded for this month. Record them under Financial reports.",
+      },
+      {
+        type: "pairs",
+        title: "Provider payouts and bank deposits",
+        note:
+          "A match needs the exact amount within five days. You confirm every match." +
+          (r.loose.length > listed || r.matched.length === 100
+            ? " Only the newest 100 unmatched and 100 matched deposits are listed here. Totals count all of them, and Bank transactions lists every one."
+            : ""),
+        heads: ["Provider payout", "Bank deposit"],
+        rows: pairs,
+        empty:
+          "Nothing to reconcile for this month. Import a bank statement to start.",
+      },
+      {
+        type: "list",
+        group: "Revenue sources",
+        title: "Which record counts as revenue",
+        note: "Your own records and RevenueCat describe the same sales. Adding them would count each sale twice, so one source counts for each product. Bank deposits are cash that arrives later, after fees, and never add revenue.",
+        items: sourcesOf.map((r) => ({
+          name: r.name,
+          detail: `Manual ${r.manual === null ? "no records" : usdText(r.manual)} · RevenueCat ${r.provider === null ? "no records" : usdText(r.provider)}`,
+          status: r.unresolved
+            ? ["Choose a source", "warn"]
+            : [
+                r.basis === "manual" ? "Manual counts" : "RevenueCat counts",
+                "good",
+              ],
+          actions: [
+            [
+              "basis",
+              {
+                product: r.id,
+                basis: r.basis,
+                lock: ["product"],
+                title: "Revenue source for " + r.name,
+              },
+              "Change source",
+            ],
+          ],
+        })),
+        empty: "No products.",
+      },
     ],
     tables: [
       {
@@ -677,13 +1170,18 @@ function bankView(db, { month, product, query, now }) {
         ]),
       },
       {
+        group: "Bank transactions",
         title: "Bank transactions" + page.label,
+        pager: page.pager,
+        open: true,
         columns: [
           ["Date"],
           ["Account"],
           ["Description"],
           ["Amount", "money"],
           ["Status"],
+          ["Decide", "act"],
+          ["Record", "act"],
         ],
         rows: lines.map((l) => [
           l.date,
@@ -695,13 +1193,36 @@ function bankView(db, { month, product, query, now }) {
             : l.state === "entry"
               ? "Recorded expense"
               : title(l.state),
+          l.state === "open"
+            ? [
+                "ignore",
+                { id: l.id, title: "Ignore " + l.description },
+                "Ignore",
+              ]
+            : ["payout", "ignored"].includes(l.state)
+              ? [
+                  "reopen",
+                  { id: l.id, title: "Reopen " + l.description },
+                  "Reopen",
+                ]
+              : null,
+          l.state === "open" && l.cents < 0
+            ? [
+                "expense",
+                { id: l.id, title: "Record " + l.description },
+                "Record expense",
+              ]
+            : null,
         ]),
+        empty: "No bank transactions are imported for this month.",
       },
     ],
     forms: [
-      page.form("finance-bank", "Show other bank transactions"),
       {
         action: "bank-import",
+        import: "bank-import",
+        columns: ["date", "description", "amount"],
+        primary: true,
         title: "Import bank statement",
         submit: "Import statement",
         fields: [
@@ -714,37 +1235,47 @@ function bankView(db, { month, product, query, now }) {
           }),
           file("Statement CSV"),
         ],
-        note: "Columns: date, description, amount. Money out must be negative.",
+        note: "Money out must be negative. Long numbers in descriptions are masked before saving.",
       },
-      ...matches.slice(0, 10).map(([l, p]) => ({
-        action: "bank-resolve",
-        title: "Match " + label(l),
-        submit: "Confirm match",
-        fields: [
-          { name: "id", type: "hidden", value: l.id },
-          {
-            name: "resolution",
-            type: "hidden",
-            value: "payout:" + p.product + ":" + p.reference,
-          },
+      ...[
+        [
+          "match",
+          "Match a payout",
+          "Confirm match",
+          "Confirms that this payout arrived in the bank. It does not add revenue.",
         ],
-        note:
-          "Same amount as payout " +
-          p.reference +
-          " for " +
-          nameOf(db, p.product) +
-          " on " +
-          p.date +
-          ".",
+        [
+          "ignore",
+          "Ignore a transaction",
+          "Ignore transaction",
+          "It stays listed and can be reopened.",
+        ],
+        [
+          "reopen",
+          "Undo a match",
+          "Reopen transaction",
+          "The transaction goes back to unresolved.",
+        ],
+      ].map(([key, name, submit, note]) => ({
+        key,
+        row: true,
+        action: "bank-resolve",
+        title: name,
+        submit,
+        note,
+        fields: [
+          { name: "id", type: "hidden", value: "" },
+          { name: "resolution", type: "hidden", value: key },
+        ],
       })),
-      outgoing.length && {
+      {
+        key: "expense",
+        row: true,
         action: "bank-resolve",
         title: "Record bank expense",
         submit: "Record expense",
         fields: [
-          field("id", "Transaction", "select", {
-            options: outgoing.map((l) => [l.id, label(l)]),
-          }),
+          { name: "id", type: "hidden", value: "" },
           { name: "resolution", type: "hidden", value: "expense" },
           productField(db, product),
           field("category", "Category", "select", {
@@ -753,29 +1284,22 @@ function bankView(db, { month, product, query, now }) {
         ],
         note: "Skip transactions already recorded as an expense or invoice.",
       },
-      open.length && {
-        action: "bank-resolve",
-        title: "Ignore a transaction",
-        submit: "Ignore transaction",
+      {
+        key: "basis",
+        row: true,
+        action: "revenue-basis",
+        title: "Choose revenue source",
+        submit: "Save source",
         fields: [
-          field("id", "Transaction", "select", {
-            options: open.map((l) => [l.id, label(l)]),
+          { name: "product", type: "hidden", value: product },
+          field("basis", "Count revenue from", "select", {
+            options: [
+              ["manual", "Manual records"],
+              ["provider", "RevenueCat records"],
+            ],
           }),
-          { name: "resolution", type: "hidden", value: "ignore" },
         ],
-      },
-      lines.some((l) => ["payout", "ignored"].includes(l.state)) && {
-        action: "bank-resolve",
-        title: "Undo a match",
-        submit: "Reopen transaction",
-        fields: [
-          field("id", "Transaction", "select", {
-            options: lines
-              .filter((l) => ["payout", "ignored"].includes(l.state))
-              .map((l) => [l.id, label(l)]),
-          }),
-          { name: "resolution", type: "hidden", value: "reopen" },
-        ],
+        note: "Only the chosen source counts in every report. The other one stays saved, and you can switch back.",
       },
     ].filter(Boolean),
     notes: [
@@ -799,27 +1323,191 @@ function observedSubscriptions(db, { month, product, now }) {
       notes: [],
     };
   const before = subscriptionMetrics(events, shiftMonth(month, -1), now);
-  const trend = Array.from({ length: 12 }, (_, i) => shiftMonth(month, -i)).map(
-    (period) => {
-      const r = subscriptionMetrics(events, period, now);
-      return [
-        period,
-        r?.active ?? null,
-        r?.new ?? null,
-        r?.lost ?? null,
-        r?.mrr ?? null,
-        r?.churn ?? null,
-        r?.revenueChurn ?? null,
-      ];
-    },
-  );
+  const newest = Array.from({ length: 12 }, (_, i) =>
+    shiftMonth(month, -i),
+  ).map((period) => {
+    const r = subscriptionMetrics(events, period, now);
+    return [
+      period,
+      r?.active ?? null,
+      r?.new ?? null,
+      r?.lost ?? null,
+      r?.mrr ?? null,
+      r?.churn ?? null,
+      r?.revenueChurn ?? null,
+    ];
+  });
   const versus = (key) =>
     before
       ? "Prior month " + (before[key] ?? "unavailable").toLocaleString("en-US")
       : "No prior month";
+  const moved = (key, lower) =>
+    before?.[key] > 0 && m[key] !== null
+      ? { change: (m[key] - before[key]) / before[key], lower }
+      : null;
+  const trend = newest.toReversed();
+  const labels = trend.map((r) => r[0]);
+  const column = (i) => trend.map((r) => r[i]);
+  const profit = unitEconomics(profitAndLoss(db, month, product), m);
+  const retained = cohorts(events, month, now);
+  const converted =
+    m.trialConversion === null
+      ? null
+      : Math.round(m.trialConversion * m.maturedTrials);
+  const byProduct = product
+    ? []
+    : products(db).map((p) => ({
+        name: p.name,
+        m: subscriptionMetrics(
+          events.filter((e) => e.product === p.id),
+          month,
+          now,
+        ),
+      }));
+  const unknown = "RevenueCat events do not cover this yet.";
   return {
     fresh: latest(events),
+    groups: ["Overview", "Retention and churn", "Plans and regions"],
+    visuals: [
+      {
+        type: "trend",
+        half: true,
+        title: "Monthly recurring revenue",
+        note: "Observed at the end of each month. Annual recurring revenue is twelve times this.",
+        labels,
+        series: [{ name: "MRR", values: column(4) }],
+        unit: "usd",
+        empty: unknown,
+      },
+      {
+        type: "trend",
+        half: true,
+        title: "New and lost subscriptions",
+        labels,
+        series: [
+          { name: "New", kind: "bar", values: column(2) },
+          { name: "Lost", kind: "bar", values: column(3) },
+        ],
+        unit: "n",
+        empty: unknown,
+      },
+      {
+        type: "trend",
+        half: true,
+        title: "Active paid subscriptions",
+        note: "One customer can hold several.",
+        labels,
+        series: [{ name: "Active subscriptions", values: column(1) }],
+        unit: "n",
+        empty: unknown,
+      },
+      m.cycles.length > 3 || !m.cycles.length
+        ? {
+            type: "bars",
+            half: true,
+            title: "Billing cycles",
+            rows: m.cycles,
+            unit: "n",
+          }
+        : {
+            type: "split",
+            half: true,
+            title: "Billing cycles",
+            note: "Active subscriptions by how often they renew.",
+            parts: m.cycles,
+            unit: "n",
+          },
+      !product && {
+        type: "bars",
+        title: "Recurring revenue by product",
+        rows: byProduct.map((p) => [
+          p.name,
+          p.m?.mrr ?? null,
+          p.m
+            ? p.m.active.toLocaleString("en-US") + " active"
+            : "No events observed",
+        ]),
+        unit: "usd",
+      },
+      {
+        type: "trend",
+        half: true,
+        group: "Retention and churn",
+        title: "Churn",
+        note: "The share of opening subscriptions and recurring revenue lost each month.",
+        labels,
+        series: [
+          { name: "Subscriber churn", values: column(5) },
+          { name: "Revenue churn", values: column(6) },
+        ],
+        unit: "pct",
+        empty: "Churn needs events that cover a whole month.",
+      },
+      {
+        type: "funnel",
+        half: true,
+        group: "Retention and churn",
+        title: "Trials that became paid",
+        note: "Trials started this month whose trial period has ended.",
+        steps:
+          converted === null
+            ? []
+            : [
+                { name: "Trials ended", people: m.maturedTrials },
+                { name: "Paid", people: converted },
+              ],
+        empty: "No trial started this month has ended yet.",
+      },
+      {
+        type: "heatmap",
+        group: "Retention and churn",
+        title: "Retention by starting month",
+        note: "The share of new subscriptions still active after each month.",
+        columns: [
+          "Started",
+          "Subscriptions",
+          ...Array.from({ length: 6 }, (_, i) => "Month " + i),
+        ],
+        rows: retained.map((c) => [c.cohort, c.size, ...c.retained]),
+        empty: "No subscription start was observed in the last six months.",
+      },
+      {
+        type: "bars",
+        half: true,
+        group: "Retention and churn",
+        title: "Cancellation reasons",
+        rows: m.reasons
+          .slice(0, 8)
+          .map(([r, n]) => [title(r.toLowerCase()), n]),
+        unit: "n",
+        empty: "No cancellations were observed this month.",
+      },
+      {
+        type: "bars",
+        half: true,
+        group: "Plans and regions",
+        title: "Recurring revenue by plan",
+        rows: m.plans
+          .slice(0, 8)
+          .map((p) => [
+            p.plan,
+            p.mrr,
+            p.active.toLocaleString("en-US") + " active",
+          ]),
+        unit: "usd",
+      },
+      {
+        type: "bars",
+        half: true,
+        group: "Plans and regions",
+        title: "Active subscriptions by country",
+        rows: m.countries.slice(0, 8),
+        unit: "n",
+      },
+    ],
     cards: [
+      ["MRR", m.mrr, "usd", "Longer plans spread per month", moved("mrr")],
+      ["ARR", m.arr, "usd", "Twelve times MRR"],
       ["Active subscriptions", m.active, "n", versus("active")],
       [
         "Paying customers",
@@ -827,8 +1515,9 @@ function observedSubscriptions(db, { month, product, now }) {
         "n",
         "Distinct customers with an active subscription",
       ],
-      ["MRR", m.mrr, "usd", "Longer plans spread per month"],
-      ["ARR", m.arr, "usd", "Twelve times MRR"],
+      ["New", m.new, "n", versus("new")],
+      ["Renewals", m.renewals, "n", versus("renewals")],
+      ["Cancellations", m.cancellations, "n", versus("cancellations")],
       [
         "Subscriber churn",
         m.churn,
@@ -836,20 +1525,52 @@ function observedSubscriptions(db, { month, product, now }) {
         m.covered
           ? m.lost + " of " + m.openingActive + " lost"
           : "History starts inside this month",
+        null,
+        { group: "Retention and churn" },
       ],
-      ["Revenue churn", m.revenueChurn, "pct", "Lost and downgraded MRR"],
-      ["Retention", m.retention, "pct", "Of subscriptions active at the start"],
+      [
+        "Revenue churn",
+        m.revenueChurn,
+        "pct",
+        "Lost and downgraded MRR",
+        null,
+        { group: "Retention and churn" },
+      ],
+      [
+        "Retention",
+        m.retention,
+        "pct",
+        "Of subscriptions active at the start",
+        null,
+        { group: "Retention and churn" },
+      ],
       [
         "Trial conversion",
         m.trialConversion,
         "pct",
         m.maturedTrials + " trials started this month have ended",
+        null,
+        { group: "Retention and churn" },
       ],
       [
         "Revenue per customer",
         m.revenuePerCustomer,
         "usd",
         "Paid this month, before fees",
+      ],
+      [
+        "Acquisition cost",
+        profit.cac,
+        "usd",
+        "Marketing cost per new subscription",
+      ],
+      [
+        "Lifetime value",
+        profit.lifetime,
+        "usd",
+        profit.lifetime === null
+          ? "Needs a full month, 20 subscriptions and some churn"
+          : "After fees and direct costs",
       ],
     ],
     tables: [
@@ -871,6 +1592,7 @@ function observedSubscriptions(db, { month, product, now }) {
         ],
       },
       {
+        group: "Plans and regions",
         title: "Plan performance",
         columns: [
           ["Plan"],
@@ -886,37 +1608,38 @@ function observedSubscriptions(db, { month, product, now }) {
         ]),
       },
       {
+        group: "Plans and regions",
         title: "Entitlements",
         columns: [["Entitlement"], ["Active subscriptions", "n"]],
         rows: m.entitlements,
       },
       {
+        group: "Plans and regions",
         title: "Billing cycles",
         columns: [["Cycle"], ["Active", "n"]],
         rows: m.cycles,
       },
       {
+        group: "Plans and regions",
         title: "Countries",
         columns: [["Country"], ["Active", "n"]],
         rows: m.countries,
       },
       {
+        group: "Retention and churn",
         title: "Cancellation reasons",
         columns: [["Reason"], ["Count", "n"]],
         rows: m.reasons.map(([r, n]) => [title(r.toLowerCase()), n]),
       },
       {
+        group: "Retention and churn",
         title: "Retention by starting month",
         columns: [
           ["Started"],
           ["Subscriptions", "n"],
           ...Array.from({ length: 6 }, (_, i) => ["Month " + i, "pct"]),
         ],
-        rows: cohorts(events, month, now).map((c) => [
-          c.cohort,
-          c.size,
-          ...c.retained,
-        ]),
+        rows: retained.map((c) => [c.cohort, c.size, ...c.retained]),
       },
       {
         title: "Twelve-month trend",
@@ -929,7 +1652,7 @@ function observedSubscriptions(db, { month, product, now }) {
           ["Churn", "pct"],
           ["Revenue churn", "pct"],
         ],
-        rows: trend,
+        rows: newest,
       },
       !product && {
         title: "Product comparison",
@@ -940,20 +1663,13 @@ function observedSubscriptions(db, { month, product, now }) {
           ["Churn", "pct"],
           ["Trial conversion", "pct"],
         ],
-        rows: products(db).map((p) => {
-          const r = subscriptionMetrics(
-            events.filter((e) => e.product === p.id),
-            month,
-            now,
-          );
-          return [
-            p.name,
-            r?.active ?? null,
-            r?.mrr ?? null,
-            r?.churn ?? null,
-            r?.trialConversion ?? null,
-          ];
-        }),
+        rows: byProduct.map(({ name, m: r }) => [
+          name,
+          r?.active ?? null,
+          r?.mrr ?? null,
+          r?.churn ?? null,
+          r?.trialConversion ?? null,
+        ]),
       },
     ],
     forms: [],
@@ -981,16 +1697,20 @@ function subscriptionsView(db, context) {
     month,
     provider,
   );
+  const group = "RevenueCat reports";
+  const forms = connectionForms(db, product, month, provider);
+  const extra = [
+    attentionTable(errors),
+    ...tables.map((t) => ({ ...t, title: "RevenueCat · " + t.title })),
+    ...(mapped.length ? connectionTables(db, product) : []),
+  ].filter(Boolean);
+  const own = extra.length || forms.length;
   return {
     ...view,
+    groups: own ? [...(view.groups ?? ["Overview"]), group] : view.groups,
     fresh: view.fresh ?? fresh,
-    tables: [
-      ...view.tables,
-      attentionTable(errors),
-      ...tables.map((t) => ({ ...t, title: "RevenueCat · " + t.title })),
-      ...(mapped.length ? connectionTables(db, product) : []),
-    ],
-    forms: [...view.forms, ...connectionForms(db, product, month, provider)],
+    tables: [...view.tables, ...extra.map((t) => ({ ...t, group }))],
+    forms: [...view.forms, ...forms.map((f) => ({ ...f, group }))],
     notes: [
       ...view.notes,
       mapped.length
@@ -1054,7 +1774,6 @@ export const actions = {
   "finance-plan": (db, v) =>
     savePlan(db, v, v.cash ? parseCents(v.cash, { negative: true }) : null),
   "record-add": addRecord,
-  "records-import": importRecords,
   "record-remove": removeRecord,
   "rate-save": saveRate,
   "budget-set": (db, v) =>
@@ -1063,8 +1782,8 @@ export const actions = {
       month: v.month,
       cents: parseCents(v.amount),
     }),
-  "bank-import": (db, v) => importBank(db, v),
   "bank-resolve": resolveLine,
+  ...importActions,
   ...productActions,
   ...marketingActions,
   ...emailActions,

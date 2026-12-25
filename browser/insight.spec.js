@@ -21,12 +21,16 @@ test("owner records, imports, reviews and exports financial results", async ({
       buffer: Buffer.from("date,type,amount,category,description\n" + rows),
     });
   await upload("2025-03-01,revenue,bad,subscription,x");
-  await form.getByRole("button", { name: "Import records" }).click();
-  await expect(form.getByRole("alert")).toHaveText("Row 2: Invalid amount");
+  await form.getByRole("button", { name: "Check file", exact: true }).click();
+  await expect(
+    form.getByRole("cell", { name: "Invalid amount" }),
+  ).toBeVisible();
+  await form.getByRole("button", { name: "Back" }).click();
   await upload(
     "2025-03-01,revenue,200,subscription,Plans\n2025-03-02,expense,50,hosting,=1+1",
   );
-  await form.getByRole("button", { name: "Import records" }).click();
+  await form.getByRole("button", { name: "Check file", exact: true }).click();
+  await form.getByRole("button", { name: "Import 2 rows" }).click();
   await expect(page.locator("#status")).toContainText("2 imported");
   await expect(panel.getByRole("cell", { name: "=1+1" })).toBeVisible();
   const pending = page.waitForEvent("download");
@@ -37,19 +41,19 @@ test("owner records, imports, reviews and exports financial results", async ({
   const tab = (name) =>
     page.locator("#tabs").getByRole("button", { name, exact: true }).click();
   await tab("Profitability");
+  await panel.locator("summary").getByText("Profit statement").click();
   await expect(
     panel.getByRole("row", { name: "Estimated operating profit $150.00" }),
   ).toBeVisible();
   await tab("Planning");
-  await panel.getByText("Simulate pricing and growth").click();
+  await panel.getByRole("button", { name: "Simulator", exact: true }).click();
   for (const [label, value] of [
     ["Current subscribers", "100"],
     ["New subscribers per month", "10"],
     ["Monthly churn (%)", "5"],
     ["Fixed monthly costs (USD)", "300"],
   ])
-    await panel.getByLabel(label).fill(value);
-  await panel.getByRole("button", { name: "Run simulation" }).click();
+    await panel.getByLabel(label, { exact: true }).fill(value);
   await expect(
     panel.getByRole("row", { name: /^Expected case/ }),
   ).toBeVisible();

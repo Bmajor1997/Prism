@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { createContent } from "./marketing.js";
 import { importedConsent, liftUnsubscribe, optOut } from "./email.js";
-import { parseCSV, transaction } from "./money.js";
+import { importRows, parseCSV, tallyRows, transaction } from "./money.js";
 const bounded = (v, max) => typeof v === "string" && v.length <= max;
 const validStatus = (v) =>
   ["pending", "subscribed", "unsubscribed"].includes(v);
@@ -64,52 +64,62 @@ const departure =
   /^(unsubscribe|opt(ed)?[ -]?out|withdr[ae]w|revoked|removed|complained|bounced)/i;
 // An import adds people and applies opt-outs. It never adds consent to a
 // person who is already on record.
-export function importContacts(db, v) {
+export function importContacts(db, v, { preview } = {}) {
   const rows = parseCSV(v.csv, ["email", "consent"]);
-  return transaction(db, () => {
-    let added = 0,
-      consented = 0,
-      left = 0;
-    rows.forEach((r, i) => {
-      const consent = r.consent.trim(),
-        leaving = departure.test(consent);
-      const known = db
-        .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")
-        .get(v.product, r.email.trim().toLowerCase());
-      if (known) {
-        if (leaving && known.status !== "unsubscribed") {
-          optOut(db, known, importedConsent + consent.slice(0, 480));
-          left++;
-        }
-        return;
-      }
-      const agreed = !!consent && !leaving && !refusal.test(consent);
-      try {
-        insertContact(db, {
-          product: v.product,
-          email: r.email,
-          name: r.name || "",
-          tags: (r.tags || "").trim().split(/\s+/).join(","),
-          status: leaving ? "unsubscribed" : agreed ? "subscribed" : "pending",
-          source: consent && importedConsent + consent,
-        });
-        added++;
-        consented += Number(agreed);
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
+  const results = importRows(db, rows, { preview }, (r) => {
+    const consent = r.consent.trim(),
+      leaving = departure.test(consent);
+    const known = db
+      .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")
+      .get(v.product, r.email.trim().toLowerCase());
+    if (known) {
+      const left = leaving && known.status !== "unsubscribed";
+      if (left) optOut(db, known, importedConsent + consent.slice(0, 480));
+      return {
+        status: left ? "changed" : "saved",
+        name: r.email,
+        detail: left ? "Opts out" : "Stays " + known.status,
+      };
+    }
+    const agreed = !!consent && !leaving && !refusal.test(consent);
+    const status = leaving ? "unsubscribed" : agreed ? "subscribed" : "pending";
+    insertContact(db, {
+      product: v.product,
+      email: r.email,
+      name: r.name || "",
+      tags: (r.tags || "").trim().split(/\s+/).join(","),
+      status,
+      source: consent && importedConsent + consent,
     });
     return {
-      message:
-        added +
-        " imported · " +
-        (rows.length - added) +
-        " already in the audience · " +
-        consented +
-        " with consent" +
-        (left ? " · " + left + " opted out" : ""),
+      status: "new",
+      name: r.email,
+      detail: {
+        subscribed: "Subscribed, with recorded consent",
+        pending: "Pending, no clear consent",
+        unsubscribed: "Unsubscribed",
+      }[status],
+      total: {
+        subscribed: "Subscribed",
+        pending: "Pending",
+        unsubscribed: "Unsubscribed",
+      }[status],
+      agreed,
     };
   });
+  const added = tallyRows(results, "new"),
+    left = tallyRows(results, "changed");
+  return {
+    results,
+    message:
+      added +
+      " imported · " +
+      (rows.length - added) +
+      " already in the audience · " +
+      results.filter((r) => r.agreed).length +
+      " with consent" +
+      (left ? " · " + left + " opted out" : ""),
+  };
 }
 export function updateConsent(db, v) {
   evidence(v);

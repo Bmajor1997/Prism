@@ -8,13 +8,13 @@ import {
   trend,
   waterfall,
 } from "./charts.js";
-import { ago, cell, missing, show } from "./format.js";
+import { act, ago, cell, missing, show } from "./format.js";
+import { simulator } from "./simulator.js";
+export { act };
 
 // Everything a report can show besides metrics and tables.
 export const chip = (text, tone = "neutral") =>
   `<span class="status ${esc(tone)}">${esc(text)}</span>`;
-export const act = (name, preset, text, style = "quiet") =>
-  `<button type="button" class="${style}" data-act="${esc(name)}" data-preset="${esc(JSON.stringify(preset))}">${esc(text)}</button>`;
 export const load = (query, text, style = "quiet", attributes = "") =>
   `<button type="button" class="${style}" data-load="${esc(JSON.stringify(query))}"${attributes}>${esc(text)}</button>`;
 export const pager = (p, title) =>
@@ -124,6 +124,18 @@ export function metric([label, value, unit, note, delta]) {
   return `<article class="card">${esc(label)}<strong class="${missing(value, unit) ? "na" : value < 0 ? "loss" : ""}">${esc(show(value, unit))}</strong><small>${moved ? `<b class="delta ${delta.change === 0 ? "" : delta.change > 0 === !delta.lower ? "good" : "bad"}">${delta.change > 0 ? "▲" : delta.change < 0 ? "▼" : ""} ${esc(show(Math.abs(delta.change), "pct"))}<span class="sr">${delta.change > 0 ? " higher" : delta.change < 0 ? " lower" : ""}</span></b> ${esc(delta.text ?? "than the month before")}${text ? "<br>" : ""}` : ""}${esc(text)}</small></article>`;
 }
 
+const side = (s, gap) =>
+  s
+    ? `<div><strong>${esc(s.name)}</strong><small>${esc(s.detail)}</small><b>${esc(show(s.amount, "money"))}</b></div>`
+    : `<div class="gap">${esc(gap)}</div>`;
+// Two records of the same money beside each other.
+const pairs = (b) =>
+  `<h4>${esc(b.title)}</h4><p>${esc(b.note)}</p>${
+    b.rows.length
+      ? `<div class="pair-heads" aria-hidden="true">${b.heads.map((h) => `<span>${esc(h)}</span>`).join("")}</div><ul class="pairs">${b.rows.map((r) => `<li><span class="sr">${esc(b.heads[0])}</span>${side(r.left, r.gap)}<span class="sr">${esc(b.heads[1])}</span>${side(r.right, r.gap)}<div class="row-actions">${chip(...r.status)}${r.actions.map((a) => act(...a)).join("")}</div></li>`).join("")}</ul>`
+      : `<p class="viz-empty">${esc(b.empty)}</p>`
+  }`;
+
 const figure = (draw) => (b) => `<figure>${draw(b)}</figure>`;
 const types = {
   trend: figure(trend),
@@ -135,6 +147,9 @@ const types = {
   goals: (b) => goals(b) + (b.compact || !b.items.length ? "" : goalKey),
   list,
   article,
+  facts: (b) => `<h4>${esc(b.title)}</h4>${facts(b.rows)}`,
+  simulator,
+  pairs,
 };
 export const block = (b, table) =>
   `<section class="block block-${b.type}${b.half ? " half" : ""}">${types[b.type](b, table)}</section>`;

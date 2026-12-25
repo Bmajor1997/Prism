@@ -8,12 +8,15 @@ import { loadEvents, timelines } from "./subscription-metrics.js";
 import {
   bounded,
   csvDate,
+  importRows,
   monthEnd,
   monthStart,
   parseCSV,
   parseCents,
   ratio,
+  reason,
   required,
+  tallyRows,
   transaction,
 } from "./money.js";
 
@@ -141,7 +144,7 @@ export function addLink(db, v) {
 
 // A campaign, channel and date hold one cost in Finance. Importing a later
 // report for the same day replaces it, because platforms revise their figures.
-export function importAds(db, v) {
+export function importAds(db, v, { preview } = {}) {
   const rows = parseCSV(v.csv, ["date", "campaign", "spend"]);
   if (!required(v.channel, 60)) throw Error("Name the advertising channel");
   const channel = slug(v.channel);
@@ -159,117 +162,143 @@ export function importAds(db, v) {
       throw Error("Invalid count");
     return Number(text);
   };
-  return transaction(db, () => {
-    let added = 0,
-      changed = 0;
-    const totals = new Map();
-    rows.forEach((r, i) => {
-      try {
-        // An identifier is unique. A name can equal another one's identifier.
-        const tracked = campaigns.filter((c) => c.utm === r.campaign);
-        const named = tracked.length
-          ? tracked
-          : campaigns.filter((c) => c.name === r.campaign);
-        if (named.length !== 1)
-          throw Error(
-            named.length
-              ? "Several campaigns share this name. Use the tracking identifier"
-              : "No campaign has this name or identifier",
-          );
-        const date = csvDate(r.date);
-        const currency = (r.currency || r["currency code"] || "USD")
-          .trim()
-          .toUpperCase();
-        if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
-        const key = JSON.stringify([named[0].id, date]);
-        const row = totals.get(key) ?? {
-          campaign: named[0].id,
-          date,
-          currency,
-          cents: 0,
-          impressions: null,
-          clicks: null,
-          conversions: null,
-        };
-        if (row.currency !== currency)
-          throw Error("Use one currency for each campaign and day");
-        row.cents += parseCents(r.spend, { currency });
-        for (const k of ["impressions", "clicks", "conversions"]) {
-          const n = amount(r[k], k === "conversions");
-          if (n !== null) row[k] = (row[k] ?? 0) + n;
-        }
-        totals.set(key, row);
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
-    });
-    for (const r of totals.values()) {
-      const usd = convert(db, r.cents, r.currency, r.date);
-      const { cents } = usd;
-      const reference = adReference(r.campaign, channel, r.date);
-      const before = db
-        .prepare(
-          "SELECT * FROM ad_reports WHERE campaign=? AND channel=? AND date=?",
-        )
-        .get(r.campaign, channel, r.date);
-      const entry = db
-        .prepare("SELECT entry FROM entry_details WHERE reference=?")
-        .get(reference)?.entry;
-      // A shorter report must not erase counts from a longer one.
-      const next = Object.fromEntries(
-        ["impressions", "clicks", "conversions"].map((k) => [
-          k,
-          r[k] ?? before?.[k] ?? null,
-        ]),
+  const totals = new Map();
+  const read = (r) => {
+    // An identifier is unique. A name can equal another one's identifier.
+    const tracked = campaigns.filter((c) => c.utm === r.campaign);
+    const named = tracked.length
+      ? tracked
+      : campaigns.filter((c) => c.name === r.campaign);
+    if (named.length !== 1)
+      throw Error(
+        named.length
+          ? "Several campaigns share this name. Use the tracking identifier"
+          : "No campaign has this name or identifier",
       );
-      if (
-        before &&
-        before.cents === cents &&
-        !!entry === cents > 0 &&
-        Object.entries(next).every(([k, n]) => before[k] === n)
-      )
-        continue;
-      db.prepare(
-        "INSERT OR REPLACE INTO ad_reports VALUES (?,?,?,?,?,?,?)",
-      ).run(
-        r.campaign,
-        channel,
-        r.date,
-        cents,
-        next.impressions,
-        next.clicks,
-        next.conversions,
-      );
-      before ? changed++ : added++;
-      if (entry && cents) {
-        // The record keeps its place, so a matched bank line stays matched.
-        db.prepare("UPDATE entries SET cents=? WHERE id=?").run(cents, entry);
-        db.prepare(
-          "UPDATE entry_details SET original_currency=?,original_cents=?,rate=?,rate_source=? WHERE entry=?",
-        ).run(r.currency, r.cents, usd.rate, usd.source, entry);
-      } else if (entry) deleteEntry(db, entry);
-      else if (cents)
-        insertRecord(db, {
-          product: v.product,
-          kind: "expense",
-          category: "marketing",
-          date: r.date,
-          currency: r.currency,
-          original: r.cents,
-          description: "Advertising · " + channel,
-          reference,
-          campaign: r.campaign,
-        });
-    }
-    return {
-      message:
-        added +
-        " days imported · " +
-        (changed ? changed + " corrected · " : "") +
-        (totals.size - added - changed) +
-        " already saved. Costs in Finance match this report",
+    const date = csvDate(r.date);
+    const currency = (r.currency || r["currency code"] || "USD")
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
+    const key = JSON.stringify([named[0].id, date]);
+    const kept = totals.get(key) ?? {
+      campaign: named[0].id,
+      date,
+      currency,
+      cents: 0,
+      impressions: null,
+      clicks: null,
+      conversions: null,
     };
-  });
+    if (kept.currency !== currency)
+      throw Error("Use one currency for each campaign and day");
+    const cents = parseCents(r.spend, { currency });
+    kept.cents += cents;
+    for (const k of ["impressions", "clicks", "conversions"]) {
+      const n = amount(r[k], k === "conversions");
+      if (n !== null) kept[k] = (kept[k] ?? 0) + n;
+    }
+    totals.set(key, kept);
+    return {
+      status: "new",
+      key,
+      name: named[0].name,
+      detail: date,
+      total: "Advertising cost",
+      amount: [currency, cents],
+    };
+  };
+  const settle = (r) => {
+    const usd = convert(db, r.cents, r.currency, r.date);
+    const { cents } = usd;
+    const reference = adReference(r.campaign, channel, r.date);
+    const before = db
+      .prepare(
+        "SELECT * FROM ad_reports WHERE campaign=? AND channel=? AND date=?",
+      )
+      .get(r.campaign, channel, r.date);
+    const entry = db
+      .prepare("SELECT entry FROM entry_details WHERE reference=?")
+      .get(reference)?.entry;
+    // A shorter report must not erase counts from a longer one.
+    const next = Object.fromEntries(
+      ["impressions", "clicks", "conversions"].map((k) => [
+        k,
+        r[k] ?? before?.[k] ?? null,
+      ]),
+    );
+    if (
+      before &&
+      before.cents === cents &&
+      !!entry === cents > 0 &&
+      Object.entries(next).every(([k, n]) => before[k] === n)
+    )
+      return "saved";
+    db.prepare("INSERT OR REPLACE INTO ad_reports VALUES (?,?,?,?,?,?,?)").run(
+      r.campaign,
+      channel,
+      r.date,
+      cents,
+      next.impressions,
+      next.clicks,
+      next.conversions,
+    );
+    if (entry && cents) {
+      // The record keeps its place, so a matched bank line stays matched.
+      db.prepare("UPDATE entries SET cents=? WHERE id=?").run(cents, entry);
+      db.prepare(
+        "UPDATE entry_details SET original_currency=?,original_cents=?,rate=?,rate_source=? WHERE entry=?",
+      ).run(r.currency, r.cents, usd.rate, usd.source, entry);
+    } else if (entry) deleteEntry(db, entry);
+    else if (cents)
+      insertRecord(db, {
+        product: v.product,
+        kind: "expense",
+        category: "marketing",
+        date: r.date,
+        currency: r.currency,
+        original: r.cents,
+        description: "Advertising · " + channel,
+        reference,
+        campaign: r.campaign,
+      });
+
+    return before ? "changed" : "new";
+  };
+  const results = importRows(
+    db,
+    rows,
+    {
+      preview,
+      finish: (list) => {
+        for (const [key, r] of totals) {
+          let result;
+          try {
+            result = { status: settle(r) };
+          } catch (e) {
+            if (!preview) throw e;
+            result = { status: "error", detail: reason(e) };
+          }
+          r.status = result.status;
+          for (const item of list)
+            if (item.key === key) Object.assign(item, result);
+        }
+      },
+    },
+    read,
+  );
+  const days = [...totals.values()];
+  const added = tallyRows(days, "new"),
+    changed = tallyRows(days, "changed");
+  return {
+    results,
+    message:
+      added +
+      " days imported · " +
+      (changed ? changed + " corrected · " : "") +
+      (days.length - added - changed) +
+      " already saved. Costs in Finance match this report",
+  };
 }
 
 // Outcomes per tracking identifier from the connected analytics source.

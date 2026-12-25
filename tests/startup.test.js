@@ -62,6 +62,8 @@ const deferred = [
   "charts.js",
   "format.js",
   "forms.js",
+  "simulate.js",
+  "simulator.js",
 ];
 test("shell assets stay within the mobile transfer budget", () => {
   const size = (file) => gzipSync(readFileSync(join("public", file))).length;

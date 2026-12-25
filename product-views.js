@@ -10,7 +10,7 @@ import {
   sourceKey,
   sources,
 } from "./provider-details.js";
-import { importReviews, noText, recurringTerms } from "./feedback.js";
+import { noText, recurringTerms } from "./feedback.js";
 import {
   earliest,
   latest,
@@ -756,6 +756,9 @@ export function feedbackView(db, { month, product, now }) {
       ? [
           {
             action: "reviews-import",
+            import: "reviews-import",
+            columns: ["id", "date", "rating", "title", "body"],
+            optional: ["version"],
             title: "Import reviews",
             submit: "Import reviews",
             fields: [
@@ -763,7 +766,7 @@ export function feedbackView(db, { month, product, now }) {
               field("source", "Source", "text", { value: "App Store" }),
               file("Reviews CSV"),
             ],
-            note: "Columns: id, date, rating, title, body. Optional: version. Leave out reviewer names. Existing ids are skipped.",
+            note: "Leave out reviewer names. Existing ids are skipped.",
           },
         ]
       : [],
@@ -823,5 +826,4 @@ export const productActions = {
   "event-map": saveEventMap,
   "details-refresh": requestDetails,
   "details-schedule": scheduleDetails,
-  "reviews-import": importReviews,
 };

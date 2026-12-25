@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { csvDate, parseCSV, transaction } from "./money.js";
+import { csvDate, importRows, parseCSV, tallyRows } from "./money.js";
 import { notify } from "./notifications.js";
 const text = (v, max) => typeof v === "string" && v.length <= max;
 function alert(db, row) {
@@ -128,47 +128,48 @@ export function addFeedbackNote(db, v) {
 }
 
 // Reviewer names are not requested and extra columns are never read.
-export function importReviews(db, v) {
+export function importReviews(db, v, { preview } = {}) {
   const rows = parseCSV(v.csv, ["id", "date", "rating", "title", "body"]);
   if (!text(v.source, 64) || !v.source.trim()) throw Error("Name the source");
   const source = v.source.trim();
-  let added = 0;
-  transaction(db, () => {
-    rows.forEach((r, i) => {
-      try {
-        const rating = Number(r.rating);
-        if (!r.id || r.id.length > 160) throw Error("Missing review id");
-        if (![1, 2, 3, 4, 5].includes(rating))
-          throw Error("Rating must be 1 to 5");
-        const created = csvDate(r.date) + "T00:00:00.000Z";
-        const key = JSON.stringify([v.product, source, r.id]);
-        const id = "import-" + createHash("sha256").update(key).digest("hex");
-        if (db.prepare("SELECT 1 FROM feedback WHERE id=?").get(id)) return;
-        insertFeedback(
-          db,
-          {
-            product: v.product,
-            type: "review",
-            title: (r.title || r.body || rating + " of 5 stars").slice(0, 200),
-            body: r.body || r.title || noText,
-            priority: "normal",
-            source: source + " · " + r.id,
-          },
-          id,
-        );
-        db.prepare("UPDATE feedback SET created=? WHERE id=?").run(created, id);
-        db.prepare("INSERT INTO feedback_details VALUES (?,?,?)").run(
-          id,
-          rating,
-          (r.version || "").slice(0, 60) || null,
-        );
-        added++;
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
-    });
+  const results = importRows(db, rows, { preview }, (r) => {
+    const rating = Number(r.rating);
+    if (!r.id || r.id.length > 160) throw Error("Missing review id");
+    if (![1, 2, 3, 4, 5].includes(rating)) throw Error("Rating must be 1 to 5");
+    const created = csvDate(r.date) + "T00:00:00.000Z";
+    const key = JSON.stringify([v.product, source, r.id]);
+    const id = "import-" + createHash("sha256").update(key).digest("hex");
+    const name = (r.title || r.body || rating + " of 5 stars").slice(0, 200);
+    const result = {
+      name,
+      detail: r.date + " · " + rating + " of 5 stars",
+      total: rating + " stars",
+    };
+    if (db.prepare("SELECT 1 FROM feedback WHERE id=?").get(id))
+      return { ...result, status: "saved" };
+    insertFeedback(
+      db,
+      {
+        product: v.product,
+        type: "review",
+        title: name,
+        body: r.body || r.title || noText,
+        priority: "normal",
+        source: source + " · " + r.id,
+      },
+      id,
+    );
+    db.prepare("UPDATE feedback SET created=? WHERE id=?").run(created, id);
+    db.prepare("INSERT INTO feedback_details VALUES (?,?,?)").run(
+      id,
+      rating,
+      (r.version || "").slice(0, 60) || null,
+    );
+    return { ...result, status: "new" };
   });
+  const added = tallyRows(results, "new");
   return {
+    results,
     message: added + " imported · " + (rows.length - added) + " already saved",
   };
 }

@@ -3,9 +3,11 @@ import { financials } from "./finance.js";
 import { insertRecord } from "./records.js";
 import {
   csvDate,
+  importRows,
   parseCSV,
   parseCents,
   required,
+  tallyRows,
   transaction,
   monthStart,
   monthEnd,
@@ -16,54 +18,48 @@ const mask = (text) =>
   text.replace(/\d(?:[ ./-]?\d){7,}/g, (run) =>
     run.replace(/\d(?=(?:[ ./-]?\d){4})/g, "•"),
   );
-export function importBank(db, v, now = new Date()) {
+export function importBank(db, v, { preview, now = new Date() } = {}) {
   if (!required(v.account, 60)) throw Error("Name the bank account");
   const account = mask(v.account.trim());
   const currency = (v.currency || "USD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
   const rows = parseCSV(v.csv, ["date", "description", "amount"]);
-  return transaction(db, () => {
-    const repeats = new Map();
-    let added = 0;
-    rows.forEach((r, i) => {
-      try {
-        const date = csvDate(r.date),
-          cents = parseCents(r.amount, { negative: true, currency });
-        if (r.description.length > 300) throw Error("Description too long");
-        r.description = mask(r.description);
-        const key = JSON.stringify([
-          account,
-          currency,
-          date,
-          cents,
-          r.description,
-        ]);
-        const n = (repeats.get(key) || 0) + 1;
-        repeats.set(key, n);
-        added += Number(
-          db
-            .prepare(
-              "INSERT OR IGNORE INTO bank_lines(id,account,date,description,cents,currency,imported) VALUES(?,?,?,?,?,?,?)",
-            )
-            .run(
-              digest(key + "#" + n),
-              account,
-              date,
-              r.description,
-              cents,
-              currency,
-              now.toISOString(),
-            ).changes,
-        );
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
-    });
+  const repeats = new Map();
+  const results = importRows(db, rows, { preview }, (r) => {
+    const date = csvDate(r.date),
+      cents = parseCents(r.amount, { negative: true, currency });
+    if (r.description.length > 300) throw Error("Description too long");
+    const description = mask(r.description);
+    const key = JSON.stringify([account, currency, date, cents, description]);
+    const n = (repeats.get(key) || 0) + 1;
+    repeats.set(key, n);
+    const { changes } = db
+      .prepare(
+        "INSERT OR IGNORE INTO bank_lines(id,account,date,description,cents,currency,imported) VALUES(?,?,?,?,?,?,?)",
+      )
+      .run(
+        digest(key + "#" + n),
+        account,
+        date,
+        description,
+        cents,
+        currency,
+        now.toISOString(),
+      );
     return {
-      message:
-        added + " imported · " + (rows.length - added) + " duplicates skipped",
+      status: changes ? "new" : "saved",
+      name: description,
+      detail: date,
+      total: cents < 0 ? "Money out" : "Money in",
+      amount: [currency, cents],
     };
   });
+  const added = tallyRows(results, "new");
+  return {
+    results,
+    message:
+      added + " imported · " + (rows.length - added) + " duplicates skipped",
+  };
 }
 export const unmatchedPayouts = (db) =>
   db
@@ -80,6 +76,74 @@ export function suggestions(db, line, payouts = unmatchedPayouts(db)) {
       p.cents === line.cents &&
       Math.abs(Date.parse(p.date) - Date.parse(line.date)) <= 5 * day,
   );
+}
+// Pairs open deposits with payouts across every product, closest dates first.
+// The selected product only decides what is shown, so another product's deposit
+// is never presented as unexplained.
+export function reconcile(db, month, product = "") {
+  const edge = (time) => new Date(time).toISOString().slice(0, 10);
+  const mine = (p) => !product || p.product === product;
+  const now = (r) => r.date.startsWith(month);
+  const lines = db
+    .prepare(
+      "SELECT * FROM bank_lines WHERE state='open' AND cents>0 AND date>=? AND date<=? ORDER BY date DESC,id",
+    )
+    .all(edge(monthStart(month) - 5 * day), edge(monthEnd(month) + 4 * day));
+  const open = unmatchedPayouts(db);
+  const byAmount = Map.groupBy(open, (p) => p.cents);
+  const fits = new Map(
+    lines.map((l) => [l.id, suggestions(db, l, byAmount.get(l.cents) ?? [])]),
+  );
+  const apart = (l, p) => Math.abs(Date.parse(l.date) - Date.parse(p.date));
+  const chosen = new Map(),
+    taken = new Set();
+  for (const [l, p] of lines
+    .flatMap((l) => fits.get(l.id).map((p) => [l, p]))
+    .sort((a, b) => apart(...a) - apart(...b)))
+    if (!chosen.has(l.id) && !taken.has(p.rowid)) {
+      chosen.set(l.id, p);
+      taken.add(p.rowid);
+    }
+  const shown = lines.filter((l) => {
+    const options = fits.get(l.id);
+    return (
+      (now(l) || options.some((p) => now(p) && mine(p))) &&
+      (!options.length || options.some(mine))
+    );
+  });
+  const possible = new Set([...fits.values()].flat().map((p) => p.rowid));
+  const waiting = open.filter((p) => now(p) && mine(p));
+  const joined = `FROM bank_lines b JOIN payouts p ON p.product=b.target_product AND p.reference=b.target
+ WHERE b.state='payout' AND (?='' OR p.product=?)`;
+  return {
+    suggested: shown
+      .filter((l) => chosen.has(l.id))
+      .map((line) => ({
+        line,
+        payout: chosen.get(line.id),
+        others: fits.get(line.id).filter((p) => p !== chosen.get(line.id)),
+      })),
+    // Every payout that fits is already suggested for a closer deposit.
+    crowded: shown
+      .filter((l) => !chosen.has(l.id) && fits.get(l.id).length)
+      .map((line) => ({ line, others: fits.get(line.id) })),
+    loose: shown.filter((l) => !fits.get(l.id).length),
+    waiting,
+    alone: waiting.filter((p) => !taken.has(p.rowid)),
+    fits: (p) => possible.has(p.rowid),
+    matched: db
+      .prepare(
+        `SELECT b.id,b.date,b.description,b.cents,b.account,p.date paid,p.reference,p.product,p.cents due ${joined}
+ AND (b.date LIKE ? OR p.date LIKE ?) ORDER BY b.date DESC LIMIT 100`,
+      )
+      .all(product, product, month + "%", month + "%"),
+    // Counted by payout month, so no payout is in two months.
+    settled: db
+      .prepare(
+        `SELECT count(*) n,COALESCE(sum(p.cents),0) cents ${joined} AND p.date LIKE ?`,
+      )
+      .get(product, product, month + "%"),
+  };
 }
 export function resolveLine(db, v) {
   return transaction(db, () => {

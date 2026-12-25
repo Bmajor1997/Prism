@@ -14,6 +14,10 @@ body.dark {
   --quiet: #565a70;
   --track: #2b2e3b;
 }
+/* Keeps hidden text for screen readers inside the area that scrolls. */
+.insight .table-scroll {
+  position: relative;
+}
 .insight h4,
 .insight h5 {
   margin: 0;
@@ -25,7 +29,7 @@ body.dark {
   font-size: var(--type-body);
 }
 .insight .cards {
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   margin-block: var(--lg);
 }
 .insight .card {
@@ -412,6 +416,125 @@ figcaption p,
 .heat .h9 {
   background: color-mix(in srgb, var(--s0) 45%, var(--surface));
 }
+.s-over {
+  color: var(--coral);
+}
+.pending {
+  color: var(--amber);
+}
+.table-note {
+  color: var(--sub);
+}
+.pair-heads,
+.pairs li {
+  display: grid;
+  grid-template-columns: 1fr 1fr 236px;
+  gap: var(--md);
+}
+.pair-heads {
+  color: var(--sub);
+  font-size: var(--type-label);
+  margin-top: var(--lg);
+}
+.pairs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pairs li {
+  padding-block: var(--sm);
+  margin: 0;
+  align-items: stretch;
+}
+.pairs li > div:not(.row-actions) {
+  background: var(--high);
+  border-radius: var(--soft);
+  padding: var(--md);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--sm);
+}
+.pairs small {
+  color: var(--sub);
+  grid-row: 2;
+}
+.pairs b {
+  font-variant-numeric: tabular-nums;
+}
+.pairs li > .gap {
+  background: transparent;
+  border: 1px dashed var(--quiet);
+  color: var(--sub);
+  font-size: var(--type-label);
+  align-content: center;
+}
+.simulator {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: var(--xl);
+}
+.simulator form {
+  display: grid;
+  gap: var(--lg);
+  margin: 0;
+  align-content: start;
+}
+.simulator fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.simulator legend {
+  font-weight: var(--semibold);
+  margin-bottom: var(--sm);
+}
+.simulator label {
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  align-items: center;
+  gap: var(--sm);
+}
+.simulator input[type="range"] {
+  width: 100%;
+  accent-color: var(--violet);
+  padding: 0;
+  margin: 0 0 var(--sm);
+  height: 20px;
+}
+.simulated figure {
+  margin-block: var(--xl);
+}
+.simulated .cards {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+.hypothetical {
+  margin: 0;
+  color: var(--sub);
+}
+.columns {
+  grid-column: 1 / -1;
+  color: var(--sub);
+  font-size: var(--type-label);
+}
+.wide-dialog {
+  width: min(860px, 94vw);
+}
+.insight-dialog [data-review] {
+  grid-column: 1 / -1;
+}
+.insight-dialog [data-review]:focus {
+  outline: 0;
+}
+.insight-dialog .table-scroll {
+  max-height: 280px;
+}
+.totals caption {
+  border: 0;
+  padding-inline: 0;
+  font-weight: var(--semibold);
+}
 /* Goals */
 .goals {
   list-style: none;
@@ -525,6 +648,7 @@ body.dark .goal .track {
   border: 0;
 }
 .table-tools .quiet,
+.insight td .quiet,
 .goal .quiet {
   border-color: transparent;
 }
@@ -555,6 +679,9 @@ body.dark .goal .track {
   font-size: var(--type-label);
 }
 .facts div {
+  border: 0;
+  padding: 0;
+  margin: 0;
   display: flex;
   justify-content: space-between;
   gap: var(--md);
@@ -711,6 +838,9 @@ body.dark .goal .track {
 .insight td {
   white-space: nowrap;
 }
+.insight td .quiet {
+  padding: 4px 10px;
+}
 .insight td {
   overflow-wrap: normal;
 }
@@ -846,7 +976,21 @@ body.dark .goal .track {
     min-height: 0;
   }
 }
+@media (max-width: 1160px) {
+  .simulator {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 750px) {
+  .pair-heads {
+    display: none;
+  }
+  .pairs li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sm);
+    border-bottom: var(--edge);
+    padding-block: var(--lg);
+  }
   .blocks,
   .report {
     grid-template-columns: minmax(0, 1fr);

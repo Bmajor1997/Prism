@@ -151,7 +151,7 @@ export function bars(b) {
   return `${heading(b)}<ol class="bar-rows">${b.rows
     .map(([label, value, note, color]) => {
       const wide = value === null ? 0 : (Math.abs(value) / most) * 100;
-      return `<li><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span>${strip(value === null ? "" : `<rect class="track" width="100%" height="100%" rx="3"/><rect class="bar s${color ?? 0}${value < 0 ? " below" : ""}" x="${at(value < 0 ? zero - wide : zero)}%" width="${at(Math.max(wide, 0.4))}%" height="100%" rx="3"/>`)}<b class="${value === null ? "na" : ""}">${esc(show(value, b.unit))}</b></li>`;
+      return `<li><span>${esc(period(label, true))}${note ? `<small>${esc(note)}</small>` : ""}</span>${strip(value === null ? "" : `<rect class="track" width="100%" height="100%" rx="3"/><rect class="bar s${color ?? 0}${value < 0 ? " below" : ""}" x="${at(value < 0 ? zero - wide : zero)}%" width="${at(Math.max(wide, 0.4))}%" height="100%" rx="3"/>`)}<b class="${value === null ? "na" : ""}">${esc(show(value, b.unit))}</b></li>`;
     })
     .join("")}</ol>`;
 }
