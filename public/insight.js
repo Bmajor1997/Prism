@@ -172,6 +172,8 @@ export function mount(root, { api, product, month, reload, status }) {
               ) {
                 if (!value.size || value.size > 100 * 1024 ** 2)
                   throw Error("Choose an MP4 up to 100 MB");
+                if (spec.check)
+                  await api("action/" + spec.check, { ...data, [key]: "" });
                 status("Uploading video to this server…");
                 data[key] = (await api("publish-file", value)).file;
               } else if (value instanceof File) {

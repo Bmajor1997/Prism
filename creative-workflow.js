@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cancelWaiting } from "./marketing.js";
 export function editContent(db, v) {
   const row = db
     .prepare("SELECT * FROM marketing_content WHERE id=? AND product=?")
@@ -24,6 +25,7 @@ export function editContent(db, v) {
     db.prepare(
       "UPDATE marketing_content SET title=?,body=?,status='draft',scheduled=NULL,updated=? WHERE id=? AND product=?",
     ).run(v.title.trim(), v.body, new Date().toISOString(), v.id, v.product);
+    cancelWaiting(db, v.id);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");

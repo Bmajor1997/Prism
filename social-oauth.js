@@ -34,23 +34,38 @@ export class SocialFailure extends Error {
     this.status = status;
   }
 }
+const limits = [
+  "quotaExceeded",
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "dailyLimitExceeded",
+];
+// Google reports a used-up quota as 403. It passes, unlike refused access.
+export async function refusal(response, message) {
+  const body = await boundedJSON(response).catch(() => null);
+  const limited =
+    response.status === 429 ||
+    limits.includes(body?.error?.errors?.[0]?.reason);
+  return new SocialFailure(
+    limited
+      ? "The platform's limit is reached. It will be tried again."
+      : message,
+    limited ? 429 : response.status,
+  );
+}
 export async function call(request, url, init, signal) {
   const response = await request(url, {
     ...init,
     redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new SocialFailure(
+  if (!response.ok)
+    throw await refusal(
+      response,
       [401, 403].includes(response.status)
         ? "Access was refused. Reconnect the account and check its approval."
-        : response.status === 429
-          ? "The platform's limit is reached."
-          : "The platform refused the request.",
-      response.status,
+        : "The platform refused the request.",
     );
-  }
   return boundedJSON(response);
 }
 const form = (values) => ({
@@ -184,7 +199,8 @@ const connect = {
       bearer(grant.access),
       signal,
     );
-    return { grant, id: String(me.user_id), name: me.username };
+    const profile = me.data?.[0] ?? me;
+    return { grant, id: String(profile.user_id), name: profile.username };
   },
   async tiktok(c, code, redirect, request, signal, now) {
     const data = await call(
@@ -279,6 +295,31 @@ export async function finishSocial(
   });
   return { message: platforms[c.platform].name + " account connected" };
 }
+const renewal = (account, grant, request, signal) =>
+  account.platform === "instagram"
+    ? call(
+        request,
+        "https://graph.instagram.com/refresh_access_token?" +
+          new URLSearchParams({
+            grant_type: "ig_refresh_token",
+            access_token: grant.access,
+          }),
+        {},
+        signal,
+      )
+    : call(
+        request,
+        account.platform === "youtube"
+          ? "https://oauth2.googleapis.com/token"
+          : "https://open.tiktokapis.com/v2/oauth/token/",
+        form({
+          [platforms[account.platform].client]: grant.client,
+          client_secret: grant.clientSecret,
+          grant_type: "refresh_token",
+          refresh_token: grant.refresh,
+        }),
+        signal,
+      );
 // Renews access shortly before it ends. Instagram renews its own token and
 // only while that token is still valid.
 export async function socialAccess(db, vault, account, request, signal, now) {
@@ -287,31 +328,19 @@ export async function socialAccess(db, vault, account, request, signal, now) {
   const early = account.platform === "instagram" ? 7 * 86400000 : 300000;
   if (grant.expires - now > early) return grant.access;
   let data;
-  if (account.platform === "instagram")
-    data = await call(
-      request,
-      "https://graph.instagram.com/refresh_access_token?" +
-        new URLSearchParams({
-          grant_type: "ig_refresh_token",
-          access_token: grant.access,
-        }),
-      {},
-      signal,
+  try {
+    data = await renewal(account, grant, request, signal);
+  } catch (e) {
+    if (!(e instanceof SocialFailure) || ![400, 401, 403].includes(e.status))
+      throw e;
+    db.prepare(
+      "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
+    ).run(account.id, account.credential);
+    throw new SocialFailure(
+      "Access to this account has ended. Reconnect it, then publish again.",
+      e.status,
     );
-  else
-    data = await call(
-      request,
-      account.platform === "youtube"
-        ? "https://oauth2.googleapis.com/token"
-        : "https://open.tiktokapis.com/v2/oauth/token/",
-      form({
-        [platforms[account.platform].client]: grant.client,
-        client_secret: grant.clientSecret,
-        grant_type: "refresh_token",
-        refresh_token: grant.refresh,
-      }),
-      signal,
-    );
+  }
   const next = { ...grant, ...checked(data, now, grant.refresh) };
   const saved = db
     .prepare(

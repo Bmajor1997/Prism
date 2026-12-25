@@ -17,7 +17,8 @@ import {
   videoFolder,
 } from "../publishing.js";
 import { finishSocial, startSocial } from "../social-oauth.js";
-import { readView } from "../views.js";
+import { transitionContent } from "../marketing.js";
+import { actions, readView } from "../views.js";
 const vault = "c".repeat(64);
 const megabyte = 1024 ** 2;
 const reply = (body, init) =>
@@ -389,6 +390,208 @@ test("expired access renews once and disconnecting keeps history without keys", 
       ).tables)
         for (const r of table.rows)
           assert.equal(r.length, table.columns.length);
+  db.close();
+});
+
+const youtube =
+  (calls, { session, status } = {}) =>
+  async (url, init) => {
+    calls.push(url);
+    if (init.method === "POST") {
+      await session?.();
+      return reply(null, {
+        headers: { location: "https://www.googleapis.com/upload/s" },
+      });
+    }
+    if (url.endsWith("/upload/s")) return reply({ id: "video-id-1" });
+    return status
+      ? reply({}, { status })
+      : reply({ items: [{ status: { uploadStatus: "uploaded" } }] });
+  };
+const accountId = (db) => db.prepare("SELECT id FROM social_accounts").get().id;
+
+test("a decision made while a step runs stops the video", async (t) => {
+  const { db, schedule, run, row } = await connected("youtube", t);
+  await schedule();
+  const account = accountId(db);
+  const calls = [];
+  await run(
+    youtube(calls, {
+      session: () => {
+        // The run holds this row, so its account cannot be removed under it.
+        const { claimed } = row();
+        assert.throws(
+          () =>
+            disconnectSocial(
+              db,
+              { product: "a", account, confirm: "disconnect" },
+              null,
+              claimed,
+            ),
+          /right now/,
+        );
+        transitionContent(db, { product: "a", id: "c", status: "draft" });
+      },
+    }),
+  );
+  assert.equal(row().status, "cancelled");
+  assert.equal(calls.length, 1, "no video bytes were sent");
+  db.close();
+});
+
+test("withdrawn approval ends the wait even when approved again", async (t) => {
+  const { db, schedule, run, row } = await connected("youtube", t);
+  await schedule();
+  for (const status of ["draft", "review", "approved"])
+    transitionContent(db, { product: "a", id: "c", status });
+  assert.equal(row().status, "cancelled");
+  assert.equal(await run(() => assert.fail("nothing is due")), false);
+  db.close();
+});
+
+test("an overdue publication is not posted late", async (t) => {
+  const { db, schedule, run, row } = await connected("youtube", t);
+  await schedule();
+  const settings = JSON.parse(row().settings);
+  db.prepare("UPDATE publications SET settings=?").run(
+    JSON.stringify({ ...settings, planned: settings.planned - 2 * 86400000 }),
+  );
+  await run(() => assert.fail("must not contact the platform"));
+  assert.equal(row().status, "cancelled");
+  assert.match(row().note, /Schedule it again/);
+  db.close();
+});
+
+test("refused access ends as unknown and never blocks disconnecting", async (t) => {
+  const { db, schedule, run, row } = await connected("youtube", t);
+  await schedule();
+  await run(youtube([]));
+  assert.equal(row().status, "processing");
+  for (let i = 0; i < 5; i++) await run(youtube([], { status: 401 }));
+  assert.equal(row().status, "unknown");
+  resolveUnknown(db, { product: "a", id: row().id, outcome: "failed" });
+  await schedule();
+  await run(youtube([]));
+  disconnectSocial(db, {
+    product: "a",
+    account: accountId(db),
+    confirm: "disconnect",
+  });
+  assert.equal(row().status, "unknown");
+  await assert.rejects(schedule(), /Reconnect/);
+  db.close();
+});
+
+test("a used-up quota waits and unreadable progress is unknown", async (t) => {
+  const { db, schedule, run, row } = await connected("youtube", t);
+  await schedule();
+  const quota = { error: { errors: [{ reason: "quotaExceeded" }] } };
+  await run(async () => reply(quota, { status: 403 }));
+  assert.equal(row().status, "scheduled");
+  assert.match(row().note, /limit/);
+  await run(youtube([]));
+  db.exec("UPDATE publications SET state='damaged'");
+  await run(() => assert.fail("must not contact the platform"));
+  assert.equal(row().status, "unknown");
+  db.close();
+});
+
+test("refused requests keep no video and owner outcomes are labelled", async (t) => {
+  const { db, context, schedule, run, row } = await connected("youtube", t);
+  for (let i = 0; i < 6; i++)
+    await assert.rejects(schedule({ kids: "" }), /children/);
+  assert.equal(readdirSync(context.folder).length, 0);
+  db.prepare("UPDATE marketing_content SET body=?").run("é".repeat(2600));
+  await assert.rejects(schedule(), /too long/);
+  db.exec("UPDATE marketing_content SET body='Caption'");
+  await schedule();
+  await actions["publish-cancel"](db, { product: "a", id: row().id }, context);
+  assert.equal(readdirSync(context.folder).length, 0);
+  await schedule();
+  await run(async (url, init) =>
+    init.method === "POST"
+      ? reply(null, {
+          headers: { location: "https://www.googleapis.com/upload/s" },
+        })
+      : reply(null, { status: 404 }),
+  );
+  resolveUnknown(db, { product: "a", id: row().id, outcome: "published" });
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "publishing", month: "2026-03", product: "a" }),
+    Date.now(),
+    { publishing: false, base: "x" },
+  );
+  assert.equal(v.cards[0][1], 0);
+  assert.match(v.cards[0][3], /1 more recorded by you/);
+  assert.equal(v.tables[0].rows[0][5], "Published, recorded by you");
+  assert.deepEqual(
+    v.forms.map((f) => f.action),
+    ["social-disconnect"],
+  );
+  db.close();
+});
+
+test("only one video uploads at a time", async (t) => {
+  const { db, context, upload } = await connected("youtube", t);
+  const results = await Promise.allSettled([upload(), upload(), upload()]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(readdirSync(context.folder).length, 1);
+  db.close();
+});
+
+test("ended access asks for a reconnection and idle Instagram access is renewed", async (t) => {
+  const old = await connected("youtube", t, { expires: 3600 });
+  await old.schedule();
+  await old.run(async () => reply({}, { status: 400 }));
+  assert.equal(old.row().status, "failed");
+  assert.match(old.row().note, /Reconnect/);
+  assert.equal(
+    old.db.prepare("SELECT error FROM social_accounts").get().error,
+    "Reconnect needed",
+  );
+  old.db.close();
+  const idle = await connected("instagram", t, { expires: 3 * 86400 });
+  let renewals = 0;
+  await idle.run(async (url) => {
+    assert.ok(url.includes("refresh_access_token"));
+    renewals++;
+    return reply({ access_token: "second-token", expires_in: 5184000 });
+  });
+  assert.equal(renewals, 1);
+  idle.db.close();
+});
+
+test("TikTok sends an interrupted earlier part again and keeps exact post IDs", async (t) => {
+  const { db, schedule, run, row } = await connected("tiktok", t, {
+    size: 70 * megabyte,
+  });
+  await schedule();
+  const parts = [];
+  const request = async (url, init) => {
+    if (url.includes("creator_info"))
+      return reply({ data: { privacy_level_options: ["SELF_ONLY"] } });
+    if (url.includes("video/init"))
+      return reply({
+        data: {
+          publish_id: "p1",
+          upload_url: "https://open-upload.tiktokapis.com/video",
+        },
+      });
+    if (url.includes("open-upload")) {
+      parts.push(init.headers["Content-Range"].split("-")[0]);
+      return reply(null, { status: parts.length === 1 ? 503 : 201 });
+    }
+    return new Response(
+      '{"data":{"status":"PUBLISH_COMPLETE","publicaly_available_post_id":[7412345678901234567]}}',
+    );
+  };
+  await run(request);
+  assert.equal(row().status, "uploading");
+  await run(request);
+  assert.deepEqual(parts, ["bytes 0", "bytes 0", `bytes ${30 * megabyte}`]);
+  await run(request);
+  assert.equal(row().external, "7412345678901234567");
   db.close();
 });
 

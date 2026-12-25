@@ -157,7 +157,7 @@ export function marketingSummary(campaigns, items) {
      .slice(0, 5)
      .map((c) => `<p class="row">${esc(c.title)}${status(c.status)}</p>`)
      .join("") || "<p>Plan posts and review content in the calendar.</p>"
- }<button data-section="Content calendar">Content calendar →</button></section></div><small>Planning only · Publishing and delivery are disconnected.</small>`;
+ }<button data-section="Content calendar">Content calendar →</button></section></div><small>Planning only · Videos and emails go out only after separate approval.</small>`;
 }
 
 export function filterList(

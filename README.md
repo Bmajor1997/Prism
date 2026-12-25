@@ -18,7 +18,7 @@ Prism is a business operating environment for an independent developer managing 
 - Mutation audit records, request-size limits, strict calendar validation, SQL binding, escaped UI content, CSP and loopback binding.
 - Per-product read-only public or mapped GitHub release configuration and manual synchronization. Upserts deduplicate releases by product and source identifier. Source links, timestamps and errors appear in Products and Intelligence.
 
-Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. Publishing and cloud provisioning are disconnected. The optional text provider can incur charges when explicitly configured and invoked.
+Unavailable subscribers are explicitly labeled. Manual financial records do not establish complete revenue coverage. Cloud provisioning is disconnected. Video publishing and email delivery are off by default and need separate approval; see [Video publishing](PUBLISHING.md) and [Email delivery](EMAIL.md). The optional text provider can incur charges when explicitly configured and invoked.
 
 ## Local development
 
@@ -141,7 +141,7 @@ Authenticated RevenueCat deliveries now update a per-product last-received times
 
 Campaigns now store objective, audience, optional USD-cent budget and start/end dates. Blank budgets mean unknown, not zero. Invalid/reversed date ranges and cross-product edits are rejected. Marketing includes standalone or campaign-linked content drafts with title/body/platform. Campaign association is checked against the owning product.
 
-The content calendar is a month-filtered chronological list with unscheduled drafts visible. The global product filter scopes content and briefs. Approval transitions are enforced server-side: draft → review → approved → scheduled. Returning to draft clears the schedule and requires approval again. Schedules are explicit UTC, must be valid future timestamps, and persist after reload. Rescheduling keeps the existing approval unless returned to draft. No external publishing, email sending or spending is triggered. A visual month-grid, content editing/version history, campaign/platform calendar filters, asset attachment and external publishing adapters remain planned. Status changes represent local planning only; no published state is fabricated.
+The content calendar is a month-filtered chronological list with unscheduled drafts visible. The global product filter scopes content and briefs. Approval transitions are enforced server-side: draft → review → approved → scheduled. Returning to draft clears the schedule and requires approval again. Schedules are explicit UTC, must be valid future timestamps, and persist after reload. Rescheduling keeps the existing approval unless returned to draft. The calendar itself triggers no external publishing, email sending or spending. A visual month-grid, content editing/version history, campaign/platform calendar filters, asset attachment and external publishing adapters remain planned. Status changes represent local planning only; no published state is fabricated.
 
 Marketing regression tests verify date/budget validation, product isolation, campaign linkage, approval bypass prevention, future scheduling and invalidation on returning to draft.
 
