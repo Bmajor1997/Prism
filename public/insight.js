@@ -10,11 +10,14 @@ const formats = {
   pct: (v) => (v * 100).toFixed(1) + "%",
   money: ([currency, cents]) => usd(cents, currency),
   date: (v) => new Date(v).toLocaleString(),
+  typed: ([unit, v]) => formats[unit](v),
 };
 const cell = (value, unit) =>
-  unit === "link" && /^https:\/\//.test(value)
-    ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
-    : esc(show(value, unit));
+  unit === "go"
+    ? `<a href="#${esc(new URLSearchParams({ page: value[1], section: value[2], ...(value[3] && { product: value[3] }) }))}">${esc(value[0])}</a>`
+    : unit === "link" && /^https:\/\//.test(value)
+      ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
+      : esc(show(value, unit));
 const show = (value, unit) =>
   value === null || value === undefined
     ? "Unavailable"
@@ -22,6 +25,8 @@ const show = (value, unit) =>
 function exportCell(value, unit) {
   if (value === null || value === undefined) return "";
   if (unit === "usd") return (value / 100).toFixed(2);
+  if (unit === "typed") return exportCell(value[1], value[0]);
+  if (unit === "go") return exportCell(value[0]);
   if (unit === "money") return value[0] + " " + (value[1] / 100).toFixed(2);
   if (unit === "date") return new Date(value).toISOString();
   if (typeof value === "number") return String(value);
@@ -61,13 +66,13 @@ function control(f) {
     return `<label>${esc(f.label)}<select ${attributes}>${f.options.map(([v, n]) => `<option value="${esc(v)}"${v === f.value ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>${hint}</label>`;
   if (f.type === "textarea")
     return `<label>${esc(f.label)}<textarea ${attributes}>${esc(f.value ?? "")}</textarea>${hint}</label>`;
-  return `<label>${esc(f.label)}<input type="${f.type === "video" ? "file" : f.type}" ${attributes}${f.type === "video" ? ' accept="video/mp4"' : f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(f.value ?? "")}"`}>${hint}</label>`;
+  return `<label>${esc(f.label)}<input type="${f.type === "video" ? "file" : f.type}" ${attributes}${f.type === "video" ? ' accept="video/mp4"' : f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(f.zone && f.value === "UTC" ? Intl.DateTimeFormat().resolvedOptions().timeZone : (f.value ?? ""))}"`}>${hint}</label>`;
 }
 function draw(view) {
   const cards = view.cards
     .map(
       ([label, value, unit, note]) =>
-        `<article class="card">${esc(label)}<strong class="${value === null || value === undefined ? "na" : value < 0 ? "loss" : ""}">${esc(show(value, unit))}</strong><small>${esc(note ?? "")}</small></article>`,
+        `<article class="card">${esc(label)}<strong class="${value === null || value === undefined ? "na" : value < 0 ? "loss" : ""}">${esc(show(value, unit))}</strong><small>${esc(note?.unit ? note.text + " " + show(note.value, note.unit) : (note ?? ""))}</small></article>`,
     )
     .join("");
   const tables = view.tables
@@ -93,7 +98,7 @@ function draw(view) {
         `<details class="insight-form"><summary>${esc(f.title)}</summary>${f.note ? `<p>${esc(f.note)}</p>` : ""}<form data-insight-form="${i}">${f.fields.map(control).join("")}<button>${esc(f.submit)}</button></form></details>`,
     )
     .join("");
-  return `${view.fresh ? `<p>Latest source record · ${esc(formats.date(view.fresh))}</p>` : ""}${cards ? `<div class="cards">${cards}</div>` : ""}${tables}${forms}<details><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>${view.tables.length ? "<button data-print>Print or save as PDF</button>" : ""}`;
+  return `${view.fresh ? `<p>Latest source record · ${esc(formats.date(view.fresh))}</p>` : ""}${cards ? `<div class="cards">${cards}</div>` : ""}${tables}${forms}${view.more ? `<p>${cell([...view.more, view.product], "go")}</p>` : ""}${view.notes.length ? `<details><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>` : ""}${view.tables.length ? "<button data-print>Print or save as PDF</button>" : ""}`;
 }
 
 // Loads each visible report once per workspace render. A changed selection
@@ -139,7 +144,13 @@ export function mount(root, { api, product, month, reload, status }) {
           );
         };
       const print = output.querySelector("[data-print]");
-      if (print) print.onclick = () => window.print();
+      if (print)
+        print.onclick = () => {
+          // Closed sections would be missing from the printed report.
+          for (const d of output.querySelectorAll(".insight-table"))
+            d.open = true;
+          window.print();
+        };
       for (const form of output.querySelectorAll("[data-insight-form]")) {
         const spec = view.forms[form.dataset.insightForm];
         form.onsubmit = async (event) => {

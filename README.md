@@ -280,3 +280,7 @@ See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) 
 ## Video publishing
 
 [Video publishing](PUBLISHING.md) covers platform setup, confirmation, results and limits. It is off by default.
+
+## Goals and briefings
+
+[Goals and executive briefings](GOALS.md) covers measures, status rules, schedules and history.
