@@ -811,3 +811,41 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   await search.blur();
   await again;
 });
+
+test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const add = panel.getByRole("button", { name: "Add a contact" });
+  await add.click();
+  await dialog.getByLabel("Name").fill("Half written");
+  await cancel.click();
+  await page.route("**/api/action/contact-consent", (route) => route.abort());
+  let views = 0;
+  await page.route("**/api/view?*", async (route) => {
+    views++;
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  // Two refused actions close while the first refresh is still loading.
+  for (const source of ["Form", "Letter"]) {
+    await panel.getByRole("button", { name: "Record consent" }).first().click();
+    await dialog.getByLabel("Where it is recorded").fill(source);
+    await dialog.getByRole("button", { name: "Record consent" }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await cancel.click();
+  }
+  await expect.poll(() => views).toBe(2);
+  await expect(panel.locator(".insight-output")).not.toHaveAttribute(
+    "aria-busy",
+  );
+  await add.click();
+  await expect(dialog.getByLabel("Name")).toHaveValue("Half written");
+  await cancel.click();
+  // A filter was asked for, so its report is always shown.
+  await panel.getByLabel("State").selectOption("blocked");
+  await expect(
+    panel.getByRole("heading", { name: /12 contacts/ }),
+  ).toBeVisible();
+});

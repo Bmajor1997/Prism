@@ -211,17 +211,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     const output = panel.querySelector(".insight-output");
     let params = {},
       latest = 0,
-      shown = 0,
+      shown = {},
+      wanted = false,
       drawn = false,
       redrawing = false,
       jump = false;
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
     const open = async (extra = {}, strict = false, gentle = false) => {
-      const before = params;
+      if (!gentle) wanted = true;
       params = { ...params, ...extra };
       jump = "id" in extra;
-      const settled = shown === latest;
       const turn = ++latest;
       output.setAttribute("aria-busy", "true");
       try {
@@ -243,12 +243,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           );
         // A refresh nobody asked for leaves a draft alone. One that took the
         // place of a requested report must still show it.
-        if (gentle && settled && output.querySelector("dialog[data-plain]"))
-          return;
+        if (!wanted && output.querySelector("dialog[data-plain]")) return;
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
-        params = before;
+        // The selection goes back to the report that is on screen.
+        params = shown;
+        wanted = false;
         if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
@@ -257,10 +258,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (!drawn) output.replaceChildren();
         output.prepend(alert);
       } finally {
-        if (turn === latest) {
-          shown = turn;
-          output.removeAttribute("aria-busy");
-        }
+        if (turn === latest) output.removeAttribute("aria-busy");
       }
     };
     output.refresh = open;
@@ -301,6 +299,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       // The server may tidy a value, so what it drew is what was asked for.
       for (const field of output.querySelectorAll("[data-filters] [name]"))
         if (Object.hasOwn(params, field.name)) params[field.name] = field.value;
+      shown = params;
+      wanted = false;
       if (active)
         (
           (active.name &&
