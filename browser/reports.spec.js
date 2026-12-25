@@ -232,7 +232,7 @@ test("a file is checked before it can be imported", async ({ page }) => {
   await open();
   await dialog.getByLabel("Product").selectOption("relish");
   await file(["2026-11-03,revenue,12.50,subscription,zz-1", "bad,row,x,y,z"]);
-  await dialog.getByRole("button", { name: "Check file" }).click();
+  await dialog.getByRole("button", { name: "Check file", exact: true }).click();
   await expect(dialog.getByText(/1 row is corrected/)).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "Import 1 row" }),
@@ -242,7 +242,7 @@ test("a file is checked before it can be imported", async ({ page }) => {
     "2026-11-03,revenue,12.50,subscription,zz-1",
     "2026-11-04,expense,2.25,software,zz-2",
   ]);
-  await dialog.getByRole("button", { name: "Check file" }).click();
+  await dialog.getByRole("button", { name: "Check file", exact: true }).click();
   await expect(
     dialog.getByRole("row", { name: /Revenue.*USD.*\$12\.50/ }).first(),
   ).toBeVisible();
@@ -257,7 +257,7 @@ test("a file is checked before it can be imported", async ({ page }) => {
     "2026-11-03,revenue,12.50,subscription,zz-1",
     "2026-11-04,expense,2.25,software,zz-2",
   ]);
-  await dialog.getByRole("button", { name: "Check file" }).click();
+  await dialog.getByRole("button", { name: "Check file", exact: true }).click();
   await expect(dialog.getByText(/nothing to import/)).toBeVisible();
 });
 

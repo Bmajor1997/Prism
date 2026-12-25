@@ -21,7 +21,7 @@ test("owner records, imports, reviews and exports financial results", async ({
       buffer: Buffer.from("date,type,amount,category,description\n" + rows),
     });
   await upload("2025-03-01,revenue,bad,subscription,x");
-  await form.getByRole("button", { name: "Check file" }).click();
+  await form.getByRole("button", { name: "Check file", exact: true }).click();
   await expect(
     form.getByRole("cell", { name: "Invalid amount" }),
   ).toBeVisible();
@@ -29,7 +29,7 @@ test("owner records, imports, reviews and exports financial results", async ({
   await upload(
     "2025-03-01,revenue,200,subscription,Plans\n2025-03-02,expense,50,hosting,=1+1",
   );
-  await form.getByRole("button", { name: "Check file" }).click();
+  await form.getByRole("button", { name: "Check file", exact: true }).click();
   await form.getByRole("button", { name: "Import 2 rows" }).click();
   await expect(page.locator("#status")).toContainText("2 imported");
   await expect(panel.getByRole("cell", { name: "=1+1" })).toBeVisible();

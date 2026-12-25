@@ -46,7 +46,7 @@ export function drawForm(spec) {
   const columns = spec.import
     ? `<div class="columns"><p>The first row names the columns. <b>Required:</b> ${esc(spec.columns.join(", "))}.${spec.optional ? ` <b>Optional:</b> ${esc(spec.optional.join(", "))}.` : ""}</p><button type="button" class="quiet" data-template>Download an empty template</button></div>`
     : "";
-  return `<h3>${esc(spec.title)}</h3>${spec.note ? `<p>${esc(spec.note)}</p>` : ""}<form>${steps && spec.import ? body.replace("</fieldset>", columns + "</fieldset>").replace(/<\/fieldset>$/, "<div data-review></div></fieldset>") : body}<div class="dialog-actions"><button type="button" class="quiet" data-close>Cancel</button>${steps ? '<button type="button" class="quiet" data-back hidden>Back</button><button type="button" class="strong" data-next>${spec.import ? "Check file" : "Next"}</button>' : ""}<button${steps ? " hidden" : ""} data-submit class="${spec.danger ? "danger" : "strong"}">${esc(spec.submit)}</button></div></form>`;
+  return `<h3>${esc(spec.title)}</h3>${spec.note ? `<p>${esc(spec.note)}</p>` : ""}<form>${steps && spec.import ? body.replace("</fieldset>", columns + "</fieldset>").replace(/<\/fieldset>$/, "<div data-review></div></fieldset>") : body}<div class="dialog-actions"><button type="button" class="quiet" data-close>Cancel</button>${steps ? `<button type="button" class="quiet" data-back hidden>Back</button><button type="button" class="strong" data-next>${spec.import ? "Check file" : "Next"}</button>` : ""}<button${steps ? " hidden" : ""} data-submit class="${spec.danger ? "danger" : "strong"}">${esc(spec.submit)}</button></div></form>`;
 }
 
 export function bindForm(form) {
@@ -148,7 +148,7 @@ export function review(p) {
         : "Every row is already saved, so there is nothing to import."
   }</p>${
     p.totals.length
-      ? `<table class="totals"><caption>What will be added</caption><thead><tr><th scope="col">Group</th><th scope="col">Rows</th>${p.totals.some((t) => t.currency) ? '<th scope="col">Currency</th><th scope="col" class="num">Total</th>' : ""}</tr></thead><tbody>${p.totals.map((t) => `<tr><th scope="row">${esc(t.name)}</th><td>${t.count.toLocaleString("en-US")}</td>${t.currency ? `<td>${esc(t.currency)}</td><td class="num">${esc(show([t.currency, t.cents], "money"))}</td>` : ""}</tr>`).join("")}</tbody></table>`
+      ? `<table class="totals"><caption>In the rows that can be saved</caption><thead><tr><th scope="col">Group</th><th scope="col">Rows</th>${p.totals.some((t) => t.currency) ? '<th scope="col">Currency</th><th scope="col" class="num">Total</th>' : ""}</tr></thead><tbody>${p.totals.map((t) => `<tr><th scope="row">${esc(t.name)}</th><td>${t.count.toLocaleString("en-US")}</td>${t.currency ? `<td>${esc(t.currency)}</td><td class="num">${esc(show([t.currency, t.cents], "money"))}</td>` : ""}</tr>`).join("")}</tbody></table>`
       : ""
   }<div class="table-scroll" tabindex="0" role="region" aria-label="Rows in this file"><table><thead><tr><th scope="col">Row</th><th scope="col">Result</th><th scope="col">Content</th><th scope="col">Detail</th><th scope="col" class="num">Amount</th></tr></thead><tbody>${p.items.map((r) => `<tr><th scope="row">${r.row}</th><td><span class="status ${outcome[r.status][1]}">${outcome[r.status][0]}</span></td><td>${esc(r.name ?? "")}</td><td>${esc(r.detail ?? "")}</td><td class="num">${r.amount ? esc(show(r.amount, "money")) : ""}</td></tr>`).join("")}</tbody></table></div>${rest > 0 ? `<p>${plural(rest, "more row")} not listed. All rows are counted above.</p>` : ""}`;
 }
