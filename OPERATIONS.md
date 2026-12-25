@@ -28,6 +28,8 @@ Encryption uses a new per-backup data key and authenticated per-file streams. Th
 
 Use the same vault key on the restored instance. Verify account login, credential readability, product ownership, ledger cents and reconciliation in isolation. Block external access and outbound provider traffic during a recovery drill. Never replace live data with the drill copy. The recovery check cannot recover a lost encryption or vault key.
 
+Before a restored copy replaces live data, unset PRISM_EMAIL_DELIVERY and PRISM_SOCIAL_PUBLISHING. Restored queues can repeat email and posts sent after the backup, and later opt-outs are missing. Reconcile both with the providers first. See EMAIL.md and PUBLISHING.md.
+
 ## Scheduled online recovery checks
 
 For regular recovery points on a single machine, run `node scripts/scheduled-backup.js` with Node 24 and the following private environment. Do not run the scheduler inside the web request process.

@@ -12,20 +12,24 @@ Email stays off until every item below is in place. Development and tests never 
 
 ## Sending
 
-A template is copied into a draft. Approval needs the exact number of eligible recipients and a separate confirmation. It covers one version of the message, segment and sender. Changing the sender stops approved email.
+A template is copied into a draft. Approval needs the exact number of eligible recipients and a separate confirmation. It covers one version of the message, segment and sender. Changing the sender stops approved email. Drafts show their full text before approval and can be discarded. `{{name}}` becomes the contact's name, or "there" without one.
 
 Only subscribed contacts with recorded consent are eligible. Consent and suppression are checked again before each message. Every message has a visible unsubscribe link, one-click unsubscribe headers and the postal address.
 
-- **Welcome** emails go to people who consent after approval, after the chosen number of days. Several emails with different waits form a sequence.
+- **Welcome** emails go to people who consent after approval, after the chosen number of days. Imported people are not enrolled, because their consent can be years old. Several emails with different waits form a sequence.
 - **Re-engagement** goes once to people who received an earlier email and have no recorded open or click for at least 14 days. It does nothing until tracking has recorded activity.
 
-Temporary failures retry with the same idempotency key for up to 23 hours. After that an unconfirmed message is marked failed or unknown and is not sent again.
+Unanswered requests retry with the same idempotency key for up to 23 hours, then are marked unknown and not sent again. A refused message, such as over a quota, waits and is tried again. One-time email not sent within seven days of its start time is closed.
 
 ## Suppression and removal
 
-Unsubscribes, permanent bounces and complaints stop all later email for that product. New explicit consent can lift an unsubscribe, but not a bounce or complaint. Removing a contact deletes the address and history and keeps only a one-way digest of the opt-out.
+Unsubscribes, permanent bounces and complaints stop all later email for that product. New explicit consent can lift an unsubscribe, but not a bounce or complaint. A bounce or complaint also replaces an earlier unsubscribe. Removing a contact deletes the address and history and keeps only one-way digests, so unsubscribe links in earlier emails still work.
 
-Contact CSV columns are `email` and `consent`, with optional `name` and `tags`. Rows without consent text stay pending. An import never changes an existing person's decision.
+Contact CSV columns are `email` and `consent`, with optional `name` and `tags`. Rows without consent text, or whose text begins with a refusal such as "no", stay pending. Text such as "unsubscribed" records an opt-out, also for a person already on record. An import never adds consent to an existing person.
+
+## After restoring a backup
+
+A backup contains the queue and opt-outs of its own time. Start the restored server with `PRISM_EMAIL_DELIVERY` unset. Compare it with Resend, stop emails that were already sent, and record later opt-outs and complaints. Only then enable delivery again.
 
 ## Verification status
 

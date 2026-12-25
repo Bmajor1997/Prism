@@ -49,25 +49,35 @@ export function blockers(db, product, options) {
   return [
     !options.enabled &&
       "Email delivery is switched off on this server. The operator must set PRISM_EMAIL_DELIVERY=enabled.",
-    !/^https:\/\//.test(options.origin || "") &&
-      "A public HTTPS address is required so recipients can unsubscribe.",
+    !publicOrigin(options.origin) &&
+      "A public HTTPS address is required so recipients can unsubscribe. PRISM_ORIGIN must have no path or trailing slash.",
     !configured(options.vault) && "Provider storage is not configured.",
     !sender && "Save a sender for this product.",
     sender &&
       !senderAccount(db, sender) &&
-      "Connect a Resend account and assign the sender's domain to this product.",
+      (senderAccount(db, sender, true)
+        ? "Resend has not verified the sender's domain. Finish verification in Resend, then refresh the account."
+        : "Connect a Resend account and assign the sender's domain to this product."),
     sender &&
       !db.prepare("SELECT 1 FROM email_hooks WHERE product=?").get(product) &&
       "Save the Resend webhook secret so bounces and complaints are recorded.",
   ].filter(Boolean);
 }
-function senderAccount(db, sender) {
+function publicOrigin(text) {
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" && url.origin === text;
+  } catch {
+    return false;
+  }
+}
+function senderAccount(db, sender, pending = false) {
   return db
     .prepare(
       `SELECT a.*,r.name domain FROM provider_accounts a JOIN provider_mappings m ON m.account=a.id JOIN provider_resources r USING(account,resource)
- WHERE a.provider='resend' AND a.error IS NULL AND r.available=1 AND m.scope=? AND r.name=?`,
+ WHERE a.provider='resend' AND a.error IS NULL AND r.available=1 AND m.scope=? AND r.name=? AND (? OR r.detail='Verified domain')`,
     )
-    .get(sender.product, sender.address.split("@")[1]);
+    .get(sender.product, sender.address.split("@")[1], Number(pending));
 }
 export function saveSender(db, v) {
   const address = String(v.address ?? "")
@@ -99,8 +109,11 @@ export function saveHook(db, v, { vault } = {}) {
 // does not remove the record that they must not be emailed.
 const suppressionKey = (product, email) =>
   digest("suppress\0" + product + "\0" + email.trim().toLowerCase());
+// A bounce or complaint replaces an earlier unsubscribe, never the reverse.
 export function suppress(db, product, email, reason) {
-  db.prepare("INSERT OR IGNORE INTO email_suppressions VALUES (?,?,?,?)").run(
+  db.prepare(
+    "INSERT INTO email_suppressions VALUES (?,?,?,?) ON CONFLICT(product,key) DO UPDATE SET reason=excluded.reason WHERE reason='unsubscribed'",
+  ).run(
     product,
     suppressionKey(product, email),
     reason,
@@ -125,6 +138,8 @@ function stopContact(db, contact, source, reason) {
     "UPDATE email_deliveries SET status='skipped',reason=? WHERE contact=? AND status='queued'",
   ).run(reason, contact.id);
 }
+export const optOut = (db, contact, source) =>
+  stopContact(db, contact, source, "unsubscribed");
 // New explicit consent can lift a past unsubscribe, never a bounce or complaint.
 export function liftUnsubscribe(db, product, email) {
   db.prepare(
@@ -135,11 +150,13 @@ export function unsubscribe(db, id) {
   const contact = db
     .prepare("SELECT * FROM audience_contacts WHERE id=?")
     .get(id);
-  // An erased contact is already excluded from every future audience.
-  if (contact)
-    transaction(db, () =>
-      stopContact(db, contact, "Unsubscribe link", "unsubscribed"),
-    );
+  transaction(db, () => {
+    if (contact) return optOut(db, contact, "Unsubscribe link");
+    // The person may have been removed and added again since this email.
+    db.prepare(
+      "INSERT OR IGNORE INTO email_suppressions SELECT product,key,'unsubscribed',? FROM email_erased WHERE contact=?",
+    ).run(new Date().toISOString(), String(id));
+  });
 }
 export function eraseContact(db, v) {
   if (v.confirm !== "erase") throw Error("Confirm the removal");
@@ -150,6 +167,11 @@ export function eraseContact(db, v) {
     if (!contact) throw Error("Contact not found");
     if (contact.status === "unsubscribed")
       suppress(db, contact.product, contact.email, "unsubscribed");
+    db.prepare("INSERT OR IGNORE INTO email_erased VALUES (?,?,?)").run(
+      contact.id,
+      contact.product,
+      suppressionKey(contact.product, contact.email),
+    );
     for (const table of ["email_deliveries", "consent_events"])
       db.prepare(`DELETE FROM ${table} WHERE contact=?`).run(contact.id);
     db.prepare("DELETE FROM audience_contacts WHERE id=?").run(contact.id);
@@ -171,6 +193,21 @@ export function eligible(db, product, segment) {
         !suppressed(db, product, c.email),
     );
 }
+export function discardEmail(db, v) {
+  if (
+    !db
+      .prepare("DELETE FROM emails WHERE id=? AND product=? AND status='draft'")
+      .run(v.id, v.product).changes
+  )
+    throw Error("Only a draft can be discarded");
+  return { message: "Draft discarded" };
+}
+const placeholder = /\{\{[^{}]*\}\}/g;
+const personal = (text, name) =>
+  text.replaceAll(
+    "{{name}}",
+    () => name.replace(/\s+/g, " ").trim() || "there",
+  );
 export function saveEmail(db, v) {
   const template = db
     .prepare("SELECT * FROM email_templates WHERE id=? AND product=?")
@@ -234,6 +271,11 @@ export function approveEmail(db, v, options, now = Date.now()) {
     if (!e || e.status !== "draft") throw Error("Only a draft can be approved");
     const missing = blockers(db, e.product, options);
     if (missing.length) throw Error(missing[0]);
+    const unknown = (e.subject + e.body)
+      .match(placeholder)
+      ?.find((p) => p !== "{{name}}");
+    if (unknown)
+      throw Error(unknown + " cannot be filled in. Only {{name}} is supported");
     if (v.confirm !== "send")
       throw Error("Confirm delivery to real recipients");
     const people = eligible(db, e.product, e.segment);
@@ -282,6 +324,8 @@ export function stopEmail(db, v) {
   });
 }
 
+// An import can describe consent from years ago, so it starts no sequence.
+export const importedConsent = "Imported: ";
 // Welcome emails follow consent given after approval. Re-engagement needs an
 // earlier delivered email and no recorded open or click since the cut-off.
 function enqueueSequences(db, now) {
@@ -314,16 +358,16 @@ function enqueueSequences(db, now) {
         const at = Date.parse(
           db
             .prepare(
-              "SELECT min(created) t FROM consent_events WHERE contact=? AND status='subscribed'",
+              "SELECT min(created) t FROM consent_events WHERE contact=? AND status='subscribed' AND source NOT LIKE ?",
             )
-            .get(p.id).t,
+            .get(p.id, importedConsent + "%").t,
         );
         if (!(at > e.approved)) continue;
         due = at + e.days * day;
       } else {
         const h = db
           .prepare(
-            "SELECT min(sent) first,max(max(sent,COALESCE(opened,0),COALESCE(clicked,0))) last,max(COALESCE(opened,clicked)) seen FROM email_deliveries WHERE contact=? AND status IN ('sent','delivered')",
+            "SELECT min(sent) first,max(max(sent,COALESCE(opened,0),COALESCE(clicked,0))) last,max(max(COALESCE(opened,0),COALESCE(clicked,0))) seen FROM email_deliveries WHERE contact=? AND status IN ('sent','delivered')",
           )
           .get(p.id);
         const quiet = now - e.days * day;
@@ -343,9 +387,13 @@ function claimNext(db, now) {
     db.prepare(
       "UPDATE email_deliveries SET status=CASE WHEN first_attempt>? THEN 'queued' ELSE 'unknown' END,reason=CASE WHEN first_attempt>? THEN reason ELSE 'Outcome unknown after an interruption' END WHERE status='sending' AND attempt<?",
     ).run(now - keyLife, now - keyLife, now - 120000);
+    // A message in flight while its email was stopped must not wait forever.
+    db.prepare(
+      "UPDATE email_deliveries SET status='skipped',reason='stopped' WHERE status='queued' AND email IN (SELECT id FROM emails WHERE status='stopped')",
+    ).run();
     const row = db
       .prepare(
-        `SELECT d.id delivery,d.first_attempt,d.attempts,e.*,c.id contact,c.email recipient,c.status consent FROM email_deliveries d
+        `SELECT d.id delivery,d.first_attempt,d.attempts,e.*,c.id contact,c.email recipient,c.name person,c.status consent FROM email_deliveries d
  JOIN emails e ON e.id=d.email JOIN audience_contacts c ON c.id=d.contact
  WHERE d.status='queued' AND d.due<=? AND e.status='approved' ORDER BY d.due,d.id LIMIT 1`,
       )
@@ -363,7 +411,9 @@ function claimNext(db, now) {
     )
       return stop("skipped", "No current consent");
     if (row.first_attempt && row.first_attempt < now - keyLife)
-      return stop("failed", "Not delivered within one day");
+      return stop("unknown", "Not confirmed within one day");
+    if (row.kind === "campaign" && row.starts < now - 7 * day)
+      return stop("failed", "Not sent within seven days of the start time");
     if (fingerprint(db, row) !== row.fingerprint) {
       db.prepare("UPDATE emails SET status='stopped' WHERE id=?").run(row.id);
       db.prepare(
@@ -385,6 +435,13 @@ const escape = (s) =>
         c
       ],
   );
+const linked = (text) =>
+  text
+    .split(/(https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]])/)
+    .map((part, i) =>
+      i % 2 ? `<a href="${escape(part)}">${escape(part)}</a>` : escape(part),
+    )
+    .join("");
 export function compose(db, row, tenant, options) {
   const sender = db
     .prepare("SELECT * FROM email_senders WHERE product=?")
@@ -394,12 +451,19 @@ export function compose(db, row, tenant, options) {
     "/email/unsubscribe/" +
     reference(options.vault, "unsubscribe", tenant, row.contact);
   const reason = "You receive this because you subscribed.";
+  const body = personal(row.body, row.person ?? "");
+  // Commas and similar characters would otherwise split the address.
+  const name = /[^\p{L}\p{N} !#$%&'*+/=?^_`{|}~-]/u.test(sender.name)
+    ? `"${sender.name.replace(/[\\"]/g, "\\$&")}"`
+    : sender.name;
   return {
-    from: `${sender.name} <${sender.address}>`,
+    from: `${name} <${sender.address}>`,
+    // Events name this message even when its receipt was lost.
+    tags: [{ name: "prism", value: row.delivery }],
     to: [row.recipient],
-    subject: row.subject,
-    text: `${row.body}\n\n--\n${reason}\nUnsubscribe: ${link}\n${sender.postal}`,
-    html: `<!doctype html><html><body><div style="white-space:pre-wrap">${escape(row.body)}</div><hr><p>${reason} <a href="${escape(link)}">Unsubscribe</a></p><p>${escape(sender.postal)}</p></body></html>`,
+    subject: personal(row.subject, row.person ?? ""),
+    text: `${body}\n\n--\n${reason}\nUnsubscribe: ${link}\n${sender.postal}`,
+    html: `<!doctype html><html><body><div style="white-space:pre-wrap">${linked(body)}</div><hr><p>${reason} <a href="${escape(link)}">Unsubscribe</a></p><p>${escape(sender.postal)}</p></body></html>`,
     headers: {
       "List-Unsubscribe": `<${link}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -421,8 +485,10 @@ export async function sendDueEmail(
     const now = clock();
     const row = claimNext(db, now);
     if (!row) break;
-    worked = true;
-    if (row.skipped) continue;
+    if (row.skipped) {
+      worked = true;
+      continue;
+    }
     const set = (status, extra = {}) =>
       db
         .prepare(
@@ -441,13 +507,28 @@ export async function sendDueEmail(
         reason,
         due: now + (delay ?? Math.min(3600000, 60000 * 2 ** row.attempts)),
       });
+    // Nothing was accepted, so the key's lifetime has not started. The rest of
+    // the product waits too, because the next message would be refused as well.
+    const refused = (reason, delay) => {
+      retry(reason, delay);
+      db.prepare("UPDATE email_deliveries SET first_attempt=? WHERE id=?").run(
+        row.first_attempt,
+        row.delivery,
+      );
+      const until = db
+        .prepare("SELECT due FROM email_deliveries WHERE id=?")
+        .get(row.delivery).due;
+      db.prepare(
+        "UPDATE email_deliveries SET due=? WHERE status='queued' AND due<? AND email IN (SELECT id FROM emails WHERE product=? AND status='approved')",
+      ).run(until, until, row.product);
+    };
     const missing = blockers(db, row.product, options);
     const sender = db
       .prepare("SELECT * FROM email_senders WHERE product=?")
       .get(row.product);
     const account = sender && senderAccount(db, sender);
     if (missing.length || !account) {
-      retry("Sender is not ready");
+      refused("Sender is not ready");
       break;
     }
     try {
@@ -470,21 +551,32 @@ export async function sendDueEmail(
           throw Error("Invalid receipt");
         set("sent", { provider: id, sent: now });
       } else {
-        await response.body?.cancel();
-        if (response.status === 429 || response.status >= 500) {
+        const { name } = await boundedJSON(response).catch(() => ({}));
+        if (response.status === 429) {
           const after = Number(response.headers.get("retry-after"));
-          retry(
+          refused(
             "Resend is busy",
             after > 0 ? Math.min(after * 1000, 3600000) : undefined,
           );
           break;
         }
         if ([401, 403].includes(response.status)) {
-          retry("Resend refused this key or domain", 3600000);
+          refused("Resend refused this key or domain", 3600000);
+          break;
+        }
+        // The key was used with other content, so an earlier copy was accepted.
+        if (response.status === 409 && name === "invalid_idempotent_request") {
+          set("unknown", { reason: "Resend already received this message" });
+          worked = true;
+          continue;
+        }
+        if (response.status >= 500 || [408, 409].includes(response.status)) {
+          retry("Resend is busy");
           break;
         }
         set("failed", { reason: "Resend rejected the message" });
       }
+      worked = true;
     } catch {
       retry("No confirmed answer from Resend");
       break;
@@ -529,21 +621,67 @@ export function receiveEvent(
   if (!marks.split(" ").some((m) => same(m, "v1," + expected))) return false;
   const event = JSON.parse(raw);
   return transaction(db, () => {
+    const data = event.data ?? {},
+      message = String(data.email_id);
+    const tag = Array.isArray(data.tags)
+      ? data.tags.find((t) => t?.name === "prism")?.value
+      : data.tags?.prism;
     const d = db
       .prepare(
-        "SELECT d.*,e.product FROM email_deliveries d JOIN emails e ON e.id=d.email WHERE d.provider=? AND e.product=?",
+        "SELECT d.*,e.product FROM email_deliveries d JOIN emails e ON e.id=d.email WHERE e.product=? AND (d.provider=? OR (d.provider IS NULL AND d.id=?))",
       )
-      .get(String(event.data?.email_id), product);
+      .get(product, message, String(tag));
     const at = Date.parse(event.created_at) || now;
     // An event can outrun the answer that carries this message's identifier.
-    if (!d && now - at < 600000) return "later";
+    // Mail from other senders on the same account is acknowledged at once.
+    if (
+      !d &&
+      !tag &&
+      now - at < 600000 &&
+      db
+        .prepare(
+          "SELECT 1 FROM email_deliveries d JOIN emails e ON e.id=d.email WHERE e.product=? AND d.provider IS NULL AND (d.status='sending' OR d.first_attempt IS NOT NULL AND d.status='queued') LIMIT 1",
+        )
+        .get(product)
+    )
+      return "later";
     if (
       !db
         .prepare("INSERT OR IGNORE INTO email_receipts VALUES (?,?,?)")
-        .run(product, id, now).changes ||
-      !d
+        .run(product, id, now).changes
     )
       return true;
+    const permanent = data.bounce?.type !== "Transient";
+    if (!d) {
+      // The delivery may be gone because its contact was removed. The address
+      // must still be left alone.
+      const final =
+        event.type === "email.complained"
+          ? "complained"
+          : event.type === "email.bounced" && permanent
+            ? "bounced"
+            : null;
+      const sender = db
+        .prepare("SELECT address FROM email_senders WHERE product=?")
+        .get(product)?.address;
+      const from = String(data.from ?? "").toLowerCase();
+      if (final && sender && (from === sender || from.endsWith(`<${sender}>`)))
+        for (const email of [data.to].flat().slice(0, 50)) {
+          if (!bounded(email, 254)) continue;
+          const person = db
+            .prepare(
+              "SELECT * FROM audience_contacts WHERE product=? AND email=?",
+            )
+            .get(product, email.trim().toLowerCase());
+          if (person) stopContact(db, person, "Resend report", final);
+          else suppress(db, product, email, final);
+        }
+      return true;
+    }
+    if (d.provider === null)
+      db.prepare(
+        "UPDATE email_deliveries SET provider=?,sent=COALESCE(sent,?),status='sent',reason=NULL WHERE id=?",
+      ).run(message, at, d.id);
     const contact = db
       .prepare("SELECT * FROM audience_contacts WHERE id=?")
       .get(d.contact);
@@ -557,14 +695,15 @@ export function receiveEvent(
     if (event.type === "email.delivered") status("delivered");
     else if (event.type === "email.opened")
       db.prepare(
-        "UPDATE email_deliveries SET opened=COALESCE(opened,?) WHERE id=?",
+        "UPDATE email_deliveries SET opened=max(COALESCE(opened,0),?) WHERE id=?",
       ).run(at, d.id);
-    else if (event.type === "email.clicked")
-      db.prepare(
-        "UPDATE email_deliveries SET clicked=COALESCE(clicked,?) WHERE id=?",
-      ).run(at, d.id);
-    else if (event.type === "email.bounced") {
-      const permanent = event.data.bounce?.type !== "Transient";
+    else if (event.type === "email.clicked") {
+      // Leaving is not a sign of interest.
+      if (!String(data.click?.link).includes("/email/unsubscribe/"))
+        db.prepare(
+          "UPDATE email_deliveries SET clicked=max(COALESCE(clicked,0),?) WHERE id=?",
+        ).run(at, d.id);
+    } else if (event.type === "email.bounced") {
       status("bounced", permanent ? "Permanent bounce" : "Temporary bounce");
       if (permanent && contact)
         stopContact(db, contact, "Resend bounce report", "bounced");

@@ -17,6 +17,8 @@ import {
 } from "../audience.js";
 import {
   approveEmail,
+  compose,
+  discardEmail,
   eligible,
   eraseContact,
   receiveEvent,
@@ -44,7 +46,7 @@ function setup({ people = 3, ready = true } = {}) {
       "INSERT INTO provider_accounts(id,provider,label,credential,minutes,due) VALUES('r','resend','M',?,60,0)",
     ).run(seal("re_secret", vault, "r:resend"));
     db.exec(
-      "INSERT INTO provider_resources VALUES('r','d1','mail.example','',1);INSERT INTO provider_mappings VALUES('r','a','d1')",
+      "INSERT INTO provider_resources VALUES('r','d1','mail.example','Verified domain',1);INSERT INTO provider_mappings VALUES('r','a','d1')",
     );
     saveSender(db, {
       product: "a",
@@ -235,7 +237,7 @@ test("retries reuse one key and stop when the provider would forget it", async (
   assert.equal(new Set(log.map((m) => m.key)).size, 1);
   await send(db, mailer(log), now + day);
   assert.equal(log.length, 2);
-  assert.deepEqual(statuses(db), ["failed"]);
+  assert.deepEqual(statuses(db), ["unknown"]);
   db.exec(
     `UPDATE email_deliveries SET status='sending',attempt=${now},first_attempt=${now};UPDATE emails SET status='approved'`,
   );
@@ -275,7 +277,15 @@ const event = (
 test("signed events suppress bounces and complaints and ignore forgeries", async () => {
   const { db, draft } = setup();
   approve(db, draft());
-  assert.equal(event(db, "email.delivered", { email_id: "msg-1" }), "later");
+  // Events for other mail on the account are acknowledged. Only a message in
+  // flight makes the provider try again.
+  const early = () =>
+    event(db, "email.delivered", { email_id: "msg-1" }, { id: "early" + n++ });
+  let n = 0;
+  assert.equal(early(), true);
+  db.exec("UPDATE email_deliveries SET status='sending' WHERE rowid=1");
+  assert.equal(early(), "later");
+  db.exec("UPDATE email_deliveries SET status='queued'");
   await send(db, mailer([]));
   assert.equal(
     event(
@@ -433,6 +443,269 @@ test("contact imports keep decisions and erasure keeps the opt-out", () => {
     csv: "email,consent\np0@example.com,Again",
   });
   assert.ok(!eligible(db, "a", "").some((c) => c.email === "p0@example.com"));
+  db.close();
+});
+
+const person = (db, email, extra) =>
+  addContact(db, {
+    product: "a",
+    email,
+    name: "",
+    tags: "",
+    status: "subscribed",
+    source: "Form",
+    ...extra,
+  });
+const consent = (db, email) =>
+  updateConsent(db, {
+    product: "a",
+    id: contact(db, email).id,
+    status: "subscribed",
+    source: "New form",
+  });
+
+test("a complaint after an unsubscribe is final", async () => {
+  const { db, draft } = setup({ people: 1 });
+  approve(db, draft(), { count: "1" });
+  await send(db, mailer([]));
+  unsubscribe(db, contact(db, "p0@example.com").id);
+  event(db, "email.complained", { email_id: "msg-1" });
+  consent(db, "p0@example.com");
+  assert.equal(eligible(db, "a", "").length, 0);
+  db.close();
+});
+
+test("removed people and lost receipts still opt out", async () => {
+  const { db, draft } = setup({ people: 2 });
+  approve(db, draft(), { count: "2" });
+  const log = [];
+  await send(db, async (...a) => {
+    await mailer(log)(...a);
+    throw Error("answer lost");
+  });
+  const [mail] = log;
+  // The tag finds the message although no receipt was stored.
+  event(db, "email.complained", {
+    email_id: "lost",
+    tags: { prism: mail.tags[0].value },
+  });
+  assert.equal(contact(db, mail.to[0]).status, "unsubscribed");
+  const other = eligible(db, "a", "")[0];
+  eraseContact(db, { product: "a", id: other.id, confirm: "erase" });
+  person(db, other.email);
+  assert.equal(eligible(db, "a", "").length, 1);
+  unsubscribe(db, other.id);
+  assert.equal(eligible(db, "a", "").length, 0);
+  consent(db, other.email);
+  assert.equal(eligible(db, "a", "").length, 1);
+  // A report without a known message counts only for this product's sender.
+  const report = { email_id: "gone", to: [other.email] };
+  event(
+    db,
+    "email.complained",
+    { ...report, from: "x@else.example" },
+    { id: "1" },
+  );
+  assert.equal(eligible(db, "a", "").length, 1);
+  event(
+    db,
+    "email.complained",
+    { ...report, from: "App Team <hi@mail.example>" },
+    { id: "2" },
+  );
+  assert.equal(eligible(db, "a", "").length, 0);
+  db.close();
+});
+
+test("imports treat refusals and opt-outs as such", () => {
+  const { db } = setup({ people: 1 });
+  const csv =
+    "email,consent\na@x.example,No\nb@x.example,unsubscribed\nc@x.example,Checkout form\np0@example.com,opted out";
+  assert.match(
+    importContacts(db, { product: "a", csv }).message,
+    /3 imported · 1 already .* 1 with consent · 1 opted out/,
+  );
+  assert.deepEqual(
+    eligible(db, "a", "").map((c) => c.email),
+    ["c@x.example"],
+  );
+  assert.equal(contact(db, "a@x.example").status, "pending");
+  assert.equal(contact(db, "b@x.example").status, "unsubscribed");
+  db.close();
+});
+
+test("imported people do not start a welcome sequence", async () => {
+  const { db, draft } = setup({ people: 0 });
+  const e = draft({ kind: "welcome" });
+  approve(db, e, { count: undefined });
+  db.exec("UPDATE emails SET approved=approved-5000,starts=starts-5000");
+  importContacts(db, {
+    product: "a",
+    csv: "email,consent\nold@x.example,Checkout 2023",
+  });
+  person(db, "new@x.example");
+  const log = [];
+  await send(db, mailer(log), Date.now() + 1000);
+  assert.deepEqual(
+    log.map((m) => m.to[0]),
+    ["new@x.example"],
+  );
+  db.close();
+});
+
+test("a refused message waits without using up its key or blocking other work", async () => {
+  const { db, draft } = setup();
+  approve(db, draft());
+  const now = Date.now(),
+    log = [];
+  const limited = mailer(log, () => new Response("{}", { status: 429 }));
+  assert.equal(await send(db, limited, now), false);
+  assert.equal(await send(db, limited, now + 1000), false);
+  assert.equal(log.length, 1, "the whole product waits");
+  assert.equal(await send(db, limited, now + 2 * day), false);
+  assert.equal(await send(db, mailer(log), now + 3 * day), true);
+  assert.deepEqual(new Set(statuses(db)), new Set(["sent"]));
+  approve(db, draft());
+  await send(db, limited, now + 30 * day);
+  assert.ok(
+    statuses(db)
+      .slice(3)
+      .every((s) => s === "failed"),
+  );
+  db.close();
+});
+
+test("a conflicting key is never reported as rejected", async () => {
+  const { db, draft } = setup({ people: 1 });
+  approve(db, draft(), { count: "1" });
+  const answer = (name) => () =>
+    new Response(JSON.stringify({ name }), { status: 409 });
+  const now = Date.now();
+  await send(db, mailer([], answer("concurrent_idempotent_requests")), now);
+  assert.deepEqual(statuses(db), ["queued"]);
+  await send(
+    db,
+    mailer([], answer("invalid_idempotent_request")),
+    now + 3600000,
+  );
+  assert.deepEqual(statuses(db), ["unknown"]);
+  db.close();
+});
+
+test("a message in flight when its email stops does not wait forever", async () => {
+  const { db, draft } = setup({ people: 1 });
+  const id = draft();
+  approve(db, id, { count: "1" });
+  await send(db, async () => {
+    stopEmail(db, { product: "a", id });
+    return new Response("{}", { status: 503 });
+  });
+  await send(db, mailer([]));
+  assert.deepEqual(statuses(db), ["skipped"]);
+  db.close();
+});
+
+test("activity uses the latest open or click and ignores leaving", async () => {
+  const { db, draft } = setup({ people: 1 });
+  approve(db, draft(), { count: "1" });
+  await send(db, mailer([]));
+  const seen = () =>
+    db.prepare("SELECT opened,clicked FROM email_deliveries").get();
+  const first = Date.now() - 120000;
+  event(db, "email.opened", { email_id: "msg-1" }, { id: "1", at: first });
+  event(
+    db,
+    "email.opened",
+    { email_id: "msg-1" },
+    { id: "2", at: first + 60000 },
+  );
+  assert.equal(seen().opened, first + 60000);
+  const click = (link, id) =>
+    event(db, "email.clicked", { email_id: "msg-1", click: { link } }, { id });
+  click("https://prism.example/email/unsubscribe/x", "3");
+  assert.equal(seen().clicked, null);
+  click("https://shop.example", "4");
+  assert.ok(seen().clicked);
+  // Opened long ago but clicked recently is not inactive.
+  const now = Date.now();
+  db.prepare("UPDATE email_deliveries SET sent=?,opened=?,clicked=?").run(
+    now - 40 * day,
+    now - 40 * day,
+    now - day,
+  );
+  approve(db, draft({ kind: "reengage", days: "30" }), { count: undefined });
+  const log = [];
+  await send(db, mailer(log), Date.now() + 1000);
+  assert.equal(log.length, 0);
+  db.close();
+});
+
+test("messages carry names, links and a valid sender", () => {
+  const { db } = setup({ people: 0 });
+  saveSender(db, {
+    product: "a",
+    name: "Acme, Inc.",
+    address: "hi@mail.example",
+    postal: "1 Road",
+  });
+  const row = {
+    product: "a",
+    contact: "c",
+    delivery: "d",
+    recipient: "x@example.com",
+    person: "Ana <b>",
+    subject: "Hi {{name}}",
+    body: "Hi {{name}}, see https://shop.example/a?b=1&c=2.",
+  };
+  const mail = compose(db, row, null, options);
+  assert.equal(mail.from, '"Acme, Inc." <hi@mail.example>');
+  assert.equal(mail.subject, "Hi Ana <b>");
+  assert.ok(mail.html.includes("Ana &lt;b&gt;"));
+  assert.ok(
+    mail.html.includes('<a href="https://shop.example/a?b=1&amp;c=2">'),
+  );
+  assert.equal(
+    compose(db, { ...row, person: "" }, null, options).subject,
+    "Hi there",
+  );
+  db.close();
+});
+
+test("approval needs a verified domain, a clean origin and known placeholders", () => {
+  const { db, draft } = setup({ people: 1 });
+  const id = draft();
+  assert.throws(
+    () =>
+      approveEmail(
+        db,
+        { product: "a", id, confirm: "send", count: "1" },
+        { ...options, origin: "https://prism.example/" },
+      ),
+    /trailing slash/,
+  );
+  db.exec("UPDATE provider_resources SET detail='Verification pending'");
+  assert.throws(() => approve(db, id, { count: "1" }), /not verified/);
+  db.exec(
+    "UPDATE provider_resources SET detail='Verified domain';UPDATE emails SET body='{{first}}'",
+  );
+  assert.throws(() => approve(db, id, { count: "1" }), /\{\{first\}\}/);
+  discardEmail(db, { product: "a", id });
+  assert.throws(() => approve(db, id, { count: "1" }), /Only a draft/);
+  db.close();
+});
+
+test("an old sequence stays visible and stoppable", async () => {
+  const { db, draft } = setup({ people: 1 });
+  approve(db, draft({ kind: "welcome" }), { count: undefined });
+  for (let i = 0; i < 101; i++) draft();
+  db.exec("UPDATE emails SET created='2020-01-01' WHERE status='approved'");
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "email", month: "2026-03", product: "a" }),
+    Date.now(),
+    { options, tenant: null },
+  );
+  assert.ok(v.forms.some((f) => f.action === "email-stop"));
   db.close();
 });
 
