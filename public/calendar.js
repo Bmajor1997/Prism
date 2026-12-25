@@ -84,7 +84,7 @@ export function plan(entries, period) {
   return `<div class="plan-days" aria-hidden="true">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<span>${d}</span>`).join("")}</div><ol class="plan">${cells}</ol>`;
 }
 export function mount(host, { state, product, month }) {
-  const content = state.content.filter(
+  const content = (state.content ?? []).filter(
     (c) => !product || c.product === product,
   );
   const publications = (state.publications ?? []).filter(
