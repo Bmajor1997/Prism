@@ -57,7 +57,7 @@ function retention(unit, back) {
       );
     },
     ([a, b, n]) => [label(a).slice(0, 10), count(b), count(n)],
-    { cohort: true, mayEmpty: false },
+    { cohort: unit, mayEmpty: false },
   );
 }
 const listed = (body) => {

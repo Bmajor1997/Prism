@@ -51,13 +51,21 @@ function funnelTable(data, map) {
     ]),
   };
 }
-function cohortTable(data) {
+// Counts whole days, weeks or months so gaps between cohorts stay visible.
+function periodIndex(date, unit) {
+  if (unit === "month")
+    return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  return Math.round(Date.parse(date) / length / (unit === "week" ? 7 : 1));
+}
+function cohortTable(data, unit) {
   const groups = new Map();
-  let last = 0;
+  let last = 0,
+    end = 0;
   for (const [start, later, people] of data.rows) {
     if (!groups.has(start)) groups.set(start, []);
     groups.get(start)[later] = people;
     last = Math.max(last, later);
+    end = Math.max(end, periodIndex(start, unit) + later);
   }
   return {
     columns: [
@@ -65,12 +73,14 @@ function cohortTable(data) {
       ["People", "n"],
       ...Array.from({ length: last }, (_, i) => ["+" + (i + 1), "pct"]),
     ],
-    rows: [...groups].map(([start, r], index, all) => [
+    rows: [...groups].map(([start, r]) => [
       start,
       r[0] ?? null,
-      // Periods after the report's end have not happened yet.
+      // Periods after the newest activity have not happened yet.
       ...Array.from({ length: last }, (_, i) =>
-        i + 1 > all.length - 1 - index ? null : ratio(r[i + 1] ?? 0, r[0]),
+        periodIndex(start, unit) + i + 1 > end
+          ? null
+          : ratio(r[i + 1] ?? 0, r[0]),
       ),
     ]),
   };
@@ -82,7 +92,7 @@ function sectionTable(source, kind, row, map, many) {
     def.steps && row.data
       ? funnelTable(row.data, map)
       : def.cohort && row.data
-        ? cohortTable(row.data)
+        ? cohortTable(row.data, def.cohort)
         : { columns: def.columns, rows: row.data?.rows ?? [] };
   return {
     title: name + (row.data?.partial ? " (partial)" : ""),

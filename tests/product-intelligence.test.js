@@ -90,7 +90,7 @@ function posthog(calls, override = () => undefined) {
         ? [
             ["2026-03-01", 0, 10],
             ["2026-03-01", 1, 4],
-            ["2026-03-08", 0, 5],
+            ["2026-03-15", 0, 5],
           ]
         : q.includes("GROUP BY event")
           ? [
@@ -163,7 +163,22 @@ test("each product maps its own events and names travel only as bound values", a
   assert.equal(mapped[3][6], "Not observed this month");
   assert.deepEqual(table(v, "Weekly retention").rows, [
     ["2026-03-01", 10, 0.4],
-    ["2026-03-08", 5, null],
+    ["2026-03-15", 5, null],
+  ]);
+  db.prepare(
+    "UPDATE provider_details SET data=? WHERE kind='weekly_retention'",
+  ).run(
+    JSON.stringify({
+      rows: [
+        ["2026-03-01", 0, 10],
+        ["2026-03-01", 2, 4],
+        ["2026-03-15", 0, 5],
+      ],
+    }),
+  );
+  assert.deepEqual(table(view(db, "behavior"), "Weekly retention").rows, [
+    ["2026-03-01", 10, 0, 0.4],
+    ["2026-03-15", 5, null, null],
   ]);
   assert.equal(measure(db, "active_people", "a", month, now).value, 100);
   assert.equal(measure(db, "marketing_conversions", "a", month, now).value, 10);
