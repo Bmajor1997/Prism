@@ -177,6 +177,10 @@ ALTER TABLE subscription_events ADD COLUMN grace INTEGER;
 CREATE INDEX bank_line_target ON bank_lines(target_product,target) WHERE state='payout';`,
     // Links in earlier emails still opt a removed contact out. No address is kept.
     `CREATE TABLE email_erased(contact TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),key TEXT NOT NULL);`,
+    `CREATE TABLE goal_results_new(goal TEXT NOT NULL REFERENCES goals(id),starts TEXT NOT NULL,ends TEXT NOT NULL,target REAL NOT NULL,value REAL,outcome TEXT NOT NULL,reached INTEGER,updated INTEGER NOT NULL,baseline REAL,PRIMARY KEY(goal,starts,ends));
+INSERT INTO goal_results_new SELECT goal,starts,ends,target,value,outcome,reached,updated,NULL FROM goal_results;
+DROP TABLE goal_results;
+ALTER TABLE goal_results_new RENAME TO goal_results;`,
   ];
   const applied = new Set(
     db

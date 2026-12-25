@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { validDate } from "./domain.js";
 import { campaignResults } from "./attribution.js";
-import { activeGoals, evaluate, scopeName, statuses } from "./goals.js";
-import { measure } from "./metrics.js";
+import {
+  activeGoals,
+  evaluate,
+  periodAt,
+  resultFor,
+  scopeName,
+  statuses,
+} from "./goals.js";
+import { measure, shared } from "./metrics.js";
 import { required, ratio, shiftMonth, transaction } from "./money.js";
 import { notify } from "./notifications.js";
 import { categoryTotals, profitAndLoss } from "./profit.js";
@@ -56,14 +63,18 @@ export const localDate = (ms, zone) => {
 };
 export function zoned(date, hour, zone) {
   const wall = Date.parse(date + "T00:00:00Z") + hour * 3600000;
-  let guess = wall;
-  // Two corrections settle every offset, including daylight saving changes.
-  for (let i = 0; i < 2; i++) {
-    const p = parts(guess, zone);
-    guess +=
-      wall - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  }
-  return guess;
+  const offset = (ms) => {
+    const p = parts(ms, zone);
+    return (
+      Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms
+    );
+  };
+  // The offsets a day before and after cover a clock change in between. An hour
+  // that happens twice means the first. One that is skipped means the moment
+  // the clock moved on, which can be midnight itself.
+  const [first, second] = [wall - day, wall + day].map((t) => wall - offset(t));
+  for (const at of [first, second]) if (at + offset(at) === wall) return at;
+  return Math.max(first, second);
 }
 const shift = (date, days) =>
   new Date(Date.parse(date + "T00:00:00Z") + days * day)
@@ -84,6 +95,12 @@ export function nextRun({ cadence, weekday, hour, zone }, after) {
   }
   throw Error("Choose a valid schedule");
 }
+// The latest moment a schedule should have run, up to now.
+function lastRun({ cadence, weekday, hour, zone }, now) {
+  for (let d = localDate(now, zone), i = 0; i < 400; d = shift(d, -1), i++)
+    if (due[cadence](d, weekday) && zoned(d, hour, zone) <= now) return d;
+  throw Error("Choose a valid schedule");
+}
 const sizes = { monthly: 1, quarterly: 3, annual: 12 };
 // The last period that had completely ended on a local date.
 export function periodBefore(cadence, date) {
@@ -97,6 +114,22 @@ export function periodBefore(cadence, date) {
 const earlier = (cadence, { from }) => periodBefore(cadence, from);
 
 // ---- Facts for one period
+// Each day picks its own source for fees. A period must use one per product,
+// or a statement and an estimate would both be charged for the same sales.
+function feesOf(rows) {
+  const products = new Map();
+  for (const r of rows.flatMap((r) => r.rows ?? [r])) {
+    const list = products.get(r.product) ?? {};
+    list[r.feeSource] = (list[r.feeSource] ?? 0) + r.fees;
+    products.set(r.product, list);
+  }
+  return [...products.values()].reduce(
+    (n, by) =>
+      n +
+      (by.Recorded || by["Payout statements"] || by["Provider estimate"] || 0),
+    0,
+  );
+}
 function finance(db, { from, to }, product) {
   const whole = from.endsWith("-01") && to.endsWith("-01") && from !== to;
   const keys = [];
@@ -108,7 +141,7 @@ function finance(db, { from, to }, product) {
   const known = rows.filter((r) => r.revenue !== null);
   const sum = (list, key) => list.reduce((n, r) => n + r[key], 0);
   const costs = sum(rows, "costs"),
-    fees = sum(rows, "fees");
+    fees = whole ? sum(rows, "fees") : feesOf(rows);
   const revenue = known.length ? sum(known, "revenue") : null,
     net = known.length ? sum(known, "net") : null;
   const profit = net === null ? null : net - fees - costs;
@@ -137,11 +170,8 @@ const percent = (n) => (Math.abs(n) * 100).toFixed(1) + "%";
 
 // Every finding states its figures and where to check them. Rules only
 // compare recorded values. They never explain why something changed.
-export function compose(
-  db,
-  { product = "", cadence, from, to, zone, include },
-  now,
-) {
+export const compose = (db, plan, now) => shared(() => write(db, plan, now));
+function write(db, { product = "", cadence, from, to, zone, include }, now) {
   const on = (key) => include.includes(key);
   const period = { from, to },
     past = earlier(cadence, period);
@@ -151,7 +181,7 @@ export function compose(
     findings = [],
     missing = [];
   const add = (text, evidence, go) => findings.push([text, evidence, go]);
-  const go = (page, section) => [section, page, section, scope];
+  const go = (page, section) => [section, page, section, scope, month];
   const place = (inProduct, business) =>
     scope ? go("Products", inProduct) : go(...business);
   const compare = (name, unit, a, b) => [
@@ -233,7 +263,9 @@ export function compose(
   }
   const events = loadEvents(db, scope);
   const subs = subscriptions(events, period, zone, now),
-    subsBefore = subscriptions(events, past, zone, now);
+    observed = subscriptions(events, past, zone, now);
+  // While earlier subscribers are still appearing, growth is not real.
+  const subsBefore = observed?.covered ? observed : null;
   if (on("subscriptions")) {
     const link = place("Subscriptions", ["Finance", "Subscriptions"]);
     if (subs) {
@@ -313,10 +345,34 @@ export function compose(
     });
   }
   if (on("goals")) {
-    const rows = activeGoals(db, scope).map((g) => [g, evaluate(db, g, now)]);
+    const start = Date.parse(from),
+      stop = Date.parse(to);
+    // Each goal is read for the period this briefing covers. One that ended
+    // earlier was reported then, and one that starts later comes later.
+    const rows = activeGoals(db, scope).flatMap((g) => {
+      const span = periodAt(g, stop - 1);
+      if (span.end <= start || Date.parse(g.starts) >= stop) return [];
+      const saved = resultFor(db, g, span);
+      const e = evaluate(db, g, now, span, { saved });
+      const closed = span.end <= now;
+      return [
+        [
+          g,
+          {
+            ...e,
+            target: saved?.target ?? g.target,
+            status: closed && saved ? saved.outcome : e.status,
+            value: closed && saved ? saved.value : e.value,
+            news: closed
+              ? span.end <= stop && !(saved?.reached < start)
+              : e.status !== "achieved" || !(saved?.reached < start),
+          },
+        ],
+      ];
+    });
     const link = go("Intelligence", "Goals");
     tables.push({
-      title: "Goals · when generated",
+      title: "Goals · for this period",
       columns: [
         ["Goal"],
         ["Scope"],
@@ -330,19 +386,22 @@ export function compose(
         scopeName(db, g.product),
         statuses[e.status],
         e.value === null ? null : [g.unit, e.value],
-        [g.unit, g.target],
+        [g.unit, e.target],
         e.progress,
       ]),
-      empty: "No goals set.",
+      empty: "No goals cover this period.",
     });
     for (const [g, e] of rows)
-      if (["behind", "achieved"].includes(e.status))
+      if (e.news && ["behind", "achieved", "missed"].includes(e.status))
         add(
-          `Goal ${e.status === "behind" ? "behind" : "achieved"} · ${g.name}`,
-          e.status === "behind"
-            ? (e.reason ??
-                `${percent(e.progress ?? 0)} complete with ${percent(e.elapsed)} of the time used`)
-            : "Target reached in the current period",
+          `Goal ${{ behind: "behind", achieved: "achieved", missed: "not reached" }[e.status]} · ${g.name}`,
+          {
+            behind:
+              e.reason ??
+              `${percent(e.progress ?? 0)} complete with ${percent(e.elapsed)} of the time used`,
+            achieved: "Target reached in this goal's period",
+            missed: "The goal's period ended below its target",
+          }[e.status],
           link,
         );
   }
@@ -606,7 +665,7 @@ export function saveSchedule(db, v, _context, now = Date.now()) {
   // One schedule for each scope and frequency, so saving again updates it.
   db.prepare(
     `INSERT INTO briefing_schedules(id,product,cadence,weekday,hour,zone,include,next,created) VALUES(?,?,?,?,?,?,?,?,?)
- ON CONFLICT(COALESCE(product,''),cadence) DO UPDATE SET weekday=excluded.weekday,hour=excluded.hour,zone=excluded.zone,include=excluded.include,next=excluded.next,error=NULL`,
+ ON CONFLICT(COALESCE(product,''),cadence) DO UPDATE SET weekday=excluded.weekday,hour=excluded.hour,zone=excluded.zone,include=excluded.include,next=CASE WHEN next<=excluded.created THEN next ELSE excluded.next END,retry=0,error=NULL`,
   ).run(
     randomUUID(),
     v.product || null,
@@ -661,8 +720,9 @@ export function runBriefings(db, now = Date.now()) {
     .all(now, now)) {
     try {
       const next = nextRun(s, now);
-      // After downtime only the latest finished period is written.
-      const period = periodBefore(s.cadence, localDate(now, s.zone));
+      // The period belongs to the day the briefing was due, however late it is
+      // written. After downtime only the latest one is.
+      const period = periodBefore(s.cadence, lastRun(s, now));
       transaction(db, () => {
         const id = store(
           db,

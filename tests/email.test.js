@@ -739,7 +739,11 @@ test("the public unsubscribe route needs a signature and a submitted form", asyn
     const status = () =>
       db.prepare("SELECT status FROM audience_contacts").get().status;
     assert.equal(
-      (await fetch(link.slice(0, -1) + "_", { method: "POST" })).status,
+      (
+        await fetch(link.slice(0, -1) + (link.endsWith("_") ? "-" : "_"), {
+          method: "POST",
+        })
+      ).status,
       404,
     );
     const shown = await fetch(link);

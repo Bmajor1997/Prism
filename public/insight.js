@@ -14,7 +14,7 @@ const formats = {
 };
 const cell = (value, unit) =>
   unit === "go"
-    ? `<a href="#${esc(new URLSearchParams({ page: value[1], section: value[2], ...(value[3] && { product: value[3] }) }))}">${esc(value[0])}</a>`
+    ? `<a href="#${esc(new URLSearchParams({ page: value[1], section: value[2], ...(value[3] && { product: value[3] }), ...(value[4] && { month: value[4] }) }))}">${esc(value[0])}</a>`
     : unit === "link" && /^https:\/\//.test(value)
       ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
       : esc(show(value, unit));
@@ -108,7 +108,7 @@ function draw(view) {
 
 // Loads each visible report once per workspace render. A changed selection
 // replaces the panel, so late responses never reach another context.
-export function mount(root, { api, product, month, reload, status }) {
+export function mount(root, { api, product, month, reload, status, chosen }) {
   for (const panel of root.querySelectorAll("[data-insight]")) {
     if (panel.hidden || panel.dataset.loaded) continue;
     panel.dataset.loaded = "true";
@@ -215,6 +215,6 @@ export function mount(root, { api, product, month, reload, status }) {
         };
       }
     };
-    open();
+    open(chosen?.[panel.dataset.insight]);
   }
 }

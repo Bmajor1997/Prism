@@ -563,7 +563,11 @@ function showView() {
   for (const panel of $("content").children)
     panel.hidden =
       !!view && !(panel.dataset.view || names[0]).split("|").includes(view);
-  if ($("content").querySelector("[data-insight]:not([hidden], [data-loaded])"))
+  if (
+    $("content").querySelector("[data-insight]:not([hidden], [data-loaded])")
+  ) {
+    const chosen = opening;
+    opening = null;
     import("./insight.js")
       .then(({ mount }) =>
         mount($("content"), {
@@ -572,6 +576,7 @@ function showView() {
           month: $("month").value,
           reload: load,
           status: (text) => ($("status").textContent = text),
+          chosen,
         }),
       )
       .catch(() => {
@@ -581,7 +586,10 @@ function showView() {
           output.innerHTML =
             '<p role="alert">This report could not be loaded. Reload the page to try again.</p>';
       });
+  }
 }
+// A record that a link asked for, used by the next report that opens.
+let opening = null;
 let renderGeneration = 0;
 function bindReport(buttonId, outputId, path) {
   const button = $(buttonId),
@@ -764,6 +772,7 @@ function render() {
           (n) =>
             !n.dismissed &&
             n.active &&
+            (n.severity !== "info" || !n.read) &&
             state.settings?.[n.severity] !== false &&
             (!product || n.product === product),
         )
@@ -1907,7 +1916,11 @@ function notificationHistory() {
       const category = b.parentElement.dataset.category;
       if (category === "directory") return go("Integrations", "Accounts");
       if (category === "goal") return go("Intelligence", "Goals");
-      if (category === "briefing") return go("Intelligence", "Briefings");
+      if (category === "briefing") {
+        const { notification } = b.nextElementSibling.dataset;
+        opening = { briefings: { id: notification.slice(9) } };
+        return go("Intelligence", "Briefings");
+      }
       go(
         "Products",
         category === "github"

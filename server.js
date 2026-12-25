@@ -80,7 +80,11 @@ import {
   handoff,
 } from "./marketing.js";
 import { assignIdentifiers } from "./attribution.js";
-import { refreshHealth, updateNotification } from "./notifications.js";
+import {
+  recentNotifications,
+  refreshHealth,
+  updateNotification,
+} from "./notifications.js";
 import {
   syncFirebase,
   validGoogleToken,
@@ -653,11 +657,7 @@ const server = http.createServer(async (req, res) => {
               .all(),
             posthog: activityReports(db),
             googleActivity: activityReports(db, true),
-            notifications: db
-              .prepare(
-                "SELECT * FROM notifications ORDER BY updated DESC LIMIT 100",
-              )
-              .all(),
+            notifications: recentNotifications(db),
             goals: db
               .prepare("SELECT id,product FROM goals WHERE archived IS NULL")
               .all(),

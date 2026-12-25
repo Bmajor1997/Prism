@@ -47,6 +47,8 @@ const pnl =
     const p = profitAndLoss(db, month, product);
     return {
       value: p[key] === null ? null : p[key] * factor,
+      // A month without sales still has costs. Totals must not lose them.
+      spent: p.revenue === null ? p.costs + p.fees : 0,
       source: "Finance records",
     };
   };

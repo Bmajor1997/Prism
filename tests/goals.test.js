@@ -24,7 +24,11 @@ import {
   recordGoals,
   saveGoal,
 } from "../goals.js";
-import { updateNotification, notify } from "../notifications.js";
+import {
+  notify,
+  recentNotifications,
+  updateNotification,
+} from "../notifications.js";
 import { readView } from "../views.js";
 const day = 86400000;
 const t = (s) => Date.parse(s + "T12:00:00Z");
@@ -312,6 +316,7 @@ test("briefings report evidence, name missing data and never repeat", () => {
   entry("2026-02-03", 100000);
   entry("2026-03-03", 50000);
   entry("2026-03-04", 70000, "expense");
+  subscribe("s0", "2026-01-05", { days: 10 });
   subscribe("s1", "2026-02-10", { days: 90 });
   subscribe("s2", "2026-03-10", { days: 90, cancel: "2026-03-20" });
   goal(
@@ -342,7 +347,7 @@ test("briefings report evidence, name missing data and never repeat", () => {
   assert.ok(texts.includes("More subscriptions were cancelled than before"));
   assert.ok(texts.some((x) => x.startsWith("Goal behind")));
   assert.ok(texts.includes("1 critical alert unresolved"));
-  assert.ok(body.findings.every((f) => f[1] && f[2].length === 4));
+  assert.ok(body.findings.every((f) => f[1] && f[2].length === 5));
   assert.ok(!JSON.stringify(body).match(/because|due to|caused/i));
   for (const table of body.tables)
     for (const r of table.rows)
@@ -507,5 +512,248 @@ test("upgrading notifications keeps every record", () => {
   migrate(db);
   const row = db.prepare("SELECT * FROM notifications").get();
   assert.equal(row.title + row.read, "Kept1");
+  db.close();
+});
+
+const ofGoal = (db, id) =>
+  db.prepare("SELECT * FROM goal_results WHERE goal=? ORDER BY ends").all(id);
+
+test("limits and rates are judged only when their period ends", () => {
+  const { db, goal } = setup();
+  const now = t("2026-02-10");
+  const g = goal(
+    {
+      metric: "custom",
+      name: "Open bugs",
+      unit: "n",
+      lower: "yes",
+      target: "5",
+      starts: "2026-02-01",
+      cadence: "monthly",
+    },
+    now,
+  );
+  checkIn(db, { goal: g.id, date: "2026-02-09", value: "3" }, {}, now);
+  assert.equal(evaluate(db, g, now).status, "on_track");
+  recordGoals(db, now);
+  assert.equal(ofGoal(db, g.id).length, 0);
+  checkIn(
+    db,
+    { goal: g.id, date: "2026-02-25", value: "9" },
+    {},
+    t("2026-02-25"),
+  );
+  recordGoals(db, t("2026-03-01"));
+  assert.equal(ofGoal(db, g.id)[0].outcome, "missed");
+  db.close();
+});
+
+test("a closed period keeps the target it had and an extension adds a result", () => {
+  const { db, entry, goal } = setup();
+  entry("2026-02-10", 60000);
+  const monthly = goal(
+    {
+      metric: "monthly_revenue",
+      target: "500",
+      starts: "2026-02-01",
+      cadence: "monthly",
+    },
+    t("2026-02-01"),
+  );
+  // Nothing recorded February before the owner raised the target in March.
+  changeGoal(db, { goal: monthly.id, target: "900" }, {}, t("2026-03-05"));
+  const [february] = ofGoal(db, monthly.id);
+  assert.deepEqual([february.target, february.outcome], [50000, "achieved"]);
+  const once = goal(
+    {
+      metric: "monthly_revenue",
+      target: "900",
+      starts: "2026-02-01",
+      ends: "2026-02-28",
+    },
+    t("2026-02-01"),
+  );
+  recordGoals(db, t("2026-03-02"));
+  entry("2026-03-10", 50000);
+  changeGoal(db, { goal: once.id, ends: "2026-04-30" }, {}, t("2026-03-20"));
+  recordGoals(db, t("2026-03-21"));
+  assert.deepEqual(
+    ofGoal(db, once.id).map((r) => [r.ends, r.outcome]),
+    [
+      ["2026-02-28", "missed"],
+      ["2026-04-30", "achieved"],
+    ],
+  );
+  db.close();
+});
+
+test("totals use whole months and count costs of months without sales", () => {
+  const { db, entry, goal } = setup();
+  const dates = { starts: "2026-02-01", ends: "2026-03-15" };
+  const g = goal(
+    { metric: "net_profit", target: "500", ...dates },
+    t("2026-02-01"),
+  );
+  entry("2026-02-10", 60000);
+  entry("2026-03-05", 20000, "expense");
+  const e = evaluate(db, g, t("2026-03-20"));
+  assert.equal(e.value, 40000);
+  assert.equal(new Date(e.period.end).toISOString().slice(0, 10), "2026-04-01");
+  assert.equal(e.status, "behind", "the last month is still counted");
+  db.close();
+});
+
+test("levels use a baseline for each period and notice a fall", () => {
+  const { db, subscribe, goal } = setup();
+  for (let i = 0; i < 4; i++) subscribe("a" + i, "2026-01-05", { days: 90 });
+  for (let i = 0; i < 4; i++) subscribe("b" + i, "2026-02-05", { days: 200 });
+  const repeating = goal(
+    {
+      metric: "paying_subscribers",
+      target: "12",
+      starts: "2026-02-01",
+      cadence: "monthly",
+    },
+    t("2026-01-20"),
+  );
+  assert.equal(repeating.baseline, null);
+  assert.equal(evaluate(db, repeating, t("2026-01-25")).status, "upcoming");
+  assert.equal(evaluate(db, repeating, t("2026-02-20")).baseline, 4);
+  assert.equal(evaluate(db, repeating, t("2026-03-20")).baseline, 8);
+  const later = goal(
+    {
+      metric: "paying_subscribers",
+      target: "12",
+      starts: "2026-03-10",
+      cadence: "monthly",
+    },
+    t("2026-03-01"),
+  );
+  assert.equal(evaluate(db, later, t("2026-03-05")).status, "upcoming");
+  // Four subscriptions end in April, below a target that was already met.
+  const kept = goal(
+    {
+      metric: "paying_subscribers",
+      target: "6",
+      starts: "2026-04-01",
+      ends: "2026-06-30",
+    },
+    t("2026-04-01"),
+  );
+  assert.equal(kept.baseline, 8);
+  const e = evaluate(db, kept, t("2026-04-20"));
+  assert.deepEqual([e.value, e.status], [4, "behind"]);
+  assert.ok(e.progress < 1);
+  db.close();
+});
+
+test("one damaged goal does not hold back the others", () => {
+  const { db, entry, goal } = setup();
+  const v = {
+    metric: "monthly_revenue",
+    target: "10",
+    starts: "2026-02-01",
+    ends: "2026-02-28",
+  };
+  const broken = goal(v, t("2026-02-01"));
+  const fine = goal(v, t("2026-02-01"));
+  entry("2026-02-03", 5000);
+  db.prepare("UPDATE goals SET metric='gone' WHERE id=?").run(broken.id);
+  assert.throws(() => recordGoals(db, t("2026-02-05")), /1 goals/);
+  assert.equal(ofGoal(db, fine.id).length, 1);
+  assert.equal(recordGoals(db, t("2026-02-05") + 60000), 0);
+  db.close();
+});
+
+test("late, retried and changed schedules keep the period they were due for", () => {
+  const { db } = setup();
+  const plan = {
+    product: "a",
+    cadence: "weekly",
+    weekday: "1",
+    hour: "8",
+    zone: "UTC",
+    ...everything,
+  };
+  saveSchedule(db, plan, {}, t("2026-03-03"));
+  // Due on Monday the 9th, written on Wednesday, after the owner changed it.
+  saveSchedule(db, { ...plan, hour: "9" }, {}, t("2026-03-11"));
+  assert.equal(runBriefings(db, t("2026-03-11")), 1);
+  const row = db.prepare("SELECT starts,ends FROM briefings").get();
+  assert.deepEqual([row.starts, row.ends], ["2026-03-02", "2026-03-08"]);
+  // Midnight did not exist in Beirut on 31 March 2024.
+  const start = zoned("2024-03-31", 0, "Asia/Beirut");
+  assert.equal(new Date(start).toISOString(), "2024-03-30T22:00:00.000Z");
+  assert.equal(localDate(start, "Asia/Beirut"), "2024-03-31");
+  db.close();
+});
+
+test("briefings report goals for their own period and one source of fees", () => {
+  const { db, entry, goal } = setup();
+  const make = (metric, target, starts, ends) =>
+    goal(
+      { metric, target, starts, ends, cadence: ends ? "once" : "monthly" },
+      t("2026-01-01"),
+    );
+  entry("2026-01-10", 10000);
+  entry("2026-02-10", 10000);
+  const old = make("monthly_revenue", "50", "2026-01-01", "2026-01-31");
+  const missed = make("monthly_revenue", "500", "2026-02-01", "2026-02-28");
+  const monthly = make("monthly_revenue", "100", "2026-01-01");
+  const names = {
+    [old.id]: "Old",
+    [missed.id]: "Missed",
+    [monthly.id]: "Each",
+  };
+  for (const [id, name] of Object.entries(names))
+    db.prepare("UPDATE goals SET name=? WHERE id=?").run(name, id);
+  recordGoals(db, t("2026-01-15"));
+  db.exec("UPDATE goals SET checked=0");
+  recordGoals(db, t("2026-02-15"));
+  const now = Date.parse("2026-03-01T08:00:00Z");
+  const february = {
+    cadence: "monthly",
+    from: "2026-02-01",
+    to: "2026-03-01",
+    zone: "UTC",
+    include: ["goals"],
+  };
+  const { findings, tables } = compose(db, february, now);
+  assert.deepEqual(findings.map((f) => f[0]).sort(), [
+    "Goal achieved · Each",
+    "Goal not reached · Missed",
+  ]);
+  assert.deepEqual(tables[0].rows.map((r) => r[0]).sort(), ["Each", "Missed"]);
+
+  db.exec(
+    "INSERT INTO entries VALUES('f','a','expense',300,'2026-02-10');INSERT INTO entry_details(entry,category,original_cents) VALUES('f','store_fees',300)",
+  );
+  db.exec("INSERT INTO payouts VALUES('a','p',9700,300,'2026-02-11')");
+  const week = compose(
+    db,
+    {
+      product: "a",
+      cadence: "weekly",
+      from: "2026-02-09",
+      to: "2026-02-16",
+      zone: "UTC",
+      include: ["finance"],
+    },
+    now,
+  );
+  const costs = week.tables[0].rows.find((r) => r[0] === "Costs and fees");
+  assert.deepEqual(costs[1], ["usd", 300], "the same fee is charged once");
+  db.close();
+});
+
+test("unresolved alerts stay listed behind many notices", () => {
+  const { db } = setup();
+  notify(db, "important", "a", "Something broke", "critical");
+  db.exec("UPDATE notifications SET updated='2020-01-01'");
+  for (let i = 0; i < 120; i++)
+    notify(db, "briefing:" + i, "a", "Ready", "info");
+  const rows = recentNotifications(db);
+  assert.equal(rows.length, 100);
+  assert.equal(rows.at(-1).key, "important");
   db.close();
 });
