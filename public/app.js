@@ -279,10 +279,10 @@ const reportNames = {
   "finance-records": "Records, budgets and imports",
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
-  email: "Email delivery",
+  email: "Email",
   goals: "Business goals",
   briefings: "Executive briefings",
-  publishing: "Video publishing",
+  publishing: "Publishing",
   marketing: "Campaign performance and attribution",
   behavior: "User behavior and acquisition",
   releases: "Releases and blockers",
@@ -297,6 +297,8 @@ const leading = new Set([
   "Development",
   "Application health",
   "Marketing Analytics",
+  "Email marketing",
+  "Social media",
 ]);
 function reportPanels(product, lead) {
   if (page === "Products" && !product)
@@ -546,6 +548,7 @@ function showView() {
   draw("tools", studio ? names : [], view);
   for (const item of document.querySelectorAll(".content-item"))
     item.hidden = view === "Social media" && item.dataset.platform === "email";
+  if ($("plan")) $("plan").hidden = view === "Social media";
   if ($("ledger")) {
     const kind = view === "Expenses" ? "expense" : "revenue";
     const select = document.querySelector(
@@ -891,22 +894,16 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
         )
         .join("") || "<p>Create a campaign above to add its brief.</p>"
     }</section>`;
-    html += `<section data-view="Content calendar|Social media" class="panel"><h3>Create content</h3><p>Standalone drafts are supported. Campaign associations must match the product.</p><form data-form="content"><label>Content product<select name="product">${options}</select></label><label>Campaign<select name="campaign"><option value="">Standalone</option>${state.campaigns
-      .filter((c) => !product || product === c.product)
-      .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
-      .join(
-        "",
-      )}</select></label><label>Title<input name="title" required maxlength="200"></label><label>Content body<textarea name="body" maxlength="5000" required></textarea></label><label>Platform<select name="platform">${["email", "instagram", "linkedin", "youtube", "tiktok", "facebook", "other"].map((p) => `<option>${p}</option>`).join("")}</select></label><button>Save content draft</button></form></section>`;
     const items = (state.content || []).filter(
       (c) =>
         (!product || c.product === product) &&
         (!c.scheduled || c.scheduled.startsWith(month)),
     );
-    html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approving or scheduling content here sends nothing. Only videos confirmed under Video publishing are posted. Unscheduled drafts remain visible.</p>${
+    html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approving or scheduling content here sends nothing. Only videos confirmed under Social media are posted. Unscheduled drafts remain visible.</p><div id="plan"></div>${
       items
         .map(
           (c) =>
-            `<article class="content-item" data-platform="${esc(c.platform)}" data-status="${esc(c.status)}" data-day="${esc(c.scheduled?.slice(0, 10) || "Unscheduled")}"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled || "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
+            `<article class="content-item" id="content-${esc(c.id)}" data-platform="${esc(c.platform)}" data-status="${esc(c.status)}" data-day="${esc(c.scheduled?.slice(0, 10) || "Unscheduled")}"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled ? c.scheduled.slice(0, 16).replace("T", " ") + " UTC" : "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
               state.contentRevisions || []
             )
               .filter((r) => r.content === c.id)
@@ -920,6 +917,12 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
         )
         .join("") || "<p>No content in this product and reporting month.</p>"
     }</section>`;
+    html += `<section data-view="Content calendar|Social media" class="panel"><h3>Create content</h3><p>Standalone drafts are supported. Campaign associations must match the product.</p><form data-form="content"><label>Content product<select name="product">${options}</select></label><label>Campaign<select name="campaign"><option value="">Standalone</option>${state.campaigns
+      .filter((c) => !product || product === c.product)
+      .map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`)
+      .join(
+        "",
+      )}</select></label><label>Title<input name="title" required maxlength="200"></label><label>Content body<textarea name="body" maxlength="5000" required></textarea></label><label>Platform<select name="platform">${["email", "instagram", "linkedin", "youtube", "tiktok", "facebook", "other"].map((p) => `<option>${p}</option>`).join("")}</select></label><button>Save content draft</button></form></section>`;
   }
   if (page === "Products") {
     const options = state.products
@@ -1420,8 +1423,11 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
         }
       };
     }
-    calendar.insertAdjacentHTML(
-      "afterbegin",
+    import("./calendar.js").then(({ mount }) => {
+      if ($("plan")) mount($("plan"), { state, product, month });
+    });
+    $("plan").insertAdjacentHTML(
+      "afterend",
       '<select id="mode" aria-label="Content layout"><option>List</option><option>Board</option><option>Calendar</option></select>',
     );
     $("mode").onchange = () => {

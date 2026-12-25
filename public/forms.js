@@ -1,6 +1,7 @@
 import { esc } from "./ui.js";
 import { trackedLink } from "./links.js";
 import { show } from "./format.js";
+import { block } from "./blocks.js";
 
 // Draws a report form inside a dialog. Fields can belong to a step, apply only
 // to some choices, and explain the selected option.
@@ -21,21 +22,28 @@ function control(f) {
       ? `<small>${esc(f.hint)}</small>`
       : "";
   const wrap = (inner) =>
-    `<label${f.wide ? ' class="wide"' : ""}${when}>${esc(f.label)}${inner}${hint}</label>`;
+    `<label${f.wide ? ' class="wide"' : ""}${f.none ? ` data-none="${esc(f.none)}"` : ""}${when}>${esc(f.label)}${inner}${hint}</label>`;
   if (f.type === "select")
     return wrap(
       `<select ${attributes}>${f.options.map(([v, n]) => `<option value="${esc(v)}"${v === f.value ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`,
     );
+  // Shows what a choice means, without sending anything itself.
+  if (f.type === "panel")
+    return `<div class="form-panel wide" data-panel="${esc(JSON.stringify(f))}" aria-live="polite"></div>`;
+  if (f.type === "summary")
+    return `<div class="form-panel wide"><h4>${esc(f.label)}</h4><dl class="facts" data-summary></dl></div>`;
   if (f.type === "steps")
     return `<fieldset class="mapping wide" data-mapping="${esc(JSON.stringify(f))}"><legend>${esc(f.label)}</legend><p>${esc(f.hint)}</p><input type="hidden" name="${esc(f.name)}"><ol></ol><button type="button" class="quiet" data-add>Add ${esc(f.item)}</button></fieldset>`;
   if (f.type === "textarea")
     return wrap(`<textarea ${attributes}>${esc(f.value ?? "")}</textarea>`);
+  if (f.type === "video")
+    return `<div class="video-field wide">${wrap(`<input type="file" ${attributes} accept="video/mp4">`)}<div class="video-preview" data-video></div></div>`;
   const value =
     f.zone && f.value === "UTC"
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : (f.value ?? "");
   return wrap(
-    `<input type="${f.type === "video" ? "file" : f.type}" ${attributes}${f.type === "video" ? ' accept="video/mp4"' : f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(value)}"`}>`,
+    `<input type="${f.type}" ${attributes}${f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(value)}"`}${f.suggest?.length ? ` list="suggest-${esc(f.name)}" autocomplete="off"` : ""}>${f.suggest?.length ? `<datalist id="suggest-${esc(f.name)}">${f.suggest.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>` : ""}`,
   );
 }
 export const fields = (list) => list.map(control).join("");
@@ -138,7 +146,73 @@ function bindPreview(form, box) {
   form.addEventListener("input", run);
   run();
 }
+// The video plays from this device. Nothing is uploaded until the form is sent.
+function bindVideo(form, box) {
+  const input = box.parentElement.querySelector("input"),
+    dialog = form.closest("dialog");
+  let address;
+  const clear = () => {
+    if (address) URL.revokeObjectURL(address);
+    address = null;
+    box.replaceChildren();
+  };
+  dialog?.addEventListener("close", () => box.querySelector("video")?.pause());
+  input.addEventListener("change", () => {
+    clear();
+    const file = input.files[0];
+    if (!file) return;
+    const video = document.createElement("video"),
+      said = document.createElement("p");
+    const size =
+      (file.size / 1024 ** 2).toLocaleString("en-US", {
+        maximumFractionDigits: 1,
+      }) + " MB";
+    const large = file.size > 100 * 1024 ** 2;
+    input.setCustomValidity(large ? "Choose an MP4 up to 100 MB" : "");
+    said.textContent = `${file.name} · ${size}`;
+    video.controls = true;
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("aria-label", "Preview of " + file.name);
+    video.onloadedmetadata = () => {
+      const s = Math.round(video.duration);
+      said.textContent += ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${video.videoWidth} × ${video.videoHeight}`;
+    };
+    video.onerror = () => {
+      video.remove();
+      said.textContent +=
+        " · This browser cannot play the file. Check that it is a finished MP4 before you publish it.";
+    };
+    video.src = address = URL.createObjectURL(file);
+    box.append(video, said);
+  });
+}
+// The choices that will be sent, in the words the form used for them.
+function summarize(form, output) {
+  output.innerHTML = [...form.querySelectorAll("label")]
+    .map((label) => {
+      const c = label.querySelector("input,select,textarea");
+      if (!c || c.disabled || c.type === "checkbox") return "";
+      const value =
+        c.type === "file"
+          ? c.files[0]?.name
+          : c.tagName === "SELECT"
+            ? c.selectedOptions[0]?.text
+            : c.type === "datetime-local" && c.value
+              ? c.value.replace("T", " ") + " UTC"
+              : c.value;
+      return `<div><dt>${esc(label.firstChild.textContent.trim())}</dt><dd>${esc(value || label.dataset.none || "Not set")}</dd></div>`;
+    })
+    .join("");
+}
 export function bindForm(form) {
+  for (const box of form.querySelectorAll("[data-video]")) bindVideo(form, box);
+  const panels = [...form.querySelectorAll("[data-panel]")].map((box) => ({
+    box,
+    ...JSON.parse(box.dataset.panel),
+  }));
+  const summary = form.querySelector("[data-summary]");
   for (const box of form.querySelectorAll("[data-mapping]")) bindMapping(box);
   const preview = form.querySelector("[data-identifiers]");
   if (preview) bindPreview(form, preview);
@@ -149,6 +223,17 @@ export function bindForm(form) {
   let step = 0;
   // Fields that do not apply are disabled, so they are never sent.
   const adjust = () => {
+    for (const p of panels) {
+      const chosen = form.elements[p.by].value.trim().toLowerCase();
+      if (p.shown === chosen) continue;
+      p.shown = chosen;
+      const found = p.panels[form.elements[p.by].value] ?? p.panels[chosen];
+      p.box.innerHTML = found
+        ? block(found)
+        : p.otherwise
+          ? block(p.otherwise)
+          : "";
+    }
     for (const label of form.querySelectorAll("[data-when]")) {
       const fits = Object.entries(JSON.parse(label.dataset.when)).every(
         ([name, values]) => values.includes(form.elements[name]?.value),
@@ -164,6 +249,7 @@ export function bindForm(form) {
   };
   const show = (to, focus = true) => {
     step = to;
+    if (summary?.closest("[data-step]") === steps[to]) summarize(form, summary);
     steps.forEach((s, i) => {
       s.hidden = i !== step;
       const mark = form.querySelectorAll(".steps li")[i];
@@ -176,7 +262,9 @@ export function bindForm(form) {
     send.hidden = !next.hidden;
     if (focus)
       steps[step]
-        .querySelector("input:not(:disabled),select:not(:disabled),textarea")
+        .querySelector(
+          "input:not(:disabled),select:not(:disabled),textarea,.proof-page",
+        )
         ?.focus();
   };
   if (steps.length) {

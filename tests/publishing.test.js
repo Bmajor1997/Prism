@@ -638,3 +638,69 @@ test("the upload route requires sign-in, the switch and the same origin", async 
   const saved = await (await post(signed)).json();
   assert.deepEqual(readdirSync(join(dir, "publish", "legacy")), [saved.file]);
 });
+
+test("the queue explains each state and offers only what is safe", async (t) => {
+  const { db, schedule, row } = await connected("youtube", t);
+  const look = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    );
+  const stage = (v, name) =>
+    v.visuals[0].stages.find((s) => s.name === name).items;
+  const before = look();
+  assert.equal(stage(before, "Ready to publish").length, 1);
+  assert.ok(before.forms.some((f) => f.key === "publish-schedule"));
+  await schedule();
+  const waiting = look();
+  assert.deepEqual(
+    stage(waiting, "Scheduled")[0].actions.map((a) => a[0]),
+    ["publish-cancel"],
+  );
+  assert.equal(stage(waiting, "Ready to publish").length, 0);
+  assert.ok(!waiting.forms.some((f) => f.key === "publish-schedule"));
+  // An unknown outcome can be recorded and never sent again from here.
+  db.exec("UPDATE publications SET status='unknown',finished=1");
+  const unknown = look();
+  const [item] = stage(unknown, "Needs attention");
+  assert.deepEqual(
+    item.actions.map((a) => a[0]),
+    ["publish-resolve"],
+  );
+  assert.match(item.advice, /never sends it again/);
+  assert.equal(unknown.cards[0][1], 0);
+  db.exec("UPDATE publications SET status='failed'");
+  assert.deepEqual(
+    stage(look(), "Needs attention")[0].actions.map((a) => a[0]),
+    ["publish-schedule"],
+  );
+  assert.ok(row());
+  db.close();
+});
+test("a connected account never claims that its application is approved", async (t) => {
+  const { db } = await connected("youtube", t);
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "publishing", month: "2026-03", product: "a" }),
+    Date.now(),
+    { publishing: true, base: "x" },
+  );
+  const { items } = v.visuals.find((b) => b.type === "sources");
+  assert.deepEqual(items.map((i) => i.status[0]).sort(), [
+    "Connected",
+    "Not connected",
+    "Not connected",
+  ]);
+  const own = items.find((i) => i.status[0] === "Connected");
+  assert.deepEqual(own.facts[1], [
+    "Application approval",
+    "Check on the platform",
+  ]);
+  db.close();
+});

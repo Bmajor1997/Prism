@@ -101,7 +101,7 @@ export async function sweepVideos(db, folder, now = Date.now()) {
 }
 
 // ---- Owner decisions
-const privacy = {
+export const privacy = {
   youtube: ["private", "unlisted", "public"],
   instagram: ["public"],
   tiktok: [

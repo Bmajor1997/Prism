@@ -10,6 +10,7 @@ import {
 } from "./charts.js";
 import { act, ago, cell, missing, show } from "./format.js";
 import { campaigns, signals, sources, timeline } from "./boards.js";
+import { emails, flow, proof, queue } from "./outbox.js";
 import { simulator } from "./simulator.js";
 export { act };
 
@@ -148,13 +149,18 @@ const types = {
   goals: (b) => goals(b) + (b.compact || !b.items.length ? "" : goalKey),
   list,
   article,
-  facts: (b) => `<h4>${esc(b.title)}</h4>${facts(b.rows)}`,
+  facts: (b) =>
+    `<h4>${esc(b.title)}</h4>${b.note ? `<p>${esc(b.note)}</p>` : ""}${facts(b.rows)}`,
   simulator,
   pairs,
   sources,
   signals,
   timeline,
   campaigns,
+  emails,
+  flow,
+  proof,
+  queue,
 };
 export const block = (b, table) =>
   `<section class="block block-${b.type}${b.half ? " half" : ""}">${types[b.type](b, table)}</section>`;

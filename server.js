@@ -734,6 +734,11 @@ const server = http.createServer(async (req, res) => {
                 "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
               )
               .all(),
+            publications: db
+              .prepare(
+                "SELECT p.id,p.product,p.content,p.title,p.status,p.due,p.finished,a.platform FROM publications p JOIN social_accounts a ON a.id=p.account ORDER BY p.due",
+              )
+              .all(),
             integrations: db
               .prepare(
                 "SELECT i.product,i.repository,i.refresh_minutes,i.last_attempt,i.last_sync,i.error,b.account,b.resource FROM integrations i LEFT JOIN repository_bindings b USING(product)",
@@ -1120,6 +1125,8 @@ const server = http.createServer(async (req, res) => {
       "/simulate.js": "simulate.js",
       "/boards.js": "boards.js",
       "/links.js": "links.js",
+      "/outbox.js": "outbox.js",
+      "/calendar.js": "calendar.js",
       "/freshness.js": "freshness.js",
       "/simulator.js": "simulator.js",
       "/handoff.js": "handoff.js",

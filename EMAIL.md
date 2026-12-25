@@ -21,6 +21,8 @@ Only subscribed contacts with recorded consent are eligible. Consent and suppres
 
 Unanswered requests retry with the same idempotency key for up to 23 hours, then are marked unknown and not sent again. A refused message, such as over a quota, waits and is tried again. One-time email not sent within seven days of its start time is closed.
 
+The Email marketing tab has six parts: Campaigns, Automations, Audiences, Templates, Delivery and Sender. Preparing and approving each go step by step. The owner types the recipient number, and Prism never fills it in. Previews are text only, so a message cannot run or load anything in Prism. Accepted by Resend, confirmed delivered, failed and unknown are always counted separately.
+
 ## Suppression and removal
 
 Unsubscribes, permanent bounces and complaints stop all later email for that product. New explicit consent can lift an unsubscribe, but not a bounce or complaint. A bounce or complaint also replaces an earlier unsubscribe. Removing a contact deletes the address and history and keeps only one-way digests, so unsubscribe links in earlier emails still work.

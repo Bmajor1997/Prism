@@ -686,8 +686,277 @@ figcaption p,
 .rows li > div > p {
   margin: 4px 0 0;
 }
-.boards .quiet {
+.boards .quiet,
+.flow .quiet {
   border-color: var(--quiet);
+}
+/* Messages exactly as text, in a page that can be made narrow */
+.proof {
+  display: grid;
+  gap: var(--sm);
+  margin-top: var(--md);
+}
+.proof-page {
+  background: var(--surface);
+  border: var(--edge);
+  border-radius: var(--soft);
+  padding: var(--lg);
+  max-height: 340px;
+  overflow: auto;
+}
+.proof.is-narrow .proof-page {
+  max-width: 340px;
+}
+.proof-page p {
+  margin: 0;
+}
+.proof-from,
+.proof-foot {
+  color: var(--sub);
+  font-size: var(--type-support);
+}
+.proof-subject {
+  font-weight: var(--semibold);
+  padding-block: 4px var(--md);
+  border-bottom: var(--edge);
+}
+.proof-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-block: var(--md);
+}
+.proof-line {
+  overflow-wrap: anywhere;
+}
+/* A sequence runs from its trigger to its last message */
+.flow {
+  list-style: none;
+  margin: var(--lg) 0 0;
+  padding: 0;
+  max-width: 720px;
+}
+.flow > li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 var(--lg) 28px;
+}
+.flow > li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--s0);
+}
+.flow > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 20px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--track);
+}
+.flow-wait {
+  margin: 0 0 var(--sm);
+  color: var(--sub);
+}
+.flow-step {
+  background: var(--high);
+  border-radius: var(--soft);
+  padding: var(--lg);
+  display: grid;
+  gap: var(--sm);
+}
+.flow-step > p {
+  margin: 0;
+}
+/* The queue is counted first, then listed by what it needs */
+.stages {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--sm);
+  margin: var(--lg) 0;
+  padding: 0;
+}
+.stages li {
+  margin: 0;
+  padding: var(--md);
+  background: var(--high);
+  border-radius: var(--soft);
+  display: grid;
+  gap: 2px;
+}
+.stages span {
+  color: var(--sub);
+  font-size: var(--type-support);
+}
+.stages strong {
+  font-size: 1.5rem;
+}
+.stage {
+  margin-top: var(--xl);
+}
+.stage .boards {
+  margin-top: var(--sm);
+}
+.stage .queue-problem {
+  color: var(--text);
+}
+.working {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+.working i {
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--s0);
+  animation: working 1.6s ease-in-out infinite alternate;
+}
+@keyframes working {
+  to {
+    transform: translateX(186%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working i {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+.form-panel,
+.video-field,
+.upload {
+  grid-column: 1 / -1;
+}
+.form-panel .proof {
+  margin: 0;
+}
+.video-preview video {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: var(--soft);
+  background: #000;
+}
+.upload progress {
+  width: 100%;
+  accent-color: var(--s0);
+}
+.upload p {
+  margin: 0;
+  color: var(--sub);
+}
+/* The month plan */
+.plan-days,
+.plan {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.plan-days {
+  color: var(--sub);
+  font-size: var(--type-support);
+  margin-top: var(--md);
+}
+.plan {
+  list-style: none;
+  margin: 4px 0 var(--xl);
+  padding: 0;
+}
+.plan > li {
+  margin: 0;
+  min-height: 84px;
+  padding: 6px;
+  border-radius: var(--soft);
+  background: var(--high);
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.plan > li[data-empty] {
+  background: none;
+  border: var(--edge);
+}
+.plan time {
+  color: var(--sub);
+  font-size: var(--type-support);
+}
+.plan time span {
+  display: none;
+}
+.plan > .from-1 {
+  grid-column-start: 2;
+}
+.plan > .from-2 {
+  grid-column-start: 3;
+}
+.plan > .from-3 {
+  grid-column-start: 4;
+}
+.plan > .from-4 {
+  grid-column-start: 5;
+}
+.plan > .from-5 {
+  grid-column-start: 6;
+}
+.plan > .from-6 {
+  grid-column-start: 7;
+}
+.plan-entry {
+  display: grid;
+  gap: 1px;
+  padding: 4px 6px;
+  border-left: 3px solid var(--track);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  font-size: var(--type-support);
+}
+.plan-entry:hover b {
+  text-decoration: underline;
+}
+.plan-entry small {
+  color: var(--sub);
+}
+.plan-entry.is-good {
+  border-color: var(--mint);
+}
+.plan-entry.is-bad {
+  border-color: var(--coral);
+}
+.plan-entry.is-warn {
+  border-color: var(--amber);
+}
+.plan-entry.is-accent {
+  border-color: var(--s0);
+}
+.content-item.is-filtered {
+  display: none;
+}
+@media (max-width: 760px) {
+  .plan-days,
+  .plan > li[data-empty] {
+    display: none;
+  }
+  .plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plan > li {
+    min-height: 0;
+    grid-column: auto;
+  }
+  .plan time span {
+    display: inline;
+  }
 }
 .insight-dialog .mapping legend {
   position: static;
@@ -1124,6 +1393,7 @@ body.dark .goal .track {
 .insight-dialog .dialog-actions,
 .insight-dialog form > [role="alert"],
 .insight-dialog .steps {
+  margin-top: var(--sm);
   grid-column: 1 / -1;
 }
 .insight-dialog small {
