@@ -200,6 +200,7 @@ if (globalThis.document)
     ["pointerdown", true],
     ["pointerup", false],
     ["pointercancel", false],
+    ["keydown", false],
   ])
     addEventListener(name, () => (pressed = down), true);
 // Loads each visible report once per workspace render. A changed selection
@@ -385,7 +386,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         };
         filters.addEventListener("focusout", (e) => {
           if (redrawing || !typed(e) || !unsent(e.target)) return;
-          // A press that ends the search must still reach its button.
+          // A press that ends the search must still reach its button. A release
+          // outside the page is never reported, so the wait has a limit.
           if (pressed)
             addEventListener(
               "pointerup",
@@ -394,7 +396,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
                 once: true,
               },
             );
-          else setTimeout(leave, 0, e.target);
+          setTimeout(leave, pressed ? 1000 : 0, e.target);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))

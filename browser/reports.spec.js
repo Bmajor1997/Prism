@@ -810,6 +810,14 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   const again = page.waitForRequest(/q=person2/);
   await search.blur();
   await again;
+  // So is one left after a press whose release the page never saw.
+  await expect(panel.locator(".people > li").first()).toContainText("person2");
+  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown")));
+  await search.fill("person4@");
+  await search.blur();
+  await expect(panel.locator(".people > li")).toContainText([
+    "person4@example.com",
+  ]);
 });
 
 test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {
