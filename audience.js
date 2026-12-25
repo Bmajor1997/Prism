@@ -59,16 +59,24 @@ function insertContact(db, v) {
 }
 // Text in the consent column can also say that somebody refused or left.
 const refusal =
-  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|(no|not|never|without)\b.*)$/i;
+  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|non ?(subscri|confirm|consent|opt).*|(no|not|non|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
 const departure =
-  /^(unsubscribe|opt(ed)?[ -]?out|withdr[ae]w|revoked|removed|complained|bounced)/i;
+  /^(unsubscribe|opt(ed)? ?out|withdr[ae]w|revoked|removed|complained|bounced|(cleaned|suppressed|blocked|abuse|spam( complaint)?)$)/i;
 // An import adds people and applies opt-outs. It never adds consent to a
 // person who is already on record.
 export function importContacts(db, v, { preview } = {}) {
   const rows = parseCSV(v.csv, ["email", "consent"]);
   const results = importRows(db, rows, { preview }, (r) => {
+    // Mailing tools write NEVER_SUBSCRIBED and opted-out for the same words.
     const consent = r.consent.trim(),
-      leaving = departure.test(consent);
+      // "Non-profit" describes a list and is no answer by itself.
+      // What stays unclear is read as no consent.
+      words = consent
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\s_-]+/g, " ")
+        .trim()
+        .replace(/^non ?profits?\b[^\p{L}\p{N}]*/iu, ""),
+      leaving = departure.test(words);
     const known = db
       .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")
       .get(v.product, r.email.trim().toLowerCase());
@@ -81,7 +89,7 @@ export function importContacts(db, v, { preview } = {}) {
         detail: left ? "Opts out" : "Stays " + known.status,
       };
     }
-    const agreed = !!consent && !leaving && !refusal.test(consent);
+    const agreed = !!words && !leaving && !refusal.test(words);
     const status = leaving ? "unsubscribed" : agreed ? "subscribed" : "pending";
     insertContact(db, {
       product: v.product,

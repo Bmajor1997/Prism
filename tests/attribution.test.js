@@ -316,3 +316,83 @@ test("paid visits stay apart and one source answers for conversions", () => {
   assert.equal(channelResults(db, "a", month)[0].rate, null);
   db.close();
 });
+
+test("trends keep sources and evidence apart and leave empty months empty", () => {
+  const { db } = setup();
+  importAds(db, {
+    product: "a",
+    channel: "Google",
+    csv: "date,campaign,spend,conversions\n2026-01-05,spring-launch,10.00,7",
+  });
+  acquisition(db, [["news", "email", "spring-launch", "", 50, 4]]);
+  acquisitionGoal(db, undefined, [
+    ["news", "email", "spring-launch", "", 50, 4],
+  ]);
+  const look = (extra) =>
+    readView(
+      db,
+      new URLSearchParams({ name: "marketing", month, product: "a", ...extra }),
+    );
+  const trend = (v, title) => v.visuals.find((b) => b.title === title);
+  const over = trend(look(), "Conversions over time");
+  assert.deepEqual(
+    over.series.map((s) => [s.name, s.values.slice(-3)]),
+    [
+      ["Advertising report", [7, null, null]],
+      ["PostHog first touch", [null, null, 4]],
+    ],
+  );
+  assert.match(over.note, /cannot be compared/);
+  const cost = trend(look(), "Cost by campaign");
+  assert.deepEqual(cost.series[0].values.slice(-3), [1000, null, null]);
+  assert.equal(cost.series.length, 1, "a campaign without cost has no line");
+  const people = look({ measure: "people_posthog" });
+  assert.deepEqual(
+    trend(
+      people,
+      "People · PostHog first touch by campaign",
+    ).series[0].values.slice(-2),
+    [null, 50],
+  );
+  // Nothing is offered that no month can answer.
+  const [measure] = people.filters.fields;
+  assert.ok(!measure.options.some(([k]) => k === "direct"));
+  assert.equal(
+    look({ measure: "direct" }).filters.fields[0].value,
+    "cost",
+    "an unknown measure falls back",
+  );
+  db.close();
+});
+
+test("a refund in a later month lowers the campaign's confirmed revenue", () => {
+  const { db, one } = setup();
+  const add = (type, date) =>
+    addRecord(db, {
+      product: "a",
+      type,
+      amount: "500",
+      date,
+      campaign: one,
+    });
+  add("revenue:subscription", "2026-02-05");
+  add("expense:refunds", "2026-03-05");
+  const v = readView(
+    db,
+    new URLSearchParams({
+      name: "marketing",
+      month,
+      product: "a",
+      measure: "direct",
+    }),
+  );
+  const [line] = v.visuals.find((b) =>
+    /^Revenue.* by campaign$/.test(b.title),
+  ).series;
+  assert.deepEqual(line.values.slice(-2), [50000, -50000]);
+  assert.equal(line.values.at(-3), null);
+  // The month itself has no confirmed sale, so an estimate would still show.
+  const now = campaignResults(db, "a", month).rows.find((c) => c.id === one);
+  assert.equal(now.direct, null);
+  db.close();
+});

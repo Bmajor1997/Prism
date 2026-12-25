@@ -1,6 +1,7 @@
 import {
   addLink,
   campaignFromTemplate,
+  campaignHistory,
   campaignResults,
   channelResults,
   saveNote,
@@ -38,8 +39,160 @@ const evidence = (r) => {
     : { ...base, type: "split", parts };
 };
 const providers = ["posthog", "posthogEU", "googleAnalytics"];
+// Each source counts something else, so each is a line of its own.
+function conversionTrend(months) {
+  const sources = [
+    ...new Set(
+      months.flatMap((m) =>
+        m.rows
+          .filter((c) => c.conversions !== null)
+          .map((c) => c.conversionSource),
+      ),
+    ),
+  ];
+  return {
+    type: "trend",
+    half: true,
+    title: "Conversions over time",
+    note:
+      "All campaigns, from saved reports. A month without a report is left empty." +
+      (sources.length > 1
+        ? " The source changed, so the lines cannot be compared with each other."
+        : ""),
+    labels: months.map((m) => m.month),
+    series: sources.map((source) => ({
+      name: source,
+      values: months.map((m) =>
+        m.rows.some((c) => c.conversionSource === source)
+          ? m.rows.reduce(
+              (n, c) =>
+                n + (c.conversionSource === source ? (c.conversions ?? 0) : 0),
+              0,
+            )
+          : null,
+      ),
+    })),
+    unit: "n",
+    empty:
+      "No campaign has reported conversions in the last twelve months. Connect an analytics source or import an advertising report.",
+  };
+}
+// Measures that must not share a line: records and estimates, and people
+// or conversions that different sources counted.
+const measures = {
+  cost: [
+    "Cost",
+    "usd",
+    (c) => c.spend || null,
+    "Marketing expenses that name the campaign.",
+  ],
+  direct: [
+    "Revenue confirmed by records",
+    "usd",
+    (c) => c.confirmed,
+    "Only entries that name the campaign, less refunds.",
+  ],
+  estimated: [
+    "Estimated revenue",
+    "usd",
+    (c) => c.estimated,
+    "A share of first payments. It does not prove that a campaign caused a sale.",
+  ],
+  ...Object.fromEntries(
+    [
+      ["posthog", "PostHog first touch"],
+      ["google", "Google Analytics sessions"],
+    ].map(([key, source]) => [
+      "people_" + key,
+      [
+        "People · " + source,
+        "n",
+        (c) => (c.peopleSource === source ? c.people : null),
+        "Only months in which this source reported.",
+      ],
+    ]),
+  ),
+  ...Object.fromEntries(
+    [
+      ["posthog", "PostHog first touch"],
+      ["google", "Google Analytics sessions"],
+      ["ads", "Advertising report"],
+    ].map(([key, source]) => [
+      "conversions_" + key,
+      [
+        "Conversions · " + source,
+        "n",
+        (c) => (c.conversionSource === source ? c.conversions : null),
+        "Only months in which this source reported.",
+      ],
+    ]),
+  ),
+};
+function campaignTrend(months, query) {
+  const known = Object.keys(measures).filter((k) =>
+    months.some((m) => m.rows.some((c) => measures[k][2](c) !== null)),
+  );
+  const chosen = known.includes(query.get("measure"))
+    ? query.get("measure")
+    : (known[0] ?? "cost");
+  const [name, unit, read, note] = measures[chosen];
+  const campaigns = months.at(-1).rows;
+  const only = campaigns.find((c) => c.id === query.get("campaign"))?.id ?? "";
+  const lines = campaigns
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      values: months.map((m) => read(m.rows.find((r) => r.id === c.id))),
+    }))
+    .filter((l) => l.values.some((v) => v !== null))
+    .map((l) => ({ ...l, sum: l.values.reduce((n, v) => n + (v ?? 0), 0) }))
+    .sort((a, b) => b.sum - a.sum);
+  const shown = only ? lines.filter((l) => l.id === only) : lines.slice(0, 3);
+  return {
+    filters: known.length && {
+      group: groups[1],
+      fields: [
+        field("measure", "Measure over time", "select", {
+          options: known.map((k) => [k, measures[k][0]]),
+          value: chosen,
+        }),
+        field("campaign", "Campaign", "select", {
+          required: false,
+          options: [
+            ["", lines.length > 3 ? "Three largest" : "All campaigns"],
+            ...campaigns.map((c) => [c.id, c.name]),
+          ],
+          value: only,
+        }),
+      ],
+    },
+    chart: {
+      type: "trend",
+      group: groups[1],
+      title: name + " by campaign",
+      note:
+        note +
+        " Empty months have no record." +
+        (!only && lines.length > 3
+          ? ` The three largest of ${lines.length} are drawn, and the table lists all.`
+          : ""),
+      labels: months.map((m) => m.month),
+      series: shown.map((l) => ({ name: l.name, values: l.values })),
+      unit,
+      empty: only
+        ? "This campaign has no record of this measure in the last twelve months."
+        : "No campaign has a cost, visitors or conversions in the last twelve months.",
+    },
+    table: lines.length && {
+      group: groups[1],
+      title: name + " by campaign and month",
+      columns: [["Campaign"], ...months.map((m) => [m.month, unit])],
+      rows: lines.map((l) => [l.name, ...l.values]),
+    },
+  };
+}
 const groups = ["Overview", "Campaigns", "Channels", "Tracked links"];
-export function marketingView(db, { month, product, now }) {
+export function marketingView(db, { month, product, now, query }) {
   if (!product) {
     const rows = products(db).map((p) => [p, campaignResults(db, p.id, month)]);
     const total = (key) =>
@@ -136,7 +289,10 @@ export function marketingView(db, { month, product, now }) {
       ],
     };
   }
-  const r = campaignResults(db, product, month);
+  const history = profitHistory(db, month, product),
+    months = campaignHistory(db, product, history),
+    r = months.at(-1);
+  const over = campaignTrend(months, query);
   const channels = channelResults(db, product, month);
   const links = db
     .prepare(
@@ -150,7 +306,6 @@ export function marketingView(db, { month, product, now }) {
     .all(product);
   const options = r.rows.map((c) => [c.id, c.name]);
   const hidden = { name: "product", type: "hidden", value: product };
-  const history = profitHistory(db, month, product);
   const attributed =
     r.direct === null && r.estimated === null
       ? null
@@ -176,6 +331,7 @@ export function marketingView(db, { month, product, now }) {
   const measured = channels.filter((c) => c.people !== null);
   return {
     groups,
+    ...(over.filters && { filters: over.filters }),
     visuals: [
       {
         type: "trend",
@@ -193,9 +349,12 @@ export function marketingView(db, { month, product, now }) {
         unit: "usd",
         empty: "No marketing expenses are recorded.",
       },
+      conversionTrend(months),
       evidence(r),
       status.length &&
         sourceBlock(status, groups[0], "Where campaign visits come from"),
+      // First in its part, so the choices above it stay beside it.
+      r.rows.length && over.chart,
       {
         type: "campaigns",
         group: groups[1],
@@ -372,6 +531,7 @@ export function marketingView(db, { month, product, now }) {
           c.profit,
         ]),
       },
+      over.table,
       {
         group: groups[2],
         title: "Channel comparison",

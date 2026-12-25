@@ -241,7 +241,7 @@ export function audience(db, product) {
   );
   const people = db
     .prepare(
-      "SELECT id,email,tags,status FROM audience_contacts WHERE product=?",
+      "SELECT id,email,name,tags,status,created FROM audience_contacts WHERE product=?",
     )
     .all(product)
     .map((c) => {
@@ -249,6 +249,7 @@ export function audience(db, product) {
         reason = blocked.get(key);
       blocked.delete(key);
       return {
+        ...c,
         tags: c.tags.split(",").filter(Boolean),
         state: ["bounced", "complained"].includes(reason)
           ? reason

@@ -331,11 +331,35 @@ export async function socialAccess(db, vault, account, request, signal, now) {
   try {
     data = await renewal(account, grant, request, signal);
   } catch (e) {
-    if (!(e instanceof SocialFailure) || ![400, 401, 403].includes(e.status))
-      throw e;
-    db.prepare(
-      "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
-    ).run(account.id, account.credential);
+    const left = grant.expires - now;
+    const instagram = account.platform === "instagram";
+    const refused =
+      e instanceof SocialFailure && [400, 401, 403].includes(e.status);
+    // One refused early renewal proves nothing, so ask whether the saved access
+    // still works. It is tried again every hour, until the last day.
+    const works =
+      left > 60000 &&
+      (!refused ||
+        (instagram &&
+          (await call(
+            request,
+            "https://graph.instagram.com/v23.0/me?fields=user_id",
+            bearer(grant.access),
+            signal,
+          ).then(
+            () => true,
+            (e) =>
+              !(e instanceof SocialFailure) ||
+              ![400, 401, 403].includes(e.status),
+          ))));
+    // A run that is being stopped has learned nothing about the access.
+    signal.throwIfAborted();
+    if (refused && (!works || left < 86400000))
+      db.prepare(
+        "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
+      ).run(account.id, account.credential);
+    if (works) return grant.access;
+    if (!refused) throw e;
     throw new SocialFailure(
       "Access to this account has ended. Reconnect it, then publish again.",
       e.status,

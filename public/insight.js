@@ -192,6 +192,42 @@ function bindTable(table, spec) {
     };
 }
 
+// A touch ends before focus moves and a mouse press after it, so this is known
+// for certain instead of guessed.
+let pressed = false;
+if (globalThis.document) {
+  for (const [name, down] of [
+    ["pointerdown", true],
+    ["pointerup", false],
+    ["pointercancel", false],
+  ])
+    addEventListener(name, () => (pressed = down), true);
+  // Nobody types or tabs in the middle of a press, so an earlier one is over.
+  addEventListener("input", () => (pressed = false), true);
+  addEventListener(
+    "keydown",
+    (e) => e.key === "Tab" && (pressed = false),
+    true,
+  );
+}
+// Runs once when the current press ends. A release outside the page is never
+// reported, so movement with no button held counts too.
+function released(run) {
+  const wait = new AbortController();
+  for (const name of ["pointerup", "pointercancel", "pointermove"])
+    addEventListener(
+      name,
+      (e) => {
+        if (name === "pointermove" && e.buttons) return;
+        wait.abort();
+        pressed = false;
+        setTimeout(run);
+      },
+      { signal: wait.signal },
+    );
+}
+// Names a form, so that a draft finds it again in a newer report.
+const mark = (f) => JSON.stringify([f.key, f.action, f.title]);
 // Loads each visible report once per workspace render. A changed selection
 // replaces the panel, so late responses never reach another context.
 export function mount(root, { api, product, month, reload, status, chosen }) {
@@ -201,12 +237,23 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     const output = panel.querySelector(".insight-output");
     let params = {},
       latest = 0,
+      shown = {},
+      wanted = false,
+      outdated = false,
+      requested = null,
+      applied = 0,
       drawn = false,
+      redrawing = false,
       jump = false;
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
-    const open = async (extra = {}, strict = false) => {
-      const before = params;
+    const load = async (extra, strict, gentle) => {
+      if (gentle) {
+        // A refresh nobody asked for waits for a report that somebody did. A
+        // still newer request brings the latest by itself.
+        if (wanted) await requested;
+        if (wanted || !output.isConnected) return;
+      } else wanted = true;
       params = { ...params, ...extra };
       jump = "id" in extra;
       const turn = ++latest;
@@ -221,10 +268,24 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               ...params,
             }),
         );
-        if (output.isConnected && turn === latest) bind(view);
+        // Someone who is filling in a form keeps it. The new figures follow.
+        const busy = !strict && output.querySelector("dialog[open]");
+        if (busy) output.removeAttribute("aria-busy");
+        if (busy)
+          await new Promise((done) =>
+            busy.addEventListener("close", done, { once: true }),
+          );
+        // It also leaves a draft alone, unless the text on screen is outdated.
+        if (!wanted && !outdated && output.querySelector("dialog[data-plain]"))
+          return;
+        if (!output.isConnected || turn !== latest) return;
+        if (gentle) returning = gentle;
+        bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
-        params = before;
+        // The selection goes back to the report that is on screen.
+        params = shown;
+        wanted = false;
         if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
@@ -236,7 +297,26 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (turn === latest) output.removeAttribute("aria-busy");
       }
     };
+    const open = (extra = {}, strict = false, gentle = null) => {
+      const turn = load(extra, strict, gentle);
+      if (!gentle) requested = turn.catch(() => {});
+      return turn;
+    };
     output.refresh = open;
+    // Whether a field holds something that the report was not asked for.
+    const unsent = (field) =>
+      field.value !== (params[field.name] ?? field.defaultValue);
+    // A report can have several pagers. Focus stays with the one in use.
+    const pagers = (used) => {
+      const names = (b) => Object.keys(JSON.parse(b.dataset.load)).join();
+      return [...output.querySelectorAll(".pager button:not(:disabled)")]
+        .filter((b) => !used.dataset.load || names(b) === names(used))
+        .sort(
+          (a, b) =>
+            (b.textContent === used.textContent) -
+            (a.textContent === used.textContent),
+        );
+    };
     const bind = (view) => {
       const active = output.querySelector(
         "[data-filters]:focus-within, [data-load]:focus",
@@ -248,26 +328,60 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (jump && view.group) places.set(key, view.group);
       const place = places.get(key) ?? view.groups?.[0];
       drawn = true;
+      // Text that is still being typed moves to the new field with its cursor.
+      const typing = active?.matches("[type=date],[type=search]") && {
+        text: !active.validity.badInput && unsent(active) ? active.value : null,
+        from: active.selectionStart,
+        to: active.selectionEnd,
+      };
+      // Then the drafts move to the same forms of the new report.
+      const drafts = outdated
+        ? [...output.querySelectorAll("dialog[data-plain]")]
+        : [];
+      redrawing = true;
       output.innerHTML = draw(view, place);
+      redrawing = false;
+      for (const draft of drafts) {
+        const i = view.forms.findIndex((f) => mark(f) === draft.dataset.mark);
+        if (i < 0) continue;
+        draft.dataset.formIndex = i;
+        output.append(draft);
+      }
+      // The server may tidy a value, so what it drew is what was asked for.
+      for (const field of output.querySelectorAll("[data-filters] [name]"))
+        if (Object.hasOwn(params, field.name)) params[field.name] = field.value;
+      shown = params;
+      wanted = false;
+      outdated = false;
       if (active)
         (
           (active.name &&
             output.querySelector(`[data-filters] [name="${active.name}"]`)) ||
-          output.querySelector(
-            ".pager button:not(:disabled), article.report h4",
-          )
+          pagers(active)[0] ||
+          output.querySelector("article.report h4")
         )?.focus();
+      if (typing) {
+        const field = document.activeElement;
+        if (field.name === active.name) {
+          if (typing.text !== null) field.value = typing.text;
+          if (field.type === "search")
+            field.setSelectionRange(typing.from, typing.to);
+        }
+      }
       if (returning?.key === key) {
         const { act, preset } = returning;
         returning = null;
-        const again = [...output.querySelectorAll("[data-act]")].find(
-          (b) => b.dataset.act === act && b.dataset.preset === preset,
-        );
-        const heading = panel.querySelector("h3");
-        heading.tabIndex = -1;
-        (again?.checkVisibility() ? again : heading).focus({
-          preventScroll: true,
-        });
+        // Someone who already went on to a filter or page stays there.
+        if (!active) {
+          const again = [...output.querySelectorAll("[data-act]")].find(
+            (b) => b.dataset.act === act && b.dataset.preset === preset,
+          );
+          const heading = panel.querySelector("h3");
+          heading.tabIndex = -1;
+          (again?.checkVisibility() ? again : heading).focus({
+            preventScroll: true,
+          });
+        }
       }
       bindCharts(output);
       bindSimulator(output);
@@ -290,11 +404,15 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const filters = output.querySelector("[data-filters]");
       if (filters) {
         // A new filter starts again at the first page.
-        const apply = () =>
-          open({
+        const apply = () => {
+          applied++;
+          return open({
             ...view.filters.reset,
             ...Object.fromEntries(new FormData(filters)),
           });
+        };
+        // Leaving a field comes late, so another filter may have sent its text.
+        const leave = (field) => unsent(field) && apply();
         filters.onsubmit = (e) => {
           e.preventDefault();
           apply();
@@ -308,8 +426,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           apply();
         };
         filters.addEventListener("focusout", (e) => {
-          if (typed(e) && e.target.value !== e.target.defaultValue)
-            setTimeout(apply);
+          if (redrawing || !typed(e) || !unsent(e.target)) return;
+          // A press that ends the search must still reach its button.
+          const turn = applied;
+          // Filters applied since then win over a search that waited.
+          const run = () => turn === applied && leave(e.target);
+          if (pressed) released(run);
+          else setTimeout(run);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))
@@ -376,13 +499,16 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         );
         if (view.forms[i].direct) return send(view.forms[i]);
         const given = Object.keys(preset).length;
-        let dialog = output.querySelector(`dialog[data-form-index="${i}"]`);
+        let dialog = output.querySelector(
+          `dialog[data-form-index="${i}"]${given ? ":not([data-plain])" : "[data-plain]"}`,
+        );
         // What someone typed is still there when they open the same form again.
-        if (dialog?.dataset.plain && !given) return dialog.showModal();
+        if (dialog && !given) return dialog.showModal();
         dialog?.remove();
         const spec = {
           ...view.forms[i],
           title: preset.title ?? view.forms[i].title,
+          submit: preset.submit ?? view.forms[i].submit,
           fields: view.forms[i].fields.map((f) =>
             Object.hasOwn(preset, f.name)
               ? {
@@ -397,7 +523,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         dialog.className =
           "insight-dialog" + (spec.import || spec.wide ? " wide-dialog" : "");
         dialog.dataset.formIndex = i;
-        if (!given) dialog.dataset.plain = "true";
+        if (!given) {
+          dialog.dataset.plain = "true";
+          dialog.dataset.mark = mark(view.forms[i]);
+        }
         dialog.setAttribute("aria-label", spec.title);
         dialog.innerHTML = drawForm(spec);
         output.append(dialog);
@@ -502,6 +631,27 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
+            // A refused row may be out of date, so closing brings the latest,
+            // unless that would erase what is written in another form.
+            const again = {
+              key: panel.dataset.insight,
+              ...used,
+              params,
+            };
+            const changed = /has changed/.test(e.message);
+            if (!dialog.dataset.plain || changed)
+              dialog.onclose = () => {
+                if (!output.isConnected) return;
+                // This form shows the old text, so it is not kept as a draft.
+                if (changed) {
+                  delete dialog.dataset.plain;
+                  outdated = true;
+                }
+                returning = again;
+                open({}, false, again).finally(() => {
+                  if (returning === again) returning = null;
+                });
+              };
           } finally {
             // A newer attempt may already be using the form.
             if (!attempt.signal.aborted) {

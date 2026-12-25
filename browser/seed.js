@@ -508,6 +508,7 @@ function marketing(db, now, month) {
     ["How sharing works", "instagram", "scheduled"],
     ["A quieter inbox", "instagram", "approved"],
     ["Search that listens", "youtube", "approved"],
+    ["Notes on the train", "tiktok", "review"],
   ].forEach(([title, platform, status], i) =>
     add.run(
       "content" + i,

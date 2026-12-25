@@ -36,7 +36,7 @@ import {
   tally,
   unsubscribe,
 } from "../email.js";
-import { readView } from "../views.js";
+import { actions, readView } from "../views.js";
 const vault = "b".repeat(64);
 const options = { enabled: true, origin: "https://prism.example", vault };
 const day = 86400000;
@@ -839,5 +839,118 @@ test("approval still needs the exact number, and only for a one-time email", () 
       approveEmail(db, { product: "a", id: once, confirm: "send" }, options),
     /current number of recipients: 2/,
   );
+  db.close();
+});
+
+test("contacts are searched, filtered and paged with the reason for each", () => {
+  const { db } = setup({ people: 59 });
+  const look = (extra = {}, product = "a") =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "contacts",
+        month: "2026-03",
+        product,
+        ...extra,
+      }),
+      Date.now(),
+      { options, tenant: null },
+    );
+  const people = (v) => v.visuals[0].items;
+  const [one, two] = db.prepare("SELECT * FROM audience_contacts").all();
+  suppress(db, "a", one.email, "complained");
+  suppress(db, "a", two.email, "unsubscribed");
+  const all = look();
+  assert.equal(people(all).length, 25);
+  assert.equal(all.visuals[0].pager.pages, 3);
+  assert.equal(people(look({ contacts: 3 })).length, 10);
+  assert.deepEqual(
+    all.cards.map((c) => c[1]),
+    [57, 1, 0, 2],
+  );
+  const found = people(look({ q: one.email.toUpperCase() }));
+  assert.deepEqual(
+    found.map((c) => c.status[0]),
+    ["Spam complaint"],
+  );
+  assert.equal(people(look({ state: "blocked" })).length, 2);
+  assert.equal(people(look({ state: "suppressed" })).length, 1);
+  assert.equal(people(look({ q: "%" })).length, 0, "no wildcard");
+  // Consent recorded here lifts an unsubscribe and never a complaint.
+  for (const c of [one, two])
+    actions["contact-consent"](db, {
+      product: "a",
+      id: c.id,
+      status: "subscribed",
+      source: "Signed form",
+    });
+  assert.deepEqual(
+    look().cards.map((c) => c[1]),
+    [58, 1, 0, 1],
+  );
+  assert.throws(
+    () =>
+      actions["contact-consent"](db, {
+        product: "a",
+        id: one.id,
+        status: "subscribed",
+        source: "",
+      }),
+    /./,
+  );
+  assert.equal(people(look({}, "")).length, 25);
+  db.close();
+});
+
+test("status words from mailing tools never become consent", () => {
+  const { db } = setup({ people: 0 });
+  const words = {
+    NEVER_SUBSCRIBED: "pending",
+    not_subscribed: "pending",
+    nonsubscribed: "pending",
+    "Non-subscribed": "pending",
+    unconfirmed: "pending",
+    "---": "pending",
+    "do not email": "pending",
+    opted_out: "unsubscribed",
+    "Opted-Out": "unsubscribed",
+    cleaned: "unsubscribed",
+    "Signup form 2026-01-04": "subscribed",
+    "Notice at the shop, signed": "subscribed",
+    "Spam-free newsletter form": "subscribed",
+    "Non-profit newsletter signup, 2026-03-01": "subscribed",
+    "non consenting": "pending",
+    non: "pending",
+    "Non-member": "pending",
+    "Non-profits newsletter signup": "subscribed",
+    "Non-profit 同意": "subscribed",
+    "Don\u2019t email": "pending",
+    "Don't email": "pending",
+    "Non-profit, not subscribed": "pending",
+    "Nonprofit - declined": "pending",
+    spam: "unsubscribed",
+  };
+  const list = Object.entries(words);
+  importContacts(db, {
+    product: "a",
+    csv:
+      "email,consent\n" +
+      list.map(([w], i) => `x${i}@example.com,"${w}"`).join("\n"),
+  });
+  for (const [i, [word, status]] of list.entries())
+    assert.equal(
+      db
+        .prepare("SELECT status FROM audience_contacts WHERE email=?")
+        .get(`x${i}@example.com`).status,
+      status,
+      word,
+    );
+  // An opt-out in either spelling also reaches a person already on record.
+  importContacts(db, {
+    product: "a",
+    csv: "email,consent\nx10@example.com,opted_out",
+  });
+  assert.equal(audience(db, "a").people.length, 25);
+  assert.equal(eligible(db, "a", "").length, 5);
   db.close();
 });

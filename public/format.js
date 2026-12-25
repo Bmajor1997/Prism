@@ -79,6 +79,12 @@ export const hash = ([, page, section, product, month]) =>
   });
 export const act = (name, preset, text, style = "quiet") =>
   `<button type="button" class="${style}" data-act="${esc(name)}" data-preset="${esc(JSON.stringify(preset))}">${esc(text)}</button>`;
+export const load = (query, text, style = "quiet", attributes = "") =>
+  `<button type="button" class="${style}" data-load="${esc(JSON.stringify(query))}"${attributes}>${esc(text)}</button>`;
+export const pager = (p, title) =>
+  p
+    ? `<nav class="pager" aria-label="${esc(title)} pages">${[-1, 1].map((step) => load({ ...p.with, [p.name]: p.page + step }, step < 0 ? "Previous" : "Next", "quiet", p.page + step < 1 || p.page + step > p.pages ? " disabled" : "")).join(`<span>Page ${p.page} of ${p.pages}</span>`)}</nav>`
+    : "";
 export const cell = (value, unit) =>
   unit === "act"
     ? value

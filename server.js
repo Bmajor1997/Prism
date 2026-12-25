@@ -34,8 +34,6 @@ import {
   moveScene,
 } from "./creative-workflow.js";
 import {
-  addContact,
-  updateConsent,
   saveEmailTemplate,
   updateTemplate,
   templateRevision,
@@ -670,12 +668,6 @@ const server = http.createServer(async (req, res) => {
                 "SELECT id,content,created FROM content_revisions ORDER BY rowid DESC LIMIT 100",
               )
               .all(),
-            contacts: db
-              .prepare("SELECT * FROM audience_contacts ORDER BY created DESC")
-              .all(),
-            consentEvents: db
-              .prepare("SELECT * FROM consent_events ORDER BY created")
-              .all(),
             emailTemplates: db
               .prepare("SELECT * FROM email_templates ORDER BY created DESC")
               .all()
@@ -772,11 +764,12 @@ const server = http.createServer(async (req, res) => {
                     url.pathname,
                   )
                 ? 300000
-                : url.pathname.startsWith("/api/action/")
+                : // Bytes, so that 5,000 characters fit in any script.
+                  /^\/api\/(action\/.*|feedback\/(import|create)|content|content-edit|audience\/(template|edit)|intelligence\/note)$/.test(
+                      url.pathname,
+                    )
                   ? 65536
-                  : url.pathname === "/api/feedback/import"
-                    ? 65536
-                    : 8192,
+                  : 8192,
         );
         const v = JSON.parse(body);
         if (
@@ -878,12 +871,6 @@ const server = http.createServer(async (req, res) => {
           editScene(db, v);
         } else if (url.pathname === "/api/studio/move-scene") {
           moveScene(db, v);
-        } else if (url.pathname === "/api/audience/contact") {
-          const contactId = addContact(db, v);
-          res.writeHead(201);
-          return res.end(JSON.stringify({ id: contactId }));
-        } else if (url.pathname === "/api/audience/consent") {
-          updateConsent(db, v);
         } else if (url.pathname === "/api/audience/template") {
           const templateId = saveEmailTemplate(db, v);
           res.writeHead(201);

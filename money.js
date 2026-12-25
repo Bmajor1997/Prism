@@ -16,7 +16,13 @@ export function safe(value) {
 }
 // Decimal text to integer cents without passing through binary fractions.
 // A symbol must agree with the currency, or euros would be saved as dollars.
-const symbols = { "€": ["EUR"], "£": ["GBP", "EGP", "GIP", "FKP", "SHP"] };
+const symbols = {
+  $: "USD CAD AUD NZD SGD HKD TWD MXN ARS CLP COP UYU DOP BRL BBD BMD BND BSD BZD CUP CVE FJD GYD JMD KYD LRD MOP NAD NIO SBD SRD TOP TTD WST XCD".split(
+    " ",
+  ),
+  "€": ["EUR"],
+  "£": ["GBP", "EGP", "GIP", "FKP", "SHP"],
+};
 export function parseCents(value, { negative = false, currency = "USD" } = {}) {
   for (const [symbol, codes] of Object.entries(symbols))
     if (String(value ?? "").includes(symbol) && !codes.includes(currency))

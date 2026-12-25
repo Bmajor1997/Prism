@@ -254,6 +254,7 @@ const reports = {
   Marketing: {
     "Marketing Analytics": "marketing",
     "Email marketing": "email",
+    Audience: "contacts",
     "Social media": "publishing",
   },
   Intelligence: {
@@ -280,6 +281,7 @@ const reportNames = {
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
   email: "Email",
+  contacts: "Contacts",
   goals: "Business goals",
   briefings: "Executive briefings",
   publishing: "Publishing",
@@ -300,6 +302,15 @@ const leading = new Set([
   "Email marketing",
   "Social media",
 ]);
+// Every record shows its text, and the first ones their forms as well. The
+// browser needs many seconds for thousands of forms, so others open on demand.
+const held = new Map();
+function tools(i, text, draw) {
+  if (i < 40) return draw();
+  const key = String(held.size);
+  held.set(key, draw);
+  return `<button type="button" class="quiet" data-tools="${key}">${text}</button>`;
+}
 function reportPanels(product, lead) {
   if (page === "Products" && !product)
     return lead
@@ -658,8 +669,146 @@ function bindReport(buttonId, outputId, path) {
     }
   };
 }
+// The forms and buttons of records, wherever they are drawn.
+function bindRecords(root) {
+  for (const button of root.querySelectorAll("[data-package]")) {
+    const record = state.content.find((c) => c.id === button.dataset.package);
+    button.onclick = async () => {
+      button.disabled = true;
+      const status = button.nextElementSibling;
+      status.textContent = "Preparing package…";
+      try {
+        const { download } = await import("./handoff.js");
+        await download(button, record, api);
+        status.textContent =
+          "Download requested. Publish manually after review.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  root.querySelectorAll("[data-revision]").forEach(
+    (button) =>
+      (button.onclick = async () => {
+        try {
+          const result = await api(
+            "content-revision?id=" +
+              encodeURIComponent(button.dataset.revision) +
+              "&product=" +
+              encodeURIComponent(button.dataset.owner),
+          );
+          $("revision-output").textContent = JSON.stringify(result, null, 2);
+          $("revision-dialog").showModal();
+        } catch (e) {
+          $("status").classList.add("message");
+          $("status").textContent = e.message;
+        }
+      }),
+  );
+  root.querySelectorAll("form[data-form]").forEach(
+    (f) =>
+      (f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (f.getAttribute("aria-busy") === "true") return;
+        const data = Object.fromEntries(new FormData(f));
+        if (data.amount) {
+          data.cents = Math.round(Number(data.amount) * 100);
+          delete data.amount;
+        }
+        try {
+          if (f.dataset.form === "integrations/github") {
+            if (data.access) {
+              const choice = f.elements.namedItem("access").selectedOptions[0];
+              data.account = choice.dataset.account;
+              data.resource = choice.dataset.resource;
+            }
+            delete data.access;
+          }
+          if (f.dataset.form === "campaign-brief")
+            data.budget = data.budget === "" ? null : Number(data.budget);
+          if (f.dataset.form === "content-status" && data.scheduled)
+            data.scheduled += ":00Z";
+          if (f.dataset.form === "costs/usage")
+            data.units = data.units === "" ? null : Number(data.units);
+          if (f.dataset.form === "costs/allocate") {
+            data.shares = Object.entries(data)
+              .filter(
+                ([key, value]) => key.startsWith("share_") && Number(value) > 0,
+              )
+              .map(([key, value]) => ({
+                product: key.slice(6),
+                bps: Math.round(Number(value) * 100),
+              }));
+            for (const key of Object.keys(data))
+              if (key.startsWith("share_")) delete data[key];
+          }
+          if (f.dataset.form === "feedback/import")
+            data.records = JSON.parse(data.records);
+          if (data.events) data.events = JSON.parse(data.events);
+          for (const key of ["gross", "refunds", "cents", "fees", "duration"])
+            if (key in data) data[key] = Number(data[key]);
+          f.setAttribute("aria-busy", "true");
+          if (
+            f.dataset.form === "provider-account" &&
+            f.elements.namedItem("secret")
+          )
+            f.elements.namedItem("secret").value = "";
+          if (f.dataset.form === "integrations/firebase")
+            f.elements.accessToken.value = "";
+          if (f.dataset.form === "google/start") {
+            f.elements.clientSecret.value = "";
+            const { url } = await api(f.dataset.form, data);
+            if (new URL(url).origin !== "https://accounts.google.com")
+              throw Error("Unexpected authorization address");
+            location.assign(url);
+            return;
+          }
+          const saved = await api(f.dataset.form, data);
+          if (f.dataset.form === "studio/create") selectProject(saved.id);
+          if (!(await load()))
+            throw Error(
+              "Changes saved. Reload the workspace to see the latest records.",
+            );
+          $("status").textContent =
+            "Local records loaded · " +
+            (f.dataset.form === "studio/project"
+              ? "Script saved"
+              : f.dataset.form === "feedback/import"
+                ? saved.inserted + " imported · " + saved.skipped + " skipped"
+                : "Changes saved");
+        } catch (e) {
+          f.removeAttribute("aria-busy");
+          if (f.dataset.form === "google/revoke") {
+            const alert =
+              f.querySelector("[role=alert]") || document.createElement("p");
+            alert.setAttribute("role", "alert");
+            alert.textContent =
+              "Revocation status uncertain. Refresh Accounts and check third-party access at Google before trying again.";
+            f.append(alert);
+            return;
+          }
+          const dialog = f.closest("dialog");
+          if (dialog) {
+            const error =
+              dialog.querySelector("[role=alert]") ||
+              document.createElement("p");
+            error.setAttribute("role", "alert");
+            error.textContent = e.message;
+            dialog.append(error);
+          } else {
+            $("status").classList.add("message");
+            $("status").textContent = e.message;
+            $("status").scrollIntoView({ block: "center" });
+          }
+        }
+      }),
+  );
+}
 function render() {
   renderGeneration++;
+  held.clear();
   const preferences = state.settings || {};
   document.body.classList.toggle("compact", preferences.compact === true);
   if (preferences.theme)
@@ -908,18 +1057,23 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approving or scheduling content here sends nothing. Only videos confirmed under Social media are posted. Unscheduled drafts remain visible.</p><div id="plan"></div>${
       items
         .map(
-          (c) =>
-            `<article class="content-item" id="content-${esc(c.id)}" data-platform="${esc(c.platform)}" data-status="${esc(c.status)}" data-day="${esc(c.scheduled?.slice(0, 10) || "Unscheduled")}"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled ? c.scheduled.slice(0, 16).replace("T", " ") + " UTC" : "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p><details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
-              state.contentRevisions || []
-            )
-              .filter((r) => r.content === c.id)
-              .map(
-                (r) =>
-                  `<button data-revision="${esc(r.id)}" data-owner="${esc(c.product)}">View revision ${esc(r.created)}</button>`,
-              )
-              .join(
-                "",
-              )}</details><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form>${["approved", "scheduled"].includes(c.status) && ["instagram", "youtube", "tiktok"].includes(c.platform) ? `<details><summary>Manual publishing package</summary><p>Approved copy only. Review the video separately before posting. Nothing is uploaded or published.</p><label>Optional vertical MP4 · up to 100 MiB<input type="file" accept="video/mp4" /></label><button type="button" data-package="${esc(c.id)}">Download ZIP</button><p role="status"></p></details>` : ""}</article>`,
+          (c, i) =>
+            `<article class="content-item" id="content-${esc(c.id)}" data-platform="${esc(c.platform)}" data-status="${esc(c.status)}" data-day="${esc(c.scheduled?.slice(0, 10) || "Unscheduled")}"><h4>${esc(c.title)}</h4><p>${esc(c.platform)} · ${esc(c.status)} · ${esc(c.scheduled ? c.scheduled.slice(0, 16).replace("T", " ") + " UTC" : "Unscheduled")}</p><p class="content-copy">${esc(c.body)}</p>${tools(
+              i,
+              "Edit or schedule",
+              () =>
+                `<details><summary>Edit content and revisions</summary><p>Changes return this content to draft and clear its schedule.</p><form data-form="content-edit"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Edit content title<input name="title" aria-label="Edit content title" maxlength="200" required value="${esc(c.title)}"></label><label>Edit content body<textarea name="body" aria-label="Edit content body" maxlength="5000">${esc(c.body)}</textarea></label><button>Save content edit</button></form>${(
+                  state.contentRevisions || []
+                )
+                  .filter((r) => r.content === c.id)
+                  .map(
+                    (r) =>
+                      `<button data-revision="${esc(r.id)}" data-owner="${esc(c.product)}">View revision ${esc(r.created)}</button>`,
+                  )
+                  .join(
+                    "",
+                  )}</details><form data-form="content-status"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>Next action<select name="status">${{ draft: ["review"], review: ["draft", "approved"], approved: ["draft", "scheduled"], scheduled: ["draft", "scheduled"] }[c.status].map((status) => `<option>${status}</option>`).join("")}</select></label><label>Schedule (UTC)<input name="scheduled" type="datetime-local" value="${esc(c.scheduled?.slice(0, 16) || "")}"></label><button>Update content</button></form>${["approved", "scheduled"].includes(c.status) && ["instagram", "youtube", "tiktok"].includes(c.platform) ? `<details><summary>Manual publishing package</summary><p>Approved copy only. Review the video separately before posting. Nothing is uploaded or published.</p><label>Optional vertical MP4 · up to 100 MiB<input type="file" accept="video/mp4" /></label><button type="button" data-package="${esc(c.id)}">Download ZIP</button><p role="status"></p></details>` : ""}`,
+            )}</article>`,
         )
         .join("") || "<p>No content in this product and reporting month.</p>"
     }</section>`;
@@ -942,8 +1096,8 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     html += `<section data-view="Feedback" class="panel"><h3>Feedback inbox</h3><p>${rows.filter((f) => f.status !== "resolved").length} open · ${rows.filter((f) => f.priority === "urgent" && f.status !== "resolved").length} urgent · ${rows.filter((f) => f.status === "resolved").length} resolved</p><label>Show feedback<select id="feedback-filter"><option value="all">All feedback</option><option value="open">Unresolved</option><option value="urgent">Urgent</option><option value="resolved">Resolved</option></select></label>${
       rows
         .map(
-          (f) =>
-            `<article class="feedback-item" data-type="${esc(f.type)}" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p><form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form><details><summary>Internal notes</summary>${(
+          (f, i) =>
+            `<article class="feedback-item" data-type="${esc(f.type)}" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p>${tools(i, "Update feedback", () => `<form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form>`)}<details><summary>Internal notes</summary>${(
               state.feedbackNotes || []
             )
               .filter((n) => n.feedback === f.id)
@@ -953,7 +1107,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
               )
               .join(
                 "",
-              )}<form data-form="feedback/note"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Internal note<textarea name="body" maxlength="2000" required></textarea></label><button>Add internal note</button></form></details></article>`,
+              )}${tools(i, "Add internal note", () => `<form data-form="feedback/note"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Internal note<textarea name="body" maxlength="2000" required></textarea></label><button>Add internal note</button></form>`)}</details></article>`,
         )
         .join("") || "<p>No customer feedback recorded for this product.</p>"
     }</section>`;
@@ -1073,23 +1227,6 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       .filter((p) => !product || p.id === product)
       .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
       .join("");
-    const contacts = (state.contacts || []).filter(
-      (c) => !product || c.product === product,
-    );
-    html += `<section data-view="Audience" class="panel"><h3>Email audience</h3><p>Saving a contact sends nothing by itself. A person saved as subscribed can receive a welcome email you have approved under Email marketing. Consent labels are your recorded evidence, not verified permission or deliverability.</p><form data-form="audience/contact"><label>Contact product<select name="product">${options}</select></label><label>Contact email<input name="email" type="email" required maxlength="254"></label><label>Contact name<input name="name" maxlength="200"></label><label>Audience tags<input name="tags" maxlength="300" placeholder="launch,beta"></label><label>Initial consent<select name="status" aria-label="Initial consent"><option>pending</option><option>subscribed</option><option>unsubscribed</option></select></label><label>Consent source<input name="source" maxlength="500" placeholder="Form reference or permission record"></label><button>Add audience contact</button></form><p>${contacts.filter((c) => c.status === "subscribed").length} subscribed · ${contacts.filter((c) => c.status === "pending").length} pending · ${contacts.filter((c) => c.status === "unsubscribed").length} unsubscribed</p><label>Segment tag<input id="audience-tag" type="search" placeholder="Exact tag, e.g. beta"></label><label>Consent filter<select id="audience-status" aria-label="Consent filter"><option value="">All consent states</option><option>subscribed</option><option>pending</option><option>unsubscribed</option></select></label><p id="audience-count" role="status"></p>${contacts
-      .map(
-        (c) =>
-          `<article class="audience-contact" data-tags="${esc(c.tags)}" data-consent="${esc(c.status)}"><h4>${esc(c.email)}</h4><p>${esc(c.name)} · ${esc(c.status)} · ${esc(c.tags)}</p><form data-form="audience/consent"><input type="hidden" name="id" value="${esc(c.id)}"><input type="hidden" name="product" value="${esc(c.product)}"><label>New consent status<select name="status" aria-label="New consent status">${["pending", "subscribed", "unsubscribed"].map((status) => `<option ${status === c.status ? "selected" : ""}>${status}</option>`).join("")}</select></label><label>New consent source<input name="source" maxlength="500"></label><button>Record consent change</button></form><details><summary>Consent history</summary>${(
-            state.consentEvents || []
-          )
-            .filter((e) => e.contact === c.id)
-            .map(
-              (e) =>
-                `<p>${esc(e.status)} · ${esc(e.source || "No source recorded")} · ${esc(e.created)}</p>`,
-            )
-            .join("")}</details></article>`,
-      )
-      .join("")}</section>`;
     html += `<section data-view="Email marketing" class="panel"><h3>Email templates</h3><p>Plain-text subject/body templates create local drafts in the content approval workflow. Templates have no recipients and cannot send messages.</p><form data-form="audience/template"><label>Template product<select name="product">${options}</select></label>${templateFields()}<button>Save email template</button></form>${(
       state.emailTemplates || []
     )
@@ -1322,7 +1459,6 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     "campaign-brief": "Edit brief",
     "integrations/github": "Configure repository",
     "studio/create": "New project",
-    "audience/contact": "New contact",
     "audience/template": "New template",
     "audience/edit": "Edit template",
     "feedback/create": "New feedback",
@@ -1411,24 +1547,6 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
   }
   if (page === "Marketing") {
     const calendar = document.querySelector(".calendar");
-    for (const button of calendar.querySelectorAll("[data-package]")) {
-      const record = state.content.find((c) => c.id === button.dataset.package);
-      button.onclick = async () => {
-        button.disabled = true;
-        const status = button.nextElementSibling;
-        status.textContent = "Preparing package…";
-        try {
-          const { download } = await import("./handoff.js");
-          await download(button, record, api);
-          status.textContent =
-            "Download requested. Publish manually after review.";
-        } catch (error) {
-          status.textContent = error.message;
-        } finally {
-          button.disabled = false;
-        }
-      };
-    }
     import("./calendar.js").then(({ mount }) => {
       if ($("plan")) mount($("plan"), { state, product, month });
     });
@@ -1467,24 +1585,6 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
   }
   showView();
 
-  document.querySelectorAll("[data-revision]").forEach(
-    (button) =>
-      (button.onclick = async () => {
-        try {
-          const result = await api(
-            "content-revision?id=" +
-              encodeURIComponent(button.dataset.revision) +
-              "&product=" +
-              encodeURIComponent(button.dataset.owner),
-          );
-          $("revision-output").textContent = JSON.stringify(result, null, 2);
-          $("revision-dialog").showModal();
-        } catch (e) {
-          $("status").classList.add("message");
-          $("status").textContent = e.message;
-        }
-      }),
-  );
   document.querySelectorAll("[data-move-scene]").forEach(
     (button) =>
       (button.onclick = async () => {
@@ -1501,26 +1601,6 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
         }
       }),
   );
-
-  if ($("audience-tag")) {
-    const filter = () => {
-      const tag = $("audience-tag").value.trim().toLowerCase(),
-        status = $("audience-status").value;
-      let count = 0;
-      document.querySelectorAll(".audience-contact").forEach((item) => {
-        item.hidden = !!(
-          (tag && !item.dataset.tags.split(",").includes(tag)) ||
-          (status && item.dataset.consent !== status)
-        );
-        if (!item.hidden) count++;
-      });
-      $("audience-count").textContent =
-        count + " matching contacts; no delivery is scheduled.";
-    };
-    $("audience-tag").oninput = filter;
-    $("audience-status").onchange = filter;
-    filter();
-  }
 
   if ($("chart-form"))
     $("chart-form").onsubmit = (e) => {
@@ -1654,108 +1734,16 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
           );
         }),
     );
-  $("content")
-    .querySelectorAll("form[data-form]")
-    .forEach(
-      (f) =>
-        (f.onsubmit = async (e) => {
-          e.preventDefault();
-          if (f.getAttribute("aria-busy") === "true") return;
-          const data = Object.fromEntries(new FormData(f));
-          if (data.amount) {
-            data.cents = Math.round(Number(data.amount) * 100);
-            delete data.amount;
-          }
-          try {
-            if (f.dataset.form === "integrations/github") {
-              if (data.access) {
-                const choice =
-                  f.elements.namedItem("access").selectedOptions[0];
-                data.account = choice.dataset.account;
-                data.resource = choice.dataset.resource;
-              }
-              delete data.access;
-            }
-            if (f.dataset.form === "campaign-brief")
-              data.budget = data.budget === "" ? null : Number(data.budget);
-            if (f.dataset.form === "content-status" && data.scheduled)
-              data.scheduled += ":00Z";
-            if (f.dataset.form === "costs/usage")
-              data.units = data.units === "" ? null : Number(data.units);
-            if (f.dataset.form === "costs/allocate") {
-              data.shares = Object.entries(data)
-                .filter(
-                  ([key, value]) =>
-                    key.startsWith("share_") && Number(value) > 0,
-                )
-                .map(([key, value]) => ({
-                  product: key.slice(6),
-                  bps: Math.round(Number(value) * 100),
-                }));
-              for (const key of Object.keys(data))
-                if (key.startsWith("share_")) delete data[key];
-            }
-            if (f.dataset.form === "feedback/import")
-              data.records = JSON.parse(data.records);
-            if (data.events) data.events = JSON.parse(data.events);
-            for (const key of ["gross", "refunds", "cents", "fees", "duration"])
-              if (key in data) data[key] = Number(data[key]);
-            f.setAttribute("aria-busy", "true");
-            if (
-              f.dataset.form === "provider-account" &&
-              f.elements.namedItem("secret")
-            )
-              f.elements.namedItem("secret").value = "";
-            if (f.dataset.form === "integrations/firebase")
-              f.elements.accessToken.value = "";
-            if (f.dataset.form === "google/start") {
-              f.elements.clientSecret.value = "";
-              const { url } = await api(f.dataset.form, data);
-              if (new URL(url).origin !== "https://accounts.google.com")
-                throw Error("Unexpected authorization address");
-              location.assign(url);
-              return;
-            }
-            const saved = await api(f.dataset.form, data);
-            if (f.dataset.form === "studio/create") selectProject(saved.id);
-            if (!(await load()))
-              throw Error(
-                "Changes saved. Reload the workspace to see the latest records.",
-              );
-            $("status").textContent =
-              "Local records loaded · " +
-              (f.dataset.form === "studio/project"
-                ? "Script saved"
-                : f.dataset.form === "feedback/import"
-                  ? saved.inserted + " imported · " + saved.skipped + " skipped"
-                  : "Changes saved");
-          } catch (e) {
-            f.removeAttribute("aria-busy");
-            if (f.dataset.form === "google/revoke") {
-              const alert =
-                f.querySelector("[role=alert]") || document.createElement("p");
-              alert.setAttribute("role", "alert");
-              alert.textContent =
-                "Revocation status uncertain. Refresh Accounts and check third-party access at Google before trying again.";
-              f.append(alert);
-              return;
-            }
-            const dialog = f.closest("dialog");
-            if (dialog) {
-              const error =
-                dialog.querySelector("[role=alert]") ||
-                document.createElement("p");
-              error.setAttribute("role", "alert");
-              error.textContent = e.message;
-              dialog.append(error);
-            } else {
-              $("status").classList.add("message");
-              $("status").textContent = e.message;
-              $("status").scrollIntoView({ block: "center" });
-            }
-          }
-        }),
-    );
+  bindRecords($("content"));
+  $("content").onclick = ({ target }) => {
+    const { tools } = target.dataset;
+    if (!tools) return;
+    const box = document.createElement("div");
+    box.innerHTML = held.get(tools)();
+    bindRecords(box);
+    target.replaceWith(box);
+    box.querySelector("summary,select,textarea")?.focus();
+  };
 }
 render();
 

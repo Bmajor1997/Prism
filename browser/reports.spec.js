@@ -203,6 +203,8 @@ const screens = [
   ["Marketing", "Marketing Analytics", "votic"],
   ["Marketing", "Email marketing", ""],
   ["Marketing", "Email marketing", "votic"],
+  ["Marketing", "Audience", ""],
+  ["Marketing", "Audience", "votic"],
   ["Marketing", "Social media", ""],
   ["Marketing", "Social media", "votic"],
 ];
@@ -435,13 +437,7 @@ test("a video is checked, uploaded and scheduled, then cancelled", async ({
     .click();
   const dialog = page.getByRole("dialog");
   const next = dialog.getByRole("button", { name: "Next" });
-  const content = dialog.getByLabel("Approved content");
-  await content.selectOption({
-    label: await content
-      .locator("option", { hasText: "Instagram" })
-      .first()
-      .textContent(),
-  });
+  await dialog.locator("[name=instagram]").selectOption({ index: 1 });
   await next.click();
   // A header is enough for the server. This browser cannot play it.
   await dialog.getByLabel("MP4 video").setInputFiles({
@@ -546,6 +542,12 @@ test("closing the dialog before the upload sends no video", async ({
     .click();
   const dialog = page.getByRole("dialog");
   const next = dialog.getByRole("button", { name: "Next" });
+  // One approved item is needed before the next step.
+  await next.click();
+  await expect(dialog.getByLabel("MP4 video")).toBeHidden();
+  await dialog.locator("[name=youtube]").selectOption({ index: 1 });
+  await dialog.locator("[name=instagram]").selectOption({ index: 1 });
+  await expect(dialog.locator(".proof:visible")).toHaveCount(2);
   await next.click();
   await dialog.getByLabel("MP4 video").setInputFiles({
     name: "clip.mp4",
@@ -553,6 +555,7 @@ test("closing the dialog before the upload sends no video", async ({
     buffer: Buffer.alloc(2000),
   });
   await next.click();
+  await dialog.locator("[name=kids]").selectOption("no");
   await next.click();
   await dialog.getByLabel(/Publish this video/).check();
   const checked = page.waitForRequest("**/api/action/publish-check");
@@ -575,4 +578,355 @@ test("closing the dialog before the upload sends no video", async ({
   // The new attempt works like any other.
   await dialog.getByRole("button", { name: "Schedule publication" }).click();
   await expect.poll(() => uploads).toBe(1);
+});
+
+test("contacts are found by name, address and state across pages", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const rows = panel.locator(".people > li");
+  await expect(rows).toHaveCount(25);
+  await panel.getByRole("button", { name: "Next" }).first().click();
+  await expect(panel.getByText("Page 2 of").first()).toBeVisible();
+  // A search starts again at the first page and keeps its field focused.
+  const search = panel.getByLabel("Search name or address");
+  await search.fill("PERSON 24");
+  await search.press("Enter");
+  await expect(rows).toHaveCount(7);
+  await expect(search).toBeFocused();
+  await search.fill("");
+  await panel.getByLabel("State").selectOption("blocked");
+  await expect(rows).not.toHaveCount(7);
+  await expect(rows.first()).toContainText(
+    /Spam complaint|Permanent bounce|Suppressed/,
+  );
+  await expect(panel.locator(".people")).not.toContainText("Can be emailed");
+  await search.fill("nobody-here");
+  await search.press("Enter");
+  await expect(panel.getByText("Nobody matches these filters.")).toBeVisible();
+  await panel.getByLabel("State").selectOption("");
+  await search.fill("");
+  await search.press("Enter");
+  await expect(rows).toHaveCount(25);
+  // A form opened straight after typing is not lost to the search.
+  await search.fill("person1@");
+  await panel.getByRole("button", { name: "Add a contact" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill("Someone new");
+  await page.waitForTimeout(500);
+  await expect(dialog.getByLabel("Name")).toHaveValue("Someone new");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(rows).toHaveCount(1);
+});
+
+test("one message becomes a draft for each platform and is approved as read", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Social+media&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  // Adapting a post that exists does not touch a draft that was left open.
+  const start = panel.getByRole("button", { name: "Prepare a video post" });
+  const box = page.getByRole("dialog");
+  await start.click();
+  await box.locator("[name=name]").fill("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await panel
+    .getByRole("button", { name: "Adapt for other platforms" })
+    .first()
+    .click();
+  await expect(box.locator("[name=name]")).not.toHaveValue("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await start.click();
+  await expect(box.locator("[name=name]")).toHaveValue("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await panel.getByRole("button", { name: "Prepare a video post" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title", { exact: true }).fill("Winter update");
+  await dialog.getByLabel("Caption", { exact: true }).fill("Shared words");
+  await dialog.getByLabel("Campaign").selectOption("Spring launch");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  for (const name of ["youtube", "instagram", "tiktok"])
+    await dialog.locator(`[name=${name}]`).selectOption("no");
+  const save = dialog.getByRole("button", { name: "Save drafts" });
+  await save.click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("[name=youtube]").selectOption("own");
+  await expect(dialog.getByLabel("YouTube title")).toHaveValue("Winter update");
+  await dialog.getByLabel("YouTube caption").fill("Words for YouTube");
+  // Text that nobody changed still follows the shared text.
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await dialog.locator("[name=name]").fill("Winter update 2");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await expect(dialog.getByLabel("YouTube title")).toHaveValue(
+    "Winter update 2",
+  );
+  // Trying the shared text keeps what was written.
+  await dialog.locator("[name=youtube]").selectOption("same");
+  await dialog.locator("[name=youtube]").selectOption("own");
+  await expect(dialog.getByLabel("YouTube caption")).toHaveValue(
+    "Words for YouTube",
+  );
+  await dialog.locator("[name=instagram]").selectOption("same");
+  await save.click();
+  const items = panel.locator(".stage li").filter({ hasText: "Winter update" });
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("Spring launch");
+  const item = items.filter({ hasText: "YouTube" });
+  await item.getByRole("button", { name: "Send for review" }).click();
+  await dialog.getByRole("button", { name: "Send for review" }).click();
+  await expect(item.getByRole("button", { name: "Approve" })).toBeVisible();
+  await start.click();
+  await box.locator("[name=name]").fill("Still being written");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  // Another window changes the text while this one shows the older version.
+  const state = await (await page.request.get("/api/state")).json();
+  const saved = state.content.find((c) => c.body === "Words for YouTube");
+  await page.request.post("/api/content-edit", {
+    headers: { Origin: url },
+    data: {
+      id: saved.id,
+      product: "votic",
+      title: saved.title,
+      body: "Newer words",
+    },
+  });
+  await item.getByRole("button", { name: "Approve" }).click();
+  await dialog.getByLabel(/I have read/).check();
+  await dialog.getByRole("button", { name: "Approve text" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("has changed");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // The row is brought up to date and the draft beside it is still there.
+  await expect(
+    item.getByRole("button", { name: "Send for review" }),
+  ).toBeVisible();
+  await start.click();
+  await expect(box.locator("[name=name]")).toHaveValue("Still being written");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await item.getByRole("button", { name: "Send for review" }).click();
+  await expect(dialog.locator(".proof-body")).toHaveText("Newer words");
+  await dialog.getByRole("button", { name: "Send for review" }).click();
+  await item.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog.locator(".proof-body")).toHaveText("Newer words");
+  await dialog.getByLabel(/I have read/).check();
+  await dialog.getByRole("button", { name: "Approve text" }).click();
+  await expect(item).toContainText("Approved");
+  await expect(item.getByRole("button", { name: "Publish" })).toBeVisible();
+});
+
+test("campaign trends keep each measure and campaign apart", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Marketing+Analytics&product=votic");
+  const panel = page.locator("[data-insight]:visible").last();
+  await expect(panel.getByText("Conversions over time")).toBeVisible();
+  await panel.getByRole("button", { name: "Campaigns", exact: true }).click();
+  await panel.getByLabel("Measure over time").selectOption("estimated");
+  await expect(
+    panel
+      .getByRole("heading", { name: "Estimated revenue by campaign" })
+      .first(),
+  ).toBeVisible();
+  await expect(panel.getByText("does not prove").first()).toBeVisible();
+  await panel
+    .locator("[data-filters] [name=campaign]")
+    .selectOption({ index: 1 });
+  await expect(panel.locator(".block-trend:visible .legend")).toHaveCount(0);
+});
+
+test("thousands of items stay quick, and their forms open on demand", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    const [item] = state.content;
+    state.content = Array.from({ length: 2000 }, (_, i) => ({
+      ...item,
+      id: "many" + i,
+      title: "Item " + i,
+      status: "draft",
+      scheduled: null,
+    }));
+    await route.fulfill({ response, json: state });
+  });
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  await page.getByRole("button", { name: "Content calendar" }).click();
+  await expect(page.locator(".content-item")).toHaveCount(2000);
+  const forms = page.locator('.content-item form[data-form="content-status"]');
+  await expect(forms).toHaveCount(40);
+  const last = page.locator("#content-many1999");
+  await last.getByRole("button", { name: "Edit or schedule" }).click();
+  await expect(last.getByText("Edit content and revisions")).toBeFocused();
+  const sent = page.waitForRequest("**/api/content-status");
+  await page.route("**/api/content-status", (route) => route.abort());
+  await last.getByRole("button", { name: "Update content" }).click();
+  expect((await sent).postDataJSON().id).toBe("many1999");
+});
+
+test("a redraw keeps the search that is being typed", async ({ page }) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const search = panel.getByLabel("Search name or address");
+  await expect(search).toBeVisible();
+  let release;
+  const held = new Promise((done) => (release = done));
+  const asked = [];
+  await page.route("**/api/view?*", async (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("q"));
+    if (asked.length === 1) await held;
+    await route.continue();
+  });
+  await panel.getByLabel("State").selectOption("subscribed");
+  await search.pressSequentially("per");
+  release();
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("per");
+  await page.keyboard.type("son1@");
+  expect(asked).toEqual([""]);
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toHaveCount(1);
+  expect(asked).toEqual(["", "person1@"]);
+  // The cursor stays at the end, and a space the server drops changes nothing.
+  await search.fill("person ");
+  await search.press("Enter");
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  await expect(search).toHaveValue("person");
+  await page.keyboard.type("2");
+  await expect(search).toHaveValue("person2");
+  await search.fill("person");
+  await panel.getByRole("button", { name: "Next" }).first().click();
+  await expect(panel.getByText(/Page 2 of/).first()).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(panel.getByText(/Page 2 of/).first()).toBeVisible();
+  await panel.getByLabel("State").selectOption("");
+  await expect(panel.getByText(/Page 1 of/).first()).toBeVisible();
+  // A search that was cleared while it loaded stays cleared.
+  await page.unroute("**/api/view?*");
+  let finish;
+  const waiting = new Promise((done) => (finish = done));
+  await page.route("**/api/view?*", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await search.fill("person3@");
+  await search.press("Enter");
+  await search.fill("");
+  finish();
+  await expect(panel.locator(".people > li")).toContainText([
+    "person3@example.com",
+  ]);
+  await expect(search).toHaveValue("");
+  await page.unroute("**/api/view?*");
+  await search.blur();
+  await expect(panel.locator(".people > li")).toHaveCount(25);
+  // A search that failed is sent again when the field is left.
+  await page.route("**/api/view?*", (route) => route.abort());
+  await search.fill("person2@");
+  await search.press("Enter");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await page.unroute("**/api/view?*");
+  const again = page.waitForRequest(/q=person2/);
+  await search.blur();
+  await again;
+  // So is one left after a press whose release the page never saw.
+  await expect(panel.locator(".people > li").first()).toContainText("person2");
+  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown")));
+  await search.fill("person4@");
+  await search.blur();
+  await page.mouse.move(300, 300);
+  await expect(panel.locator(".people > li")).toContainText([
+    "person4@example.com",
+  ]);
+  // The wait ended with it, so a later click does not bring that search back.
+  await search.fill("person5@");
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toContainText([
+    "person5@example.com",
+  ]);
+  await panel.getByRole("heading", { name: "1 contact" }).click();
+  await page.waitForTimeout(300);
+  await expect(search).toHaveValue("person5@");
+  // Neither does a search that was still waiting when a newer one was made.
+  await search.fill("person7@");
+  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown")));
+  await search.blur();
+  await search.focus();
+  await search.fill("person8@");
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toContainText([
+    "person8@example.com",
+  ]);
+  await page.mouse.move(400, 400);
+  await page.waitForTimeout(300);
+  await expect(search).toHaveValue("person8@");
+  // A long press on a button still reaches it.
+  await search.fill("person6@");
+  await panel.getByRole("button", { name: "Add a contact" }).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const add = panel.getByRole("button", { name: "Add a contact" });
+  await add.click();
+  await dialog.getByLabel("Name").fill("Half written");
+  await cancel.click();
+  await page.route("**/api/action/contact-consent", (route) => route.abort());
+  let views = 0;
+  await page.route("**/api/view?*", async (route) => {
+    views++;
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
+  // Two refused actions close while the first refresh is still loading.
+  for (const source of ["Form", "Letter"]) {
+    await panel.getByRole("button", { name: "Record consent" }).first().click();
+    await dialog.getByLabel("Where it is recorded").fill(source);
+    await dialog.getByRole("button", { name: "Record consent" }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await cancel.click();
+  }
+  await expect.poll(() => views).toBe(2);
+  await expect(panel.locator(".insight-output")).not.toHaveAttribute(
+    "aria-busy",
+  );
+  await add.click();
+  await expect(dialog.getByLabel("Name")).toHaveValue("Half written");
+  await cancel.click();
+  // A filter was asked for, so its report is always shown.
+  await panel.getByLabel("State").selectOption("blocked");
+  await expect(
+    panel.getByRole("heading", { name: /12 contacts/ }),
+  ).toBeVisible();
+  // A refused action while a filter loads neither replaces nor loses it.
+  await panel.getByLabel("State").selectOption("subscribed");
+  await panel.getByRole("button", { name: "Record consent" }).first().click();
+  await dialog.getByLabel("Where it is recorded").fill("Form");
+  await dialog.getByRole("button", { name: "Record consent" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  const before = views;
+  await cancel.click();
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  // The latest report follows it. The row is filtered out, so its heading has
+  // the focus.
+  await expect.poll(() => views).toBe(before + 1);
+  await expect(panel.locator(".insight-output")).not.toHaveAttribute(
+    "aria-busy",
+  );
+  await expect(panel.locator("h3").first()).toBeFocused();
 });
