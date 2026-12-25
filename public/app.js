@@ -290,10 +290,21 @@ const reportNames = {
   feedback: "Feedback trends",
   comparison: "Product comparison",
 };
-function reportPanels(product) {
+// On these tabs the report leads and the tools to manage records follow.
+const leading = new Set([
+  "Feedback",
+  "Customer feedback",
+  "Development",
+  "Application health",
+  "Marketing Analytics",
+]);
+function reportPanels(product, lead) {
   if (page === "Products" && !product)
-    return `<section class="panel" data-view="Profitability"><h3>${reportNames["finance-profit"]}</h3><p>Choose a product to open this report.</p></section>`;
+    return lead
+      ? ""
+      : `<section class="panel" data-view="Profitability"><h3>${reportNames["finance-profit"]}</h3><p>Choose a product to open this report.</p></section>`;
   return Object.entries(reports[page] || {})
+    .filter(([tab]) => leading.has(tab) === lead)
     .map(
       ([tab, name]) =>
         `<section class="panel insight" data-view="${esc(tab)}" data-insight="${name}"><h3>${reportNames[name]}</h3><div class="insight-output">Loading report…</div></section>`,
@@ -1237,7 +1248,10 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     );
   }
   $("content").innerHTML =
-    html + connections(state, page, product) + reportPanels(product);
+    reportPanels(product, true) +
+    html +
+    reportPanels(product, false) +
+    connections(state, page, product);
   bindStatement(api, month, product, money);
   if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {

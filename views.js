@@ -19,8 +19,7 @@ import { marketingActions, marketingView } from "./marketing-views.js";
 import {
   attentionTable,
   behaviorView,
-  connectionForms,
-  connectionTables,
+  historyTable,
   feedbackView,
   sectionTables,
   healthView,
@@ -39,6 +38,8 @@ import {
   savePlan,
   unitEconomics,
 } from "./profit.js";
+import { details, sources } from "./provider-details.js";
+import { sourceBlock, sourceForms, sourceStatus } from "./report-status.js";
 import { importActions } from "./imports.js";
 import { forecast } from "./planning.js";
 import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
@@ -1685,6 +1686,44 @@ function observedSubscriptions(db, { month, product, now }) {
   };
 }
 
+// RevenueCat's own chart values, drawn as it reports them.
+function providerCharts(db, product, month) {
+  const source = sources(db, product).find((s) => s.provider === "revenuecat");
+  if (!source) return [];
+  const saved = details(db, source, month);
+  return Object.entries(saved).flatMap(([kind, row]) => {
+    const rows = row.data?.rows;
+    if (kind === "overview" || !rows?.length) return [];
+    const labels = [...new Set(rows.map((r) => r[0]))].sort();
+    // One axis holds one unit, so each measure is its own chart.
+    return [...new Set(rows.map((r) => r[1]))].slice(0, 2).map((name) => {
+      const own = rows.filter((r) => r[1] === name);
+      const money = own[0][3] === "$",
+        rate = own[0][3] === "%";
+      return {
+        type: "trend",
+        half: true,
+        title: "RevenueCat · " + name,
+        note:
+          "Calculated by RevenueCat." +
+          (own.some((r) => r[4] === "Incomplete")
+            ? " The last month is not complete."
+            : ""),
+        labels,
+        series: [
+          {
+            name,
+            values: labels.map((m) => {
+              const v = own.find((r) => r[0] === m)?.[2] ?? null;
+              return v === null ? null : money ? v * 100 : rate ? v / 100 : v;
+            }),
+          },
+        ],
+        unit: money ? "usd" : rate ? "pct" : "n",
+      };
+    });
+  });
+}
 // Observed events and RevenueCat's own charts are separate accounts of the same
 // subscriptions, so they are shown side by side and never combined.
 function subscriptionsView(db, context) {
@@ -1698,19 +1737,24 @@ function subscriptionsView(db, context) {
     provider,
   );
   const group = "RevenueCat reports";
-  const forms = connectionForms(db, product, month, provider);
+  const status = sourceStatus(db, product, month, provider, context.now);
   const extra = [
     attentionTable(errors),
     ...tables.map((t) => ({ ...t, title: "RevenueCat · " + t.title })),
-    ...(mapped.length ? connectionTables(db, product) : []),
+    mapped.length && historyTable(db, product),
   ].filter(Boolean);
-  const own = extra.length || forms.length;
+  const own = extra.length || status.length;
   return {
     ...view,
     groups: own ? [...(view.groups ?? ["Overview"]), group] : view.groups,
     fresh: view.fresh ?? fresh,
+    visuals: [
+      ...(view.visuals ?? []),
+      ...(status.length ? [sourceBlock(status, group, "Connection")] : []),
+      ...providerCharts(db, product, month).map((v) => ({ ...v, group })),
+    ],
     tables: [...view.tables, ...extra.map((t) => ({ ...t, group }))],
-    forms: [...view.forms, ...forms.map((f) => ({ ...f, group }))],
+    forms: [...view.forms, ...sourceForms(month)],
     notes: [
       ...view.notes,
       mapped.length

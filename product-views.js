@@ -1,15 +1,20 @@
 import { sections } from "./detail-sections.js";
 import {
   detailHistory,
-  detailSchedules,
   details,
   eventMap,
   requestDetails,
   saveEventMap,
   scheduleDetails,
-  sourceKey,
   sources,
 } from "./provider-details.js";
+import { partOf, parts, sectionBlocks } from "./behavior-blocks.js";
+import {
+  providerNames,
+  sourceBlock,
+  sourceForms,
+  sourceStatus,
+} from "./report-status.js";
 import { noText, recurringTerms } from "./feedback.js";
 import {
   earliest,
@@ -20,16 +25,8 @@ import {
 import { basisFor } from "./profit.js";
 import { measure, metrics, report, shared } from "./metrics.js";
 import { monthEnd, monthStart, ratio, shiftMonth } from "./money.js";
-import { day, field, file, products, title } from "./view-kit.js";
+import { day, field, file, pageOf, products, title } from "./view-kit.js";
 const length = 86400000;
-const providerNames = {
-  posthog: "PostHog",
-  posthogEU: "PostHog EU",
-  googleAnalytics: "Google Analytics",
-  googleSearch: "Search Console",
-  revenuecat: "RevenueCat",
-};
-
 function funnelTable(data, map) {
   const reached = data.steps.map((_, i) =>
     data.rows.filter((r) => r[0] > i).reduce((n, r) => n + r[1], 0),
@@ -112,56 +109,6 @@ function sectionTable(source, kind, row, map, many) {
     empty: row.error || "Nothing recorded for this period.",
   };
 }
-export function connectionForms(db, product, month, providers) {
-  const mapped = sources(db, product).filter((s) =>
-    providers.includes(s.provider),
-  );
-  const available = mapped.filter((s) => s.available);
-  const choose = (list) =>
-    field("source", "Connected source", "select", {
-      options: list.map((s) => [
-        sourceKey(s),
-        providerNames[s.provider] + " · " + s.name,
-      ]),
-    });
-  return [
-    available.length && {
-      action: "details-refresh",
-      title: "Refresh detailed reports",
-      submit: "Queue refresh",
-      fields: [
-        choose(available),
-        field("month", "Month", "month", { value: month }),
-        field("confirm", "Send these aggregate read-only queries", "checkbox", {
-          value: "aggregate",
-        }),
-      ],
-      note: "Each refresh sends one query per section. Queries can count toward your provider plan.",
-    },
-    // A source that lost access can still have a schedule to stop.
-    mapped.length && {
-      action: "details-schedule",
-      title: "Automatic detailed refresh",
-      submit: "Save automatic refresh",
-      fields: [
-        choose(mapped),
-        field("interval", "Frequency", "select", {
-          options: [
-            ["7", "Weekly"],
-            ["1", "Daily"],
-            ["stop", "Stop"],
-          ],
-        }),
-        field(
-          "confirm",
-          "Authorize recurring queries for 30 days",
-          "checkbox",
-          { value: "authorize-30-days", required: false },
-        ),
-      ],
-    },
-  ].filter(Boolean);
-}
 export const attentionTable = (errors) =>
   errors.length && {
     title: "Sections needing attention",
@@ -173,10 +120,9 @@ export const attentionTable = (errors) =>
     ],
     rows: errors,
   };
-export function connectionTables(db, product) {
-  const schedules = detailSchedules(db, product);
+export function historyTable(db, product) {
   const history = detailHistory(db, product);
-  return [
+  return (
     history.length && {
       title: "Refresh history",
       columns: [
@@ -198,17 +144,8 @@ export function connectionTables(db, product) {
         j.saved,
         j.failed,
       ]),
-    },
-    schedules.length && {
-      title: "Automatic refresh",
-      columns: [["Every"], ["Next", "date"], ["Authorized until", "date"]],
-      rows: schedules.map((s) => [
-        s.days === 1 ? "Day" : "Week",
-        s.due,
-        s.expires,
-      ]),
-    },
-  ];
+    }
+  );
 }
 // Saved sections with their errors, newest report always retained.
 export function sectionTables(db, product, month, providers) {
@@ -218,6 +155,8 @@ export function sectionTables(db, product, month, providers) {
   );
   const errors = [];
   let fresh = null;
+  const many = mapped.length > 1;
+  const visuals = [];
   const tables = mapped.flatMap((s) => {
     const saved = details(db, s, month);
     return Object.keys(sections[s.provider])
@@ -232,15 +171,27 @@ export function sectionTables(db, product, month, providers) {
             row.error,
             row.synced,
           ]);
-        return sectionTable(s, kind, row, map, mapped.length > 1);
+        const table = sectionTable(s, kind, row, map, many);
+        if (s.provider !== "revenuecat")
+          visuals.push(
+            ...sectionBlocks(
+              s.provider,
+              kind,
+              row,
+              table,
+              many ? " · " + providerNames[s.provider] : "",
+              map,
+            ),
+          );
+        return { ...table, group: partOf(s.provider, kind) };
       });
   });
-  return { mapped, tables, errors, fresh };
+  return { mapped, tables, visuals, errors, fresh };
 }
 export function behaviorView(db, { month, product, now }) {
   const providers = ["posthog", "posthogEU", "googleAnalytics", "googleSearch"];
   const map = eventMap(db, product);
-  const { mapped, tables, errors, fresh } = sectionTables(
+  const { mapped, tables, visuals, errors, fresh } = sectionTables(
     db,
     product,
     month,
@@ -254,11 +205,15 @@ export function behaviorView(db, { month, product, now }) {
   // Part of a month always looks like a fall beside a whole one.
   const whole = (r, m) => r && Math.min(r.asOf, now) >= monthEnd(m);
   const p = whole(prior, before) ? prior.rows[0] : null;
+  const moved = (i) =>
+    whole(use, month) && p?.[i]
+      ? { change: (u[i] - p[i]) / p[i], text: "vs prior month" }
+      : null;
   const change = (i) =>
     use && !whole(use, month)
       ? "Month so far"
       : p?.[i]
-        ? (((u[i] - p[i]) / p[i]) * 100).toFixed(1) + "% vs prior month"
+        ? ""
         : "No prior comparison";
   const average = daily?.rows.length
     ? daily.rows.reduce((n, r) => n + r[1], 0) / daily.rows.length
@@ -277,11 +232,96 @@ export function behaviorView(db, { month, product, now }) {
       r.rows[0][5],
       r.source,
     ]);
+  // One source, or a change of provider would look like a change in use.
+  const year = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11));
+  const past = use
+    ? year.map((m) => report(db, product, "usage", m, use.key)?.rows[0])
+    : [];
+  const features = map.features.map((event) => [
+    map.featureLabels[event],
+    ratio(seen.get(event)?.[2] ?? null, u?.[1] ?? null),
+    seen.has(event)
+      ? seen.get(event)[2].toLocaleString("en-US") + " people"
+      : !events
+        ? "Not loaded yet"
+        : events.partial
+          ? "Not in the saved sample"
+          : "Not observed this month",
+  ]);
+  const checked = (event) =>
+    !events
+      ? ["Not checked yet", "neutral"]
+      : seen.has(event)
+        ? ["Observed", "good"]
+        : events.partial
+          ? ["Not in the saved sample", "neutral"]
+          : ["Not observed this month", "warn"];
+  const status = sourceStatus(db, product, month, providers, now);
+  const observed = {
+    checked: !!events,
+    seen: (events?.rows ?? []).map((r) => [r[0], r[1]]),
+  };
+  const blocks = [
+    past.filter(Boolean).length > 1 && {
+      type: "trend",
+      group: parts.overview,
+      title: "Monthly active and new people",
+      note:
+        "From " +
+        use.source +
+        "." +
+        (whole(use, month) ? "" : " The last month is still in progress."),
+      labels: year,
+      series: [
+        { name: "Active people", values: past.map((r) => r?.[1] ?? null) },
+        { name: "New people", values: past.map((r) => r?.[2] ?? null) },
+      ],
+      unit: "n",
+    },
+    ...visuals,
+    features.length && {
+      type: "bars",
+      group: parts.steps,
+      half: true,
+      title: "Feature adoption",
+      note: "The share of monthly active people who used each feature.",
+      rows: features.toSorted((a, b) => (b[1] ?? -1) - (a[1] ?? -1)),
+      unit: "pct",
+      empty: "None of these events were observed this month.",
+    },
+    product && {
+      type: "list",
+      group: parts.steps,
+      half: features.length > 0,
+      title: "Funnel steps",
+      note: "Steps count in this order, within 14 days. The last one is the conversion.",
+      items: map.funnel.map((event, i) => ({
+        name: i + 1 + ". " + map.labels[event],
+        detail: event,
+        status: checked(event),
+      })),
+      empty:
+        "No funnel is set. Name the events that lead to a sale, in order, to see where people stop.",
+    },
+    status.length && sourceBlock(status, parts.sources),
+  ].filter(Boolean);
+  const own = (g) =>
+    g === parts.overview ||
+    (g === parts.steps && product) ||
+    blocks.some((b) => b.group === g) ||
+    tables.some((t) => t.group === g);
   return {
     fresh,
+    groups: Object.values(parts).filter(own),
+    visuals: blocks,
+    alerts: mapped.length
+      ? []
+      : [
+          "No analytics source is assigned here. Connect PostHog, Google Analytics or Search Console under Integrations, then assign it to this product.",
+        ],
     cards: use
       ? [
-          ["Monthly active people", u[1], "n", change(1)],
+          ["Monthly active people", u[1], "n", change(1), moved(1)],
           ["Weekly active people", u[3], "n", "Final 7 days of the period"],
           [
             "Average daily active people",
@@ -289,14 +329,14 @@ export function behaviorView(db, { month, product, now }) {
             "n",
             daily ? "Across days with activity" : "Daily report not loaded",
           ],
-          ["New people", u[2], "n", change(2)],
+          ["New people", u[2], "n", change(2), moved(2)],
           [
             "Returning people",
             Math.max(0, u[1] - u[2]),
             "n",
             "Active people first seen earlier",
           ],
-          ["Sessions", u[5], "n", change(5)],
+          ["Sessions", u[5], "n", change(5), moved(5)],
           ["Sessions per person", ratio(u[5], u[1]), "n", use.source],
           [
             "Daily to monthly ratio",
@@ -307,10 +347,10 @@ export function behaviorView(db, { month, product, now }) {
         ]
       : [],
     tables: [
-      attentionTable(errors),
+      { ...attentionTable(errors), group: parts.sources },
       named.length && {
+        group: parts.steps,
         title: "Mapped events and feature adoption",
-        open: true,
         columns: [
           ["Name"],
           ["Event"],
@@ -360,34 +400,44 @@ export function behaviorView(db, { month, product, now }) {
         ],
         rows: history,
       },
-      ...connectionTables(db, product),
-    ],
+      { ...historyTable(db, product), group: parts.sources },
+    ].filter((t) => t?.title),
     forms: [
-      ...connectionForms(db, product, month, providers),
+      ...sourceForms(month),
       product && {
+        group: parts.steps,
+        primary: !map.funnel.length,
+        wide: true,
         action: "event-map",
         title: "Set event names",
         submit: "Save event names",
         fields: [
           { name: "product", type: "hidden", value: product },
-          field("funnel", "Funnel steps, in order", "textarea", {
-            required: false,
-            value: map.funnel.map((e) => map.labels[e] + " = " + e).join("\n"),
-            hint: "One per line: Name = event_name. The final step counts as the conversion",
-          }),
-          field("features", "Feature events", "textarea", {
-            required: false,
-            value: map.features
-              .map((e) => map.featureLabels[e] + " = " + e)
-              .join("\n"),
-          }),
+          {
+            name: "funnel",
+            type: "steps",
+            item: "step",
+            max: 8,
+            label: "Funnel steps, in order",
+            hint: "What people do on the way to a sale. The last step counts as the conversion.",
+            value: map.funnel.map((e) => [map.labels[e], e]),
+            ...observed,
+          },
+          {
+            name: "features",
+            type: "steps",
+            item: "feature",
+            max: 40,
+            label: "Feature events",
+            hint: "One event for each feature you want to follow.",
+            value: map.features.map((e) => [map.featureLabels[e], e]),
+            ...observed,
+          },
         ],
         note: "Each application has its own event names. The report shows whether each one was observed.",
       },
     ].filter(Boolean),
     notes: [
-      !mapped.length &&
-        "No analytics source is assigned here. Connect PostHog, Google Analytics or Search Console under Integrations, then assign it to this product.",
       "People are the provider's anonymous or identified profiles. One person using two devices can count twice.",
       "New people were first seen by the provider this month. When two sources are connected, the cards use PostHog and never add them together.",
       "Funnel steps must happen in order within 14 days and inside the selected month. Retention follows people first seen in the period shown and counts any event as a return.",
@@ -455,6 +505,16 @@ export function releasesView(db, { month, product, now }) {
       done ? bugs(at, after) : null,
     ];
   });
+  const wait = (i) => {
+    const later =
+      rows[i][3] === null && rows[i][5] === null && rows[i][7] === null;
+    return later && Date.parse(rows[i][1]) + 14 * length > now
+      ? "After figures need 14 full days, on " +
+          day(Date.parse(rows[i][1]) + 14 * length) +
+          "."
+      : "";
+  };
+  const labelled = snap?.issues.some((i) => i.labels);
   const blockers = (snap?.issues ?? []).filter((i) =>
     i.labels?.some((l) => blocking.test(l)),
   );
@@ -463,8 +523,43 @@ export function releasesView(db, { month, product, now }) {
       "SELECT count(*) n FROM development_events WHERE product=? AND published LIKE ?",
     )
     .get(product, month + "%").n;
+  const shown = 6;
   return {
     fresh: snap?.synced,
+    visuals: [
+      {
+        type: "timeline",
+        title: "Releases",
+        note:
+          "Fourteen days before and after each one. Other changes at the same time can cause the same difference." +
+          (rows.length > shown
+            ? ` The latest ${shown} are shown. Release comparison lists all of them.`
+            : ""),
+        items: rows.slice(0, shown).map((r, i) => {
+          const done = !wait(i);
+          const pair = (name, k, unit) => [
+            name,
+            r[k],
+            done ? r[k + 1] : "later",
+            unit,
+          ];
+          return {
+            title: r[0],
+            date: r[1],
+            url: releases[i].url,
+            note: wait(i),
+            compare: [
+              pair("Revenue", 2, "usd"),
+              pair("New subscriptions", 4, "n"),
+              pair("Bug reports", 6, "n"),
+            ],
+          };
+        }),
+        empty: snap
+          ? "No published releases have been synchronized."
+          : "Connect a repository under Integrations → GitHub to see releases.",
+      },
+    ],
     cards: snap
       ? [
           ["Releases this month", inMonth, "n", "Published on GitHub"],
@@ -482,7 +577,7 @@ export function releasesView(db, { month, product, now }) {
           ],
           [
             "Labelled blockers",
-            snap.issues.some((i) => i.labels) ? blockers.length : null,
+            labelled ? blockers.length : null,
             "n",
             "Blocking, critical, urgent or P0",
           ],
@@ -506,6 +601,7 @@ export function releasesView(db, { month, product, now }) {
       },
       {
         title: "Blockers",
+        open: blockers.length > 0,
         columns: [["Issue"], ["Labels"], ["Updated"], ["Source", "link"]],
         rows: blockers.map((i) => [
           i.title,
@@ -515,7 +611,7 @@ export function releasesView(db, { month, product, now }) {
         ]),
         empty: !snap
           ? "Connect a repository to check its issues."
-          : !snap.issues.some((i) => i.labels)
+          : !labelled
             ? "Labels are not loaded yet. Synchronize the repository again."
             : "No sampled open issue has a blocking label.",
       },
@@ -577,6 +673,27 @@ export function healthView(db, { month, product, now }) {
       errors?.asOf,
     );
     const snap = snapshot(db, p.id);
+    const labelled = snap?.issues.filter((i) => i.labels);
+    const critical = labelled?.filter((i) =>
+      i.labels.some((l) => blocking.test(l)),
+    ).length;
+    add(
+      "Critical issues",
+      !labelled?.length
+        ? "Unavailable"
+        : critical
+          ? "Needs attention"
+          : "None labelled",
+      !snap
+        ? "No repository connected"
+        : !labelled.length
+          ? "No open issue with label data"
+          : critical +
+            " labelled critical, urgent or blocking in " +
+            labelled.length +
+            " sampled issues",
+      snap?.synced,
+    );
     const failed = db
       .prepare("SELECT error FROM integrations WHERE product=?")
       .get(p.id)?.error;
@@ -649,7 +766,43 @@ export function healthView(db, { month, product, now }) {
     );
   }
   const attention = rows.filter((r) => r[2] === "Needs attention").length;
+  const tones = {
+    "Needs attention": "bad",
+    Observed: "warn",
+    "Open items": "accent",
+    Running: "accent",
+    Unavailable: "neutral",
+    "No runs found": "neutral",
+  };
+  // Where the records behind each signal are listed.
+  const areas = [
+    ["Stability", "Application errors", "Analytics"],
+    ["Development activity", "Automated checks", "Development"],
+    ["Critical issues", "Critical issues", "Development"],
+    ["Customer feedback", "Customer feedback", "Feedback"],
+    ["Subscriptions", "Billing issues", "Subscriptions"],
+    ["Analytics availability", "Data connections", "Analytics"],
+  ];
+  const id = Object.fromEntries(products(db).map((p) => [p.name, p.id]));
   return {
+    visuals: [
+      {
+        type: "signals",
+        areas: areas.map(([name, signal, tab]) => ({
+          name,
+          items: rows
+            .filter((r) => r[1] === signal)
+            .map(([who, , status, detail, at]) => ({
+              product: who,
+              status,
+              detail,
+              at,
+              tone: tones[status] ?? "good",
+              go: ["Open", "Products", tab, id[who], month],
+            })),
+        })),
+      },
+    ],
     cards: [
       [
         "Signals needing attention",
@@ -684,7 +837,8 @@ export function healthView(db, { month, product, now }) {
     ],
   };
 }
-export function feedbackView(db, { month, product, now }) {
+const starText = (n) => n + (n === 1 ? " star" : " stars");
+export function feedbackView(db, { month, product, query, now }) {
   const rows = db
     .prepare(
       "SELECT f.*,d.rating,d.version FROM feedback f LEFT JOIN feedback_details d ON d.feedback=f.id WHERE (?='' OR f.product=?)",
@@ -694,7 +848,195 @@ export function feedbackView(db, { month, product, now }) {
   const rated = rows.filter((r) => r.rating);
   const inMonth = rows.filter((r) => r.created.startsWith(month));
   const versions = [...new Set(rated.map((r) => r.version || "Not provided"))];
+  const pick = (name, list) =>
+    list.includes(query.get(name)) ? query.get(name) : "";
+  const q = (query.get("q") ?? "").trim().slice(0, 100),
+    stars = pick("rating", ["1", "2", "3", "4", "5", "none"]),
+    version = pick("version", versions),
+    type = pick("type", ["bug", "feature", "support", "review"]),
+    state = pick("state", ["open", "resolved"]);
+  const matching = rows
+    .filter(
+      (r) =>
+        (!q ||
+          (r.title + "\n" + r.body).toLowerCase().includes(q.toLowerCase())) &&
+        (!stars ||
+          (stars === "none" ? !r.rating : r.rating === Number(stars))) &&
+        (!version || (r.rating && (r.version || "Not provided") === version)) &&
+        (!type || r.type === type) &&
+        (!state || (r.status === "resolved") === (state === "resolved")),
+    )
+    .sort((a, b) => (a.created < b.created ? 1 : -1));
+  const page = pageOf(query, "items", matching.length, 20);
+  const topics = recurringTerms(recent.filter((r) => r.body !== noText));
+  const year = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11));
+  const first = rows.map((r) => r.created.slice(0, 7)).sort()[0];
+  const perMonth = (match) =>
+    year.map((m) =>
+      // Months before the first record say nothing about feedback.
+      !first || m < first
+        ? null
+        : rows.filter((r) => r.created.startsWith(m) && match(r)).length,
+    );
+  const average = (list) =>
+    list.length ? list.reduce((n, r) => n + r.rating, 0) / list.length : null;
+  const names = new Map(products(db).map((p) => [p.id, p.name]));
+  const any = (label) => ["", label];
+  const list = "Browse feedback";
   return {
+    groups: ["Summary", list],
+    filters: {
+      group: list,
+      reset: { items: 1 },
+      fields: [
+        field("q", "Search feedback", "search", {
+          required: false,
+          maxlength: 100,
+          value: q,
+        }),
+        field("type", "Type", "select", {
+          options: [
+            any("All types"),
+            ...["bug", "feature", "support", "review"].map((t) => [
+              t,
+              title(t),
+            ]),
+          ],
+          value: type,
+        }),
+        field("rating", "Rating", "select", {
+          options: [
+            any("All ratings"),
+            ...[5, 4, 3, 2, 1].map((n) => [String(n), starText(n)]),
+            ["none", "Without a rating"],
+          ],
+          value: stars,
+        }),
+        field("version", "Version", "select", {
+          options: [any("All versions"), ...versions.map((v) => [v, v])],
+          value: version,
+        }),
+        field("state", "Status", "select", {
+          options: [
+            any("Open and resolved"),
+            ["open", "Open"],
+            ["resolved", "Resolved"],
+          ],
+          value: state,
+        }),
+      ],
+    },
+    visuals: [
+      {
+        type: "bars",
+        half: true,
+        title: "Rating distribution",
+        note: "Imported reviews only, not the store's own rating.",
+        rows: rated.length
+          ? [5, 4, 3, 2, 1].map((n) => {
+              const count = rated.filter((r) => r.rating === n).length;
+              return [
+                starText(n),
+                count,
+                ((count / rated.length) * 100).toFixed(0) + "%",
+              ];
+            })
+          : [],
+        unit: "n",
+        empty: "No reviews are imported yet.",
+      },
+      {
+        type: "bars",
+        half: true,
+        title: "Average rating by version",
+        note: "Out of five.",
+        rows: versions
+          .map((v) => {
+            const of = rated.filter((r) => (r.version || "Not provided") === v);
+            return [v, average(of), of.length + " reviews"];
+          })
+          .slice(0, 8),
+        unit: "n",
+        empty: "No reviews are imported yet.",
+      },
+      {
+        type: "trend",
+        title: "Feedback over time",
+        labels: year,
+        series: [
+          {
+            name: "Reviews",
+            kind: "bar",
+            values: perMonth((r) => r.type === "review"),
+          },
+          {
+            name: "Bugs",
+            kind: "bar",
+            values: perMonth((r) => r.type === "bug"),
+          },
+          {
+            name: "Requests and questions",
+            kind: "bar",
+            values: perMonth((r) => ["feature", "support"].includes(r.type)),
+          },
+        ],
+        unit: "n",
+        empty: "No feedback is recorded yet.",
+      },
+      {
+        type: "list",
+        title: "Recurring topics",
+        note: "Phrases in three or more items from the last 90 days. Repetition does not show severity or cause.",
+        items: topics.slice(0, 8).map(([phrase, n, open, example]) => ({
+          name: title(phrase),
+          detail: `${n} items, ${open} open. For example: ${example}`,
+          actions: [
+            ["load", { q: phrase, items: 1, part: list }, "Show items"],
+          ],
+        })),
+        empty:
+          "No phrase appears in three or more items from the last 90 days.",
+      },
+      {
+        type: "list",
+        group: list,
+        title:
+          matching.length.toLocaleString("en-US") +
+          (matching.length === 1 ? " item" : " items"),
+        items: matching.slice(page.offset, page.offset + 20).map((r) => ({
+          name: r.title,
+          text:
+            r.body === noText
+              ? ""
+              : r.body.slice(0, 280) + (r.body.length > 280 ? "…" : ""),
+          detail: [
+            product ? "" : names.get(r.product),
+            title(r.type),
+            r.rating ? starText(r.rating) : "",
+            r.version ? "Version " + r.version : "",
+            r.created.slice(0, 10),
+            r.source,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          status: [
+            title(r.status),
+            r.status === "resolved"
+              ? "good"
+              : ["high", "urgent"].includes(r.priority)
+                ? "bad"
+                : "neutral",
+          ],
+          go: product
+            ? null
+            : ["Open in inbox", "Products", "Feedback", r.product, month],
+        })),
+        pager: page.pager,
+        empty: rows.length
+          ? "Nothing matches these filters."
+          : "No feedback is recorded yet.",
+      },
+    ],
     cards: [
       ["Feedback this month", inMonth.length, "n", "By date recorded"],
       [
@@ -716,7 +1058,7 @@ export function feedbackView(db, { month, product, now }) {
       {
         title: "Recurring topics",
         columns: [["Phrase"], ["Items", "n"], ["Open", "n"], ["Example"]],
-        rows: recurringTerms(recent.filter((r) => r.body !== noText)),
+        rows: topics,
         empty:
           "No phrase appears in three or more items from the last 90 days.",
       },
@@ -778,12 +1120,72 @@ export function feedbackView(db, { month, product, now }) {
 }
 export const comparisonView = (db, context) =>
   shared(() => comparison(db, context));
-function comparison(db, { month, now }) {
+function comparison(db, { month, query, now }) {
   const all = products(db);
   const ids = Object.keys(metrics);
   const previous = shiftMonth(month, -1);
+  const chosen = Object.hasOwn(metrics, query.get("metric") ?? "")
+    ? query.get("metric")
+    : "monthly_revenue";
+  const read = (id, p, m) => measure(db, id, p.id, m, now).value;
+  const compare = (id) => ({
+    type: "bars",
+    half: true,
+    title: metrics[id].name,
+    rows: all.map((p) => {
+      const now = read(id, p, month),
+        then = read(id, p, previous);
+      return [
+        p.name,
+        now,
+        now === null
+          ? "No records for this month"
+          : then
+            ? `${now >= then ? "Up" : "Down"} ${Math.abs(((now - then) / then) * 100).toFixed(1)}% from the month before`
+            : "No prior comparison",
+      ];
+    }),
+    unit: metrics[id].unit,
+    empty: "No product has records for this month.",
+  });
+  const year = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11));
   return {
     cards: [],
+    filters: {
+      fields: [
+        field("metric", "Compare over time", "select", {
+          options: ids.map((id) => [id, metrics[id].name]),
+          value: chosen,
+        }),
+      ],
+    },
+    visuals: [
+      // Three lines are the most that stay easy to tell apart.
+      all.length <= 3
+        ? {
+            type: "trend",
+            title: metrics[chosen].name,
+            note: metrics[chosen].lower ? "Lower is better." : "",
+            labels: year,
+            series: all.map((p) => ({
+              name: p.name,
+              values: year.map((m) => read(chosen, p, m)),
+            })),
+            unit: metrics[chosen].unit,
+            empty: "No product has records for this measure.",
+          }
+        : { ...compare(chosen), half: false },
+      ...[
+        "net_profit",
+        "mrr",
+        "paying_subscribers",
+        "churn",
+        "active_people",
+        "engagement",
+      ]
+        .filter((id) => id !== chosen)
+        .map(compare),
+    ],
     tables: Object.entries({
       "Finance and subscriptions": ids.slice(
         0,

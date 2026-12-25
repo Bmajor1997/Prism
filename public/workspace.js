@@ -133,7 +133,15 @@ export function headquarters(state, product, expenses, scope) {
   ].join("");
   const overview = `<div class="summary-grid" data-view="Overview">${summaries}</div>`;
   const health = `<section data-view="Product health" class="panel"><h3>Monitoring coverage</h3>${unavailable(["Crashes", "Errors", "Performance", "Affected users", "Stack traces", "AI debugging"], "No runtime telemetry is connected. Alerts below reflect saved feedback and integration events.")}<h3>Incident details</h3>${alerts.map((n) => `<details><summary>${status(n.severity, n.severity === "critical" ? "bad" : "warn")} ${esc(n.title)}</summary><p>${esc(n.updated)} · ${n.read ? "Read" : "Unread"}</p></details>`).join("") || "<p>No active alerts recorded.</p>"}</section>`;
-  const analytics = `<section class="panel" data-view="Analytics"><h3>Usage and growth</h3>${unavailable(["User activity", "Acquisition", "Engagement", "Retention", "Conversion", "Performance"], "No analytics provider is connected. Financial metrics use recorded ledger entries.")}</section>`;
+  // With a source connected, its own report on this tab says what is known.
+  const measured = state.directory?.accounts.some(
+    (a) =>
+      /^(posthog|google)/.test(a.provider) &&
+      a.mappings.some((m) => m.scope === product),
+  );
+  const analytics = measured
+    ? ""
+    : `<section class="panel" data-view="Analytics"><h3>Usage and growth</h3>${unavailable(["User activity", "Acquisition", "Engagement", "Retention", "Conversion", "Performance"], "No analytics provider is connected. Financial metrics use recorded ledger entries.")}</section>`;
   return { intro, body: overview + health + analytics };
 }
 

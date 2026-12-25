@@ -535,6 +535,205 @@ figcaption p,
   padding-inline: 0;
   font-weight: var(--semibold);
 }
+.rest {
+  fill: var(--quiet);
+  background: var(--quiet);
+}
+.boards {
+  list-style: none;
+  margin: var(--lg) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--lg);
+}
+.boards > li {
+  background: var(--high);
+  border-radius: var(--soft);
+  padding: var(--lg);
+  display: grid;
+  gap: var(--sm);
+  align-content: start;
+  margin: 0;
+}
+.boards p {
+  margin: 0;
+  color: var(--sub);
+}
+.board-head,
+.board-money {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--md);
+}
+.board-money {
+  align-items: end;
+  margin-block: var(--sm);
+}
+.board-money small {
+  color: var(--sub);
+  display: block;
+}
+.board-money strong {
+  font-size: var(--type-section);
+  font-variant-numeric: tabular-nums;
+}
+.board-money .na {
+  color: var(--sub);
+  font-size: var(--type-body);
+}
+.boards .row-actions {
+  margin-top: var(--sm);
+}
+.signals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--xl);
+}
+.signals ul {
+  list-style: none;
+  margin: var(--sm) 0 0;
+  padding: 0;
+}
+.signals li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--md);
+  align-items: start;
+  padding-block: var(--md);
+  border-bottom: var(--edge);
+  margin: 0;
+}
+.signals li:last-child {
+  border: 0;
+}
+.signals li > div {
+  grid-row: span 2;
+}
+.signals li > a {
+  justify-self: end;
+}
+.signals small {
+  display: block;
+  color: var(--sub);
+}
+.timeline {
+  list-style: none;
+  margin: var(--lg) 0 0;
+  padding: 0;
+}
+.timeline > li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: var(--xl);
+  margin: 0;
+  padding-bottom: var(--xl);
+}
+.timeline > li > time {
+  color: var(--sub);
+}
+.timeline > li > div {
+  position: relative;
+  padding-left: var(--xl);
+}
+.timeline > li > div::before,
+.timeline > li > div::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+.timeline > li > div::before {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--s0);
+}
+.timeline > li:not(:last-child) > div::after {
+  left: 4px;
+  width: 2px;
+  top: 20px;
+  bottom: calc(-1 * var(--xl));
+  background: var(--track);
+}
+.timeline p {
+  margin: 2px 0 0;
+  color: var(--sub);
+}
+.changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sm) var(--xl);
+  margin-top: var(--sm);
+}
+.changes > div {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 190px;
+}
+.changes dd {
+  display: flex;
+  gap: var(--md);
+  align-items: end;
+  font-variant-numeric: tabular-nums;
+}
+.changes small {
+  display: block;
+  color: var(--sub);
+}
+.rows li > div > p {
+  margin: 4px 0 0;
+}
+.boards .quiet {
+  border-color: var(--quiet);
+}
+.insight-dialog .mapping legend {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+  font-weight: var(--semibold);
+  padding: 0;
+}
+.insight-dialog .mapping {
+  display: block;
+  grid-column: 1 / -1;
+}
+.mapping ol {
+  list-style: none;
+  padding: 0;
+  margin: var(--sm) 0;
+}
+.mapping li {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px var(--sm);
+  align-items: end;
+  margin: 0 0 var(--md);
+}
+.mapping li small {
+  grid-column: 1 / -1;
+  color: var(--sub);
+}
+.mapping .row-actions {
+  flex-wrap: nowrap;
+}
+.link-preview {
+  grid-column: 1 / -1;
+  background: var(--high);
+  border-radius: var(--soft);
+  padding: var(--md) var(--lg);
+}
+.link-preview output {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.link-preview .waiting {
+  color: var(--sub);
+}
 /* Goals */
 .goals {
   list-style: none;
@@ -984,6 +1183,13 @@ body.dark .goal .track {
 @media (max-width: 750px) {
   .pair-heads {
     display: none;
+  }
+  .timeline > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .mapping li {
+    grid-template-columns: 1fr;
   }
   .pairs li {
     grid-template-columns: minmax(0, 1fr);

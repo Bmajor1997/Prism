@@ -1,3 +1,4 @@
+import { slug, trackedLink } from "./public/links.js";
 import { randomUUID } from "node:crypto";
 import { digest } from "./security.js";
 import { adReference, convert, deleteEntry, insertRecord } from "./records.js";
@@ -38,13 +39,6 @@ export const templates = {
     "Invite people who left to return. Contact only people who consented.",
   ],
 };
-const slug = (v) =>
-  v
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 60);
 function owned(db, v) {
   const row = db
     .prepare("SELECT * FROM campaigns WHERE id=? AND product=?")
@@ -95,36 +89,8 @@ export function campaignFromTemplate(db, v) {
 }
 export function addLink(db, v) {
   const campaign = owned(db, v);
-  let url;
-  try {
-    url = new URL(v.destination);
-  } catch {
-    throw Error("Enter a full https:// landing page address");
-  }
-  if (url.protocol !== "https:" || url.username || url.password)
-    throw Error("Enter a full https:// landing page address");
-  const tags = {
-    source: slug(v.source ?? ""),
-    medium: slug(v.medium ?? ""),
-    content: slug(v.content ?? ""),
-  };
-  if (!tags.source || !tags.medium) throw Error("Enter a source and medium");
   return transaction(db, () => {
-    // Other parameters keep their exact text. Some sites sign them. Tracking
-    // copied from another campaign is dropped.
-    const query = url.search
-      .slice(1)
-      .split("&")
-      .filter((p) => p && !/^utm_/i.test(p));
-    query.push(
-      "utm_source=" + tags.source,
-      "utm_medium=" + tags.medium,
-      "utm_campaign=" + identifier(db, campaign),
-    );
-    if (tags.content) query.push("utm_content=" + tags.content);
-    const address =
-      url.href.split(/[?#]/)[0] + "?" + query.join("&") + url.hash;
-    if (address.length > 2000) throw Error("The address is too long");
+    const { address, tags } = trackedLink(v, identifier(db, campaign));
     const saved = db
       .prepare("INSERT OR IGNORE INTO campaign_links VALUES (?,?,?,?,?,?,?)")
       .run(

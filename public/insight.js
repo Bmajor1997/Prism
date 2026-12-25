@@ -226,7 +226,11 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             part.hidden = part.dataset.in !== b.dataset.part;
         };
       for (const b of output.querySelectorAll("[data-load]"))
-        b.onclick = () => open(JSON.parse(b.dataset.load));
+        b.onclick = () => {
+          const { part, ...query } = JSON.parse(b.dataset.load);
+          if (part) places.set(key, part);
+          return open(query);
+        };
       const filters = output.querySelector("[data-filters]");
       if (filters) {
         // A new filter starts again at the first page.
@@ -359,6 +363,12 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       };
       // Sorting replaces rows, so one listener serves every row button.
       output.onclick = (e) => {
+        const copied = e.target.closest("[data-copy]");
+        if (copied)
+          navigator.clipboard
+            .writeText(copied.dataset.copy)
+            .then(() => status("Link copied"))
+            .catch(() => status("Copying is blocked here. Select the address"));
         const b = e.target.closest("[data-act]");
         if (b) launch(b.dataset.act, JSON.parse(b.dataset.preset));
       };

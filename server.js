@@ -1118,6 +1118,8 @@ const server = http.createServer(async (req, res) => {
       "/format.js": "format.js",
       "/forms.js": "forms.js",
       "/simulate.js": "simulate.js",
+      "/boards.js": "boards.js",
+      "/links.js": "links.js",
       "/simulator.js": "simulator.js",
       "/handoff.js": "handoff.js",
       "/statements.js": "statements.js",
