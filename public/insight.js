@@ -216,7 +216,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       jump = false;
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
-    const open = async (extra = {}, strict = false) => {
+    const open = async (extra = {}, strict = false, gentle = false) => {
       const before = params;
       params = { ...params, ...extra };
       jump = "id" in extra;
@@ -239,6 +239,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           await new Promise((done) =>
             busy.addEventListener("close", done, { once: true }),
           );
+        if (gentle && output.querySelector("dialog[data-plain]")) return;
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
@@ -255,6 +256,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       }
     };
     output.refresh = open;
+    // Whether a field holds something that the report was not asked for.
+    const unsent = (field) =>
+      field.value !== (params[field.name] ?? field.defaultValue);
     // A report can have several pagers. Focus stays with the one in use.
     const pagers = (used) => {
       const names = (b) => Object.keys(JSON.parse(b.dataset.load)).join();
@@ -280,7 +284,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       // Text that is still being typed moves to the new field with its cursor.
       const typing =
         active?.matches("[type=date],[type=search]") &&
-        active.value !== active.defaultValue
+        !active.validity.badInput &&
+        unsent(active)
           ? [active.value, active.selectionStart, active.selectionEnd]
           : null;
       redrawing = true;
@@ -304,14 +309,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (returning?.key === key) {
         const { act, preset } = returning;
         returning = null;
-        const again = [...output.querySelectorAll("[data-act]")].find(
-          (b) => b.dataset.act === act && b.dataset.preset === preset,
-        );
-        const heading = panel.querySelector("h3");
-        heading.tabIndex = -1;
-        (again?.checkVisibility() ? again : heading).focus({
-          preventScroll: true,
-        });
+        // Someone who already went on to a filter stays there.
+        if (!active?.name) {
+          const again = [...output.querySelectorAll("[data-act]")].find(
+            (b) => b.dataset.act === act && b.dataset.preset === preset,
+          );
+          const heading = panel.querySelector("h3");
+          heading.tabIndex = -1;
+          (again?.checkVisibility() ? again : heading).focus({
+            preventScroll: true,
+          });
+        }
       }
       bindCharts(output);
       bindSimulator(output);
@@ -340,8 +348,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             ...Object.fromEntries(new FormData(filters)),
           });
         // Leaving a field comes late, so another filter may have sent its text.
-        const leave = ({ name, value }) =>
-          (params[name] ?? "") !== value && apply();
+        const leave = (field) => unsent(field) && apply();
         filters.onsubmit = (e) => {
           e.preventDefault();
           apply();
@@ -355,12 +362,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           apply();
         };
         filters.addEventListener("focusout", (e) => {
-          if (
-            redrawing ||
-            !typed(e) ||
-            e.target.value === e.target.defaultValue
-          )
-            return;
+          if (redrawing || !typed(e) || !unsent(e.target)) return;
           // A press that ends the search must still reach its button.
           if (pressed)
             addEventListener(
@@ -567,15 +569,12 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             // A refused row may be out of date, so closing brings the latest,
             // unless that would erase what is written in another form.
             const again = { key: panel.dataset.insight, ...used, params };
-            if (
-              !dialog.dataset.plain &&
-              (/has changed/.test(e.message) ||
-                !output.querySelector("dialog[data-plain]"))
-            )
+            const changed = /has changed/.test(e.message);
+            if (!dialog.dataset.plain)
               dialog.onclose = () => {
                 if (!output.isConnected) return;
                 returning = again;
-                open().finally(() => {
+                open({}, false, !changed).finally(() => {
                   if (returning === again) returning = null;
                 });
               };

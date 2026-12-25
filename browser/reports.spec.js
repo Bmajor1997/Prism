@@ -766,8 +766,26 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   await search.press("Enter");
   await expect(panel.locator(".people > li")).toHaveCount(1);
   expect(asked).toEqual(["", "person1@"]);
-  // A search that failed is sent again when the field is left.
+  // A search that was cleared while it loaded stays cleared.
   await page.unroute("**/api/view?*");
+  let finish;
+  const waiting = new Promise((done) => (finish = done));
+  await page.route("**/api/view?*", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await search.fill("person3@");
+  await search.press("Enter");
+  await search.fill("");
+  finish();
+  await expect(panel.locator(".people > li")).toContainText([
+    "person3@example.com",
+  ]);
+  await expect(search).toHaveValue("");
+  await page.unroute("**/api/view?*");
+  await search.blur();
+  await expect(panel.locator(".people > li")).toHaveCount(25);
+  // A search that failed is sent again when the field is left.
   await page.route("**/api/view?*", (route) => route.abort());
   await search.fill("person2@");
   await search.press("Enter");
