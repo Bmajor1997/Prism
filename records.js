@@ -174,16 +174,35 @@ export function importRecords(db, v) {
     };
   });
 }
+export const adReference = (campaign, channel, date) =>
+  digest(JSON.stringify(["ads", campaign, channel, date]));
+export function deleteEntry(db, id) {
+  db.prepare(
+    "UPDATE bank_lines SET state='open',target=NULL,target_product=NULL WHERE state='entry' AND target=?",
+  ).run(id);
+  return db.prepare("DELETE FROM entries WHERE id=?").run(id).changes;
+}
 export function removeRecord(db, v) {
   if (v.confirm !== "remove") throw Error("Confirm the removal");
   return transaction(db, () => {
     if (db.prepare("SELECT 1 FROM recurring_posts WHERE entry=?").get(v.id))
       throw Error("Recurring expenses cannot be removed here");
-    db.prepare(
-      "UPDATE bank_lines SET state='open',target=NULL,target_product=NULL WHERE state='entry' AND target=?",
-    ).run(v.id);
-    if (!db.prepare("DELETE FROM entries WHERE id=?").run(v.id).changes)
-      throw Error("Record not found");
+    // An imported advertising day goes with its cost, so that the report can be
+    // imported again and no channel shows a cost Finance does not have.
+    const saved = db
+      .prepare(
+        "SELECT d.campaign,d.reference,e.date FROM entries e JOIN entry_details d ON d.entry=e.id WHERE e.id=?",
+      )
+      .get(v.id);
+    if (saved?.campaign && saved.reference)
+      for (const r of db
+        .prepare("SELECT * FROM ad_reports WHERE campaign=? AND date=?")
+        .all(saved.campaign, saved.date))
+        if (adReference(r.campaign, r.channel, r.date) === saved.reference)
+          db.prepare(
+            "DELETE FROM ad_reports WHERE campaign=? AND channel=? AND date=?",
+          ).run(r.campaign, r.channel, r.date);
+    if (!deleteEntry(db, v.id)) throw Error("Record not found");
     return { message: "Record removed" };
   });
 }

@@ -13,13 +13,13 @@ Assign a PostHog project, GA4 property, Search Console site or RevenueCat projec
 
 A missing permission affects only its own section. Requests are read-only and use fixed provider hosts. PostHog queries can count toward the provider plan, so each refresh and each 30-day automatic schedule needs confirmation.
 
-A section leaves the queue before its request is sent. A restart can skip a section but cannot repeat a query. Rate limits pause the job until the provider's stated time. A failed or empty refresh keeps the last valid report and shows the reason. Unassigning the source deletes its saved reports.
+A section leaves the queue before its request is sent. A restart can skip a section but cannot repeat a query. Rate limits pause the job until the provider's stated time. When a provider is unavailable, a section is tried up to three times, 15 minutes apart. An automatic schedule reads each finished month once more after the third day. Stopping a schedule also cancels its waiting refresh. Flags, experiments, replays and the RevenueCat overview have no history, so only the current month includes them. A failed or empty refresh keeps the last valid report and shows the reason. Unassigning the source deletes its saved reports.
 
 RevenueCat charts are aggregates. Prism does not request customer records. Provider charts appear beside webhook metrics and are never added to them.
 
 ## Event names
 
-Each product maps its own funnel steps and features under Set event names. Names are sent as bound query values. The report marks each name as observed or not observed. Funnel steps must happen in order within 14 days and inside the month. The final step counts as the conversion.
+Each product maps its own funnel steps and features under Set event names. Names are sent as bound query values. The report marks each name as observed or not observed. Funnel steps must happen in order within 14 days and inside the month. The final step counts as the conversion. After the steps change, earlier reports are marked and no longer count as conversions until they are refreshed. Without a funnel, conversions are GA4 key events.
 
 ## Releases, health and feedback
 

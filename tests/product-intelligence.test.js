@@ -540,3 +540,212 @@ test("the metric registry never reports missing inputs as zero", () => {
   }
   db.close();
 });
+
+const put = (db, kind, data, { account = "acc", resource = "42", at } = {}) =>
+  db
+    .prepare(
+      "INSERT OR REPLACE INTO provider_details VALUES(?,'a',?,?,?,?,?,NULL,?)",
+    )
+    .run(
+      account,
+      resource,
+      kind,
+      month,
+      at ?? now,
+      at ?? now,
+      JSON.stringify(data),
+    );
+
+test("combined figures use one source and one definition of a conversion", () => {
+  const { db } = setup();
+  db.exec(
+    "INSERT INTO provider_accounts(id,provider,label,credential,minutes,due) VALUES('ga','googleAnalytics','M','x',60,0);INSERT INTO provider_resources VALUES('ga','9','P','',1);INSERT INTO provider_mappings VALUES('ga','a','9')",
+  );
+  const ga = { account: "ga", resource: "9" };
+  put(db, "usage", { rows: [["Month", 900, 1, 1, 1, 1000, 2, 0.5]] }, ga);
+  put(db, "daily", { rows: [["2026-03-01", 700, 1, 1, 1]] }, ga);
+  put(db, "channels", { rows: [["Organic", 1, 1, 1, 25]] }, ga);
+  put(db, "usage", { rows: [["Month", 100, 30, 70, 20, 200, 5000]] });
+  const value = (id) => measure(db, id, "a", month, now).value;
+  assert.equal(value("active_people"), 100, "PostHog answers first");
+  assert.equal(
+    view(db, "behavior").cards.find((c) => /daily active/.test(c[0]))[1],
+    null,
+    "daily figures of another source are not mixed in",
+  );
+  assert.equal(value("marketing_conversions"), 25);
+  saveEventMap(db, { product: "a", funnel: "Start = start\nPaid = paid" });
+  assert.equal(value("marketing_conversions"), null);
+  put(db, "funnel", {
+    rows: [
+      [1, 5, null],
+      [2, 3, 9],
+    ],
+    steps: ["start", "paid"],
+  });
+  assert.equal(value("marketing_conversions"), 3);
+  saveEventMap(db, { product: "a", funnel: "Start = start\nPaid = bought" });
+  assert.equal(value("marketing_conversions"), null);
+  assert.ok(table(view(db, "behavior"), "(earlier event names)"));
+  put(db, "errors", { rows: [["E", "1", 9, 5]], partial: true });
+  assert.equal(value("app_stability"), null);
+  db.close();
+});
+
+test("a failing provider is tried again and a stopped refresh ends", async () => {
+  const { db, source } = setup();
+  ask(db, source);
+  const calls = [];
+  const down = async () => {
+    calls.push(1);
+    return reply({}, { status: 503 });
+  };
+  await run(db, down);
+  assert.equal(calls.length, 1, "one failure pauses the job");
+  assert.equal(db.prepare("SELECT failed FROM detail_jobs").get().failed, 0);
+  db.exec("UPDATE provider_accounts SET error='Authorization failed'");
+  assert.match(
+    scheduleDetails(db, { source, interval: "stop" }, {}, now).message,
+    /cancelled/,
+  );
+  db.exec("UPDATE provider_accounts SET error=NULL");
+  assert.equal(await run(db, down, now + 3600000), false);
+  // Every section fails for good after three tries.
+  ask(db, source, now + 3600000);
+  for (let i = 1; i < 60; i++) await run(db, down, now + 3600000 + i * 900000);
+  const job = db.prepare("SELECT * FROM detail_jobs ORDER BY rowid DESC").get();
+  assert.ok(job.finished);
+  db.close();
+});
+
+test("a source unassigned while access renews receives no request", async () => {
+  const { db, source } = setup("googleAnalytics", "123");
+  db.prepare("UPDATE provider_accounts SET credential=?").run(
+    seal(
+      JSON.stringify({
+        access: "old",
+        refresh: "r",
+        client: "c",
+        clientSecret: "s",
+        expires: 0,
+      }),
+      key,
+      "acc:googleAnalytics",
+    ),
+  );
+  ask(db, source);
+  const urls = [];
+  await run(db, async (url) => {
+    urls.push(String(url));
+    db.exec("DELETE FROM provider_mappings");
+    return reply({ access_token: "new-token", expires_in: 3600 });
+  });
+  assert.ok(urls.every((u) => !u.includes("analyticsdata")));
+  db.close();
+});
+
+test("a finished month is read once more and lists of today stay out of it", async () => {
+  const { db, source } = setup();
+  const start = Date.parse("2026-03-28T00:00:00Z");
+  scheduleDetails(
+    db,
+    { source, interval: "7", confirm: "authorize-30-days" },
+    {},
+    start,
+  );
+  await run(db, posthog([]), start);
+  const april = start + 7 * 86400000;
+  await run(db, posthog([]), april);
+  await run(db, posthog([]), april + 3600000);
+  const jobs = db
+    .prepare("SELECT month FROM detail_jobs ORDER BY created")
+    .all();
+  assert.deepEqual(
+    jobs.map((j) => j.month),
+    ["2026-03", "2026-03", "2026-04"],
+  );
+  const flags = db
+    .prepare(
+      "SELECT synced FROM provider_details WHERE kind='flags' ORDER BY month",
+    )
+    .all();
+  assert.deepEqual(
+    flags.map((f) => f.synced),
+    [start, april + 3600000],
+  );
+  // Saving the schedule again does not start another refresh.
+  scheduleDetails(
+    db,
+    { source, interval: "7", confirm: "authorize-30-days" },
+    {},
+    april + 7200000,
+  );
+  assert.equal(await run(db, posthog([]), april + 7200000), false);
+  assert.throws(() => ask(db, source, april), /just refreshed/);
+  db.close();
+});
+
+test("shortened lists are marked and an unfinished chart month is incomplete", () => {
+  const rows = Array.from({ length: 101 }, () => ["E", "1", 1, 1]);
+  const errors = sections.posthog.errors.parse({ results: rows });
+  assert.deepEqual([errors.rows.length, errors.partial], [100, true]);
+  const at = (m) => Date.parse(m + "-01T00:00:00Z") / 1000;
+  const chart = sections.revenuecat.revenue.parse(
+    {
+      object: "chart_data",
+      values: [
+        [at("2026-02"), 5],
+        [at("2026-03"), 2],
+      ],
+    },
+    { month, end: now },
+  );
+  assert.deepEqual(
+    chart.rows.map((r) => r[4]),
+    ["Final", "Incomplete"],
+  );
+});
+
+test("health and release reports separate no evidence from no problem", () => {
+  const { db } = setup();
+  db.exec(
+    "INSERT INTO integrations(product,repository,error) VALUES('a','o/r','failed')",
+  );
+  db.prepare("INSERT INTO development_snapshots VALUES('a','o/r',?,?)").run(
+    "2026-03-19T00:00:00Z",
+    JSON.stringify({
+      repository: "o/r",
+      pulls: [],
+      workflows: [],
+      issues: [
+        { title: "Later", labels: ["non-blocking"] },
+        { title: "Now", labels: ["blocker"] },
+      ],
+    }),
+  );
+  db.exec(
+    "INSERT INTO development_events VALUES('a','1','v2','https://github.com/o/r/releases/1','2026-02-20T09:00:00Z')",
+  );
+  importReviews(db, {
+    product: "a",
+    source: "App Store",
+    csv: "id,date,rating,title,body\n1,2026-03-01,5,,\n2,2026-03-02,4,,\n3,2026-03-02,4,,",
+  });
+  const releases = view(db, "releases");
+  assert.deepEqual(
+    table(releases, "Blockers").rows.map((r) => r[0]),
+    ["Now"],
+  );
+  assert.equal(table(releases, "comparison").rows[0][6], null);
+  const signal = (name) =>
+    table(view(db, "health"), "signals").rows.find((r) => r[1] === name);
+  assert.equal(signal("Automated checks")[2], "Needs attention");
+  assert.equal(signal("Customer feedback")[2], "None open");
+  put(db, "events", { rows: [] });
+  db.exec("UPDATE provider_details SET error='Permission denied.'");
+  assert.equal(signal("Data connections")[2], "Needs attention");
+  const feedback = view(db, "feedback");
+  assert.equal(feedback.cards[1][1], 0);
+  assert.equal(table(feedback, "Recurring topics").rows.length, 0);
+  db.close();
+});

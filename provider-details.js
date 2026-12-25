@@ -11,7 +11,9 @@ import {
   transaction,
   validMonth,
 } from "./money.js";
-const day = 86400000;
+const day = 86400000,
+  cooldown = 5 * 60000,
+  pause = 15 * 60000;
 
 export function eventMap(db, product) {
   const rows = db
@@ -23,7 +25,11 @@ export function eventMap(db, product) {
   return {
     funnel: pick("funnel").map((r) => r.event),
     features: pick("feature").map((r) => r.event),
-    labels: Object.fromEntries(rows.map((r) => [r.event, r.label])),
+    // One event can be a funnel step and a feature under different names.
+    labels: Object.fromEntries(pick("funnel").map((r) => [r.event, r.label])),
+    featureLabels: Object.fromEntries(
+      pick("feature").map((r) => [r.event, r.label]),
+    ),
   };
 }
 // One mapping per line: "Label = event_name". A bare name is its own label.
@@ -60,6 +66,13 @@ export function saveEventMap(db, v) {
   return { message: "Event names saved. They apply to the next refresh" };
 }
 
+const order = [
+  "posthog",
+  "posthogEU",
+  "googleAnalytics",
+  "googleSearch",
+  "revenuecat",
+];
 export function sources(db, scope) {
   return db
     .prepare(
@@ -67,7 +80,8 @@ export function sources(db, scope) {
  FROM provider_accounts a JOIN provider_mappings m ON m.account=a.id JOIN provider_resources r USING(account,resource) WHERE m.scope=? ORDER BY a.provider,r.name`,
     )
     .all(scope)
-    .filter((r) => Object.hasOwn(sections, r.provider));
+    .filter((r) => Object.hasOwn(sections, r.provider))
+    .sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
 }
 const keyOf = (value) => {
   const parts = JSON.parse(value);
@@ -95,7 +109,12 @@ function enqueue(db, row, month, now) {
   if (open) return false;
   const map = eventMap(db, row.scope);
   const pending = Object.entries(sections[row.provider])
-    .filter(([, s]) => !s.needs || s.needs({ map }))
+    .filter(
+      ([, s]) =>
+        (!s.needs || s.needs({ map })) &&
+        // These lists have no history. An earlier month would get today's.
+        (!s.current || month === new Date(now).toISOString().slice(0, 7)),
+    )
     .map(([kind]) => kind);
   db.prepare(
     "INSERT INTO detail_jobs(id,account,scope,resource,month,pending,created) VALUES(?,?,?,?,?,?,?)",
@@ -116,7 +135,15 @@ export function requestDetails(db, v, { vault } = {}, now = Date.now()) {
   if (!validMonth(v.month) || monthStart(v.month) > now)
     throw Error("Choose a past or current month");
   return transaction(db, () => {
-    if (!enqueue(db, mapped(db, v), v.month, now))
+    const row = mapped(db, v);
+    const recent = db
+      .prepare(
+        "SELECT 1 FROM detail_jobs WHERE account=? AND scope=? AND resource=? AND month=? AND saved>0 AND finished>?",
+      )
+      .get(row.account, row.scope, row.resource, v.month, now - cooldown);
+    if (recent)
+      throw Error("This month was just refreshed. Try again in five minutes");
+    if (!enqueue(db, row, v.month, now))
       throw Error("A refresh is already in progress");
     return {
       message: "Refresh queued. Results appear here as each section finishes",
@@ -125,17 +152,29 @@ export function requestDetails(db, v, { vault } = {}, now = Date.now()) {
 }
 export function scheduleDetails(db, v, _context, now = Date.now()) {
   return transaction(db, () => {
-    const row = mapped(db, v);
     if (v.interval === "stop") {
+      // Stopping must also work while the connection has an error.
+      const [account, scope, resource] = keyOf(v.source);
+      const key = [account, scope, resource];
       db.prepare(
         "DELETE FROM detail_schedules WHERE account=? AND scope=? AND resource=?",
-      ).run(row.account, row.scope, row.resource);
-      return { message: "Automatic refresh stopped" };
+      ).run(...key);
+      const open = db
+        .prepare(
+          "UPDATE detail_jobs SET finished=?,note='Stopped by you' WHERE account=? AND scope=? AND resource=? AND finished IS NULL",
+        )
+        .run(now, ...key).changes;
+      return {
+        message:
+          "Automatic refresh stopped" +
+          (open ? ". The waiting refresh was cancelled" : ""),
+      };
     }
+    const row = mapped(db, v);
     if (!["1", "7"].includes(v.interval) || v.confirm !== "authorize-30-days")
       throw Error("Confirm automatic refresh for 30 days");
     db.prepare(
-      `INSERT INTO detail_schedules VALUES(?,?,?,?,?,?) ON CONFLICT(account,scope,resource) DO UPDATE SET days=excluded.days,due=excluded.due,expires=excluded.expires`,
+      `INSERT INTO detail_schedules VALUES(?,?,?,?,?,?) ON CONFLICT(account,scope,resource) DO UPDATE SET days=excluded.days,due=MIN(due,excluded.due+excluded.days*${day}),expires=excluded.expires`,
     ).run(
       row.account,
       row.scope,
@@ -149,7 +188,20 @@ export function scheduleDetails(db, v, _context, now = Date.now()) {
 }
 
 const limited = Symbol("limited");
-async function fetchSection(db, key, job, row, kind, request, now, signal) {
+const retry = Symbol("retry");
+const later = (message) =>
+  Object.assign(Error(message), { [retry]: true, shown: true });
+async function fetchSection(
+  db,
+  key,
+  job,
+  row,
+  kind,
+  request,
+  now,
+  signal,
+  current,
+) {
   const def = sections[row.provider][kind];
   const c = {
     ...range(job.month, now),
@@ -159,9 +211,13 @@ async function fetchSection(db, key, job, row, kind, request, now, signal) {
   };
   if (def.needs && !def.needs(c)) return;
   const credential = row.provider.startsWith("google")
-    ? await googleAccess(db, key, row, request, signal)
+    ? await googleAccess(db, key, row, request, signal).catch(() => {
+        throw later("Google did not renew access. Check this connection.");
+      })
     : unseal(row.credential, key, row.id + ":" + row.provider);
   const send = async (spec) => {
+    // The owner may have disconnected or unassigned it while access renewed.
+    if (!current()) throw Error("Connection changed");
     const response = await request(endpoint(row, spec), {
       method: spec.body ? "POST" : "GET",
       redirect: "error",
@@ -174,10 +230,11 @@ async function fetchSection(db, key, job, row, kind, request, now, signal) {
     });
     if (!response.ok) {
       await response.body?.cancel();
+      if (response.status >= 500) throw later("Provider unavailable");
       const error = Error(
         [401, 403].includes(response.status)
           ? "Permission denied. Check this key's read permissions."
-          : "Provider unavailable",
+          : "The provider refused this report",
       );
       if (response.status === 429) {
         const header = response.headers.get("retry-after") || "";
@@ -185,7 +242,7 @@ async function fetchSection(db, key, job, row, kind, request, now, signal) {
           now + day,
           /^\d+$/.test(header)
             ? now + Number(header) * 1000
-            : Date.parse(header) || now + 15 * 60000,
+            : Date.parse(header) || now + pause,
         );
       }
       error.shown = true;
@@ -208,7 +265,35 @@ async function fetchSection(db, key, job, row, kind, request, now, signal) {
     error.shown = true;
     throw error;
   }
-  return def.steps ? { ...result, steps: c.map.funnel } : result;
+  return {
+    ...result,
+    ...(def.steps && { steps: c.map.funnel }),
+    ...(def.goal && { goal: c.map.funnel.at(-1) ?? null }),
+  };
+}
+
+// Late data arrives for about three days after a month ends. A month last read
+// before then gets one more run, and the current month follows an hour later.
+function reportMonth(db, due, now) {
+  const current = new Date(now).toISOString().slice(0, 7);
+  const settled = monthStart(current) + 3 * day;
+  const previous = shiftMonth(current, -1);
+  if (now < settled) return { month: previous };
+  const key = [due.account, due.scope, due.resource, previous];
+  const open =
+    db
+      .prepare(
+        "SELECT 1 FROM provider_details WHERE account=? AND scope=? AND resource=? AND month=?",
+      )
+      .get(...key) &&
+    !db
+      .prepare(
+        "SELECT 1 FROM detail_jobs WHERE account=? AND scope=? AND resource=? AND month=? AND created>=?",
+      )
+      .get(...key, settled);
+  return open
+    ? { month: previous, next: now + 60 * 60000 }
+    : { month: current };
 }
 
 // Runs one job until the signal's budget is close. Each section leaves the
@@ -234,17 +319,12 @@ export async function syncDueDetails(
       )
       .get(now, now, now, now);
     if (!due) return;
+    const { month, next = now + due.days * day } = reportMonth(db, due, now);
+    // A refresh the owner started is still running, so this one waits for it.
+    const added = enqueue(db, due, month, now);
     db.prepare(
       "UPDATE detail_schedules SET due=? WHERE account=? AND scope=? AND resource=?",
-    ).run(now + due.days * day, due.account, due.scope, due.resource);
-    const current = new Date(now).toISOString().slice(0, 7);
-    // The first three days close the previous month after late data arrives.
-    enqueue(
-      db,
-      due,
-      now < monthStart(current) + 3 * day ? shiftMonth(current, -1) : current,
-      now,
-    );
+    ).run(added ? next : now + pause, due.account, due.scope, due.resource);
   });
   const job = db
     .prepare(
@@ -263,7 +343,9 @@ export async function syncDueDetails(
   for (;;) {
     const row = open();
     if (!row || signal.aborted || Date.now() - began > budget) return true;
-    const [kind, ...rest] = JSON.parse(row.pending);
+    // A section that is tried again carries its count, such as "usage:2".
+    const [entry, ...rest] = JSON.parse(row.pending);
+    const [kind, tries = 1] = entry?.split(":") ?? [];
     if (!kind) {
       db.prepare("UPDATE detail_jobs SET finished=? WHERE id=?").run(
         now,
@@ -287,18 +369,23 @@ export async function syncDueDetails(
         request,
         now,
         signal,
+        open,
       );
       if (!result) continue;
     } catch (e) {
-      if (e[limited]) {
+      if (e[limited] || (e[retry] && tries < 3)) {
         // A refused request was not run, so this section can wait its turn.
         db.prepare("UPDATE detail_jobs SET pending=? WHERE id=?").run(
-          JSON.stringify([kind, ...rest]),
+          JSON.stringify(
+            e[limited]
+              ? [entry, ...rest]
+              : [...rest, kind + ":" + (Number(tries) + 1)],
+          ),
           job.id,
         );
         db.prepare(
-          "UPDATE provider_accounts SET query_after=MAX(query_after,?) WHERE id=?",
-        ).run(e[limited], job.account);
+          "UPDATE provider_accounts SET query_after=MAX(query_after,?) WHERE id=? AND revision=?",
+        ).run(e[limited] ?? now + pause, job.account, job.revision);
         return true;
       }
       failure = e.shown ? e.message : "The provider returned no usable report.";

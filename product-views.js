@@ -10,7 +10,7 @@ import {
   sourceKey,
   sources,
 } from "./provider-details.js";
-import { importReviews, recurringTerms } from "./feedback.js";
+import { importReviews, noText, recurringTerms } from "./feedback.js";
 import {
   earliest,
   latest,
@@ -18,7 +18,7 @@ import {
   timelines,
 } from "./subscription-metrics.js";
 import { basisFor } from "./profit.js";
-import { measure, metrics, report } from "./metrics.js";
+import { measure, metrics, report, shared } from "./metrics.js";
 import { monthEnd, monthStart, ratio, shiftMonth } from "./money.js";
 import { day, field, file, products, title } from "./view-kit.js";
 const length = 86400000;
@@ -29,11 +29,6 @@ const providerNames = {
   googleSearch: "Search Console",
   revenuecat: "RevenueCat",
 };
-const usageOrder = Object.fromEntries(
-  ["posthog", "posthogEU", "googleAnalytics", "googleSearch", "revenuecat"].map(
-    (p, i) => [p, i],
-  ),
-);
 
 function funnelTable(data, map) {
   const reached = data.steps.map((_, i) =>
@@ -92,6 +87,14 @@ function cohortTable(data, unit) {
 }
 function sectionTable(source, kind, row, map, many) {
   const def = sections[source.provider][kind];
+  // A funnel counts the steps that were asked for, whatever they are now.
+  const earlier =
+    def.steps &&
+    row.data &&
+    row.data.steps?.join("\n") !== map.funnel.join("\n");
+  // These lists always show the moment they were read.
+  const read =
+    def.current && row.synced ? " (read " + day(row.synced) + ")" : "";
   const name = (many ? providerNames[source.provider] + " · " : "") + def.title;
   const shape =
     def.steps && row.data
@@ -100,29 +103,34 @@ function sectionTable(source, kind, row, map, many) {
         ? cohortTable(row.data, def.cohort)
         : { columns: def.columns, rows: row.data?.rows ?? [] };
   return {
-    title: name + (row.data?.partial ? " (partial)" : ""),
+    title:
+      name +
+      read +
+      (earlier ? " (earlier event names)" : "") +
+      (row.data?.partial ? " (partial)" : ""),
     ...shape,
     empty: row.error || "Nothing recorded for this period.",
   };
 }
 export function connectionForms(db, product, month, providers) {
-  const mapped = sources(db, product).filter(
-    (s) => providers.includes(s.provider) && s.available,
+  const mapped = sources(db, product).filter((s) =>
+    providers.includes(s.provider),
   );
-  if (!mapped.length) return [];
-  const source = field("source", "Connected source", "select", {
-    options: mapped.map((s) => [
-      sourceKey(s),
-      providerNames[s.provider] + " · " + s.name,
-    ]),
-  });
+  const available = mapped.filter((s) => s.available);
+  const choose = (list) =>
+    field("source", "Connected source", "select", {
+      options: list.map((s) => [
+        sourceKey(s),
+        providerNames[s.provider] + " · " + s.name,
+      ]),
+    });
   return [
-    {
+    available.length && {
       action: "details-refresh",
       title: "Refresh detailed reports",
       submit: "Queue refresh",
       fields: [
-        source,
+        choose(available),
         field("month", "Month", "month", { value: month }),
         field("confirm", "Send these aggregate read-only queries", "checkbox", {
           value: "aggregate",
@@ -130,12 +138,13 @@ export function connectionForms(db, product, month, providers) {
       ],
       note: "Each refresh sends one query per section. Queries can count toward your provider plan.",
     },
-    {
+    // A source that lost access can still have a schedule to stop.
+    mapped.length && {
       action: "details-schedule",
       title: "Automatic detailed refresh",
       submit: "Save automatic refresh",
       fields: [
-        source,
+        choose(mapped),
         field("interval", "Frequency", "select", {
           options: [
             ["7", "Weekly"],
@@ -151,8 +160,19 @@ export function connectionForms(db, product, month, providers) {
         ),
       ],
     },
-  ];
+  ].filter(Boolean);
 }
+export const attentionTable = (errors) =>
+  errors.length && {
+    title: "Sections needing attention",
+    columns: [
+      ["Source"],
+      ["Section"],
+      ["Reason"],
+      ["Last good report", "date"],
+    ],
+    rows: errors,
+  };
 export function connectionTables(db, product) {
   const schedules = detailSchedules(db, product);
   const history = detailHistory(db, product);
@@ -193,9 +213,9 @@ export function connectionTables(db, product) {
 // Saved sections with their errors, newest report always retained.
 export function sectionTables(db, product, month, providers) {
   const map = eventMap(db, product);
-  const mapped = sources(db, product)
-    .filter((s) => providers.includes(s.provider))
-    .sort((a, b) => usageOrder[a.provider] - usageOrder[b.provider]);
+  const mapped = sources(db, product).filter((s) =>
+    providers.includes(s.provider),
+  );
   const errors = [];
   let fresh = null;
   const tables = mapped.flatMap((s) => {
@@ -217,7 +237,7 @@ export function sectionTables(db, product, month, providers) {
   });
   return { mapped, tables, errors, fresh };
 }
-export function behaviorView(db, { month, product }) {
+export function behaviorView(db, { month, product, now }) {
   const providers = ["posthog", "posthogEU", "googleAnalytics", "googleSearch"];
   const map = eventMap(db, product);
   const { mapped, tables, errors, fresh } = sectionTables(
@@ -227,18 +247,23 @@ export function behaviorView(db, { month, product }) {
     providers,
   );
   const use = report(db, product, "usage", month),
-    prior = report(db, product, "usage", shiftMonth(month, -1)),
-    daily = report(db, product, "daily", month);
-  const u = use?.rows[0],
-    p = prior?.source === use?.source ? prior?.rows[0] : null;
+    before = shiftMonth(month, -1),
+    prior = use && report(db, product, "usage", before, use.key),
+    daily = use && report(db, product, "daily", month, use.key);
+  const u = use?.rows[0];
+  // Part of a month always looks like a fall beside a whole one.
+  const whole = (r, m) => r && Math.min(r.asOf, now) >= monthEnd(m);
+  const p = whole(prior, before) ? prior.rows[0] : null;
   const change = (i) =>
-    p?.[i]
-      ? (((u[i] - p[i]) / p[i]) * 100).toFixed(1) + "% vs prior month"
-      : "No prior comparison";
+    use && !whole(use, month)
+      ? "Month so far"
+      : p?.[i]
+        ? (((u[i] - p[i]) / p[i]) * 100).toFixed(1) + "% vs prior month"
+        : "No prior comparison";
   const average = daily?.rows.length
     ? daily.rows.reduce((n, r) => n + r[1], 0) / daily.rows.length
     : null;
-  const events = report(db, product, "events", month);
+  const events = report(db, product, "events", month, use?.key);
   const named = [...new Set([...map.funnel, ...map.features])];
   const seen = new Map(events?.rows.map((r) => [r[0], r]));
   const history = Array.from({ length: 12 }, (_, i) => shiftMonth(month, -i))
@@ -282,16 +307,7 @@ export function behaviorView(db, { month, product }) {
         ]
       : [],
     tables: [
-      errors.length && {
-        title: "Sections needing attention",
-        columns: [
-          ["Source"],
-          ["Section"],
-          ["Reason"],
-          ["Last good report", "date"],
-        ],
-        rows: errors,
-      },
+      attentionTable(errors),
       named.length && {
         title: "Mapped events and feature adoption",
         open: true,
@@ -307,9 +323,17 @@ export function behaviorView(db, { month, product }) {
         rows: named.map((event) => {
           const r = seen.get(event);
           return [
-            map.labels[event],
+            [
+              ...new Set(
+                [map.labels[event], map.featureLabels[event]].filter(Boolean),
+              ),
+            ].join(" · "),
             event,
-            map.funnel.includes(event) ? "Funnel" : "Feature",
+            !map.featureLabels[event]
+              ? "Funnel"
+              : map.labels[event]
+                ? "Funnel and feature"
+                : "Feature",
             r?.[1] ?? null,
             r?.[2] ?? null,
             ratio(r?.[2] ?? null, u?.[1] ?? null),
@@ -354,7 +378,7 @@ export function behaviorView(db, { month, product }) {
           field("features", "Feature events", "textarea", {
             required: false,
             value: map.features
-              .map((e) => map.labels[e] + " = " + e)
+              .map((e) => map.featureLabels[e] + " = " + e)
               .join("\n"),
           }),
         ],
@@ -366,14 +390,16 @@ export function behaviorView(db, { month, product }) {
         "No analytics source is assigned here. Connect PostHog, Google Analytics or Search Console under Integrations, then assign it to this product.",
       "People are the provider's anonymous or identified profiles. One person using two devices can count twice.",
       "New people were first seen by the provider this month. When two sources are connected, the cards use PostHog and never add them together.",
-      "Funnel steps must happen in order within 14 days and inside the selected month. Retention counts any event as a return.",
+      "Funnel steps must happen in order within 14 days and inside the selected month. Retention follows people first seen in the period shown and counts any event as a return.",
       "First-touch sources come from the first visit PostHog recorded. Partial tables were shortened or thresholded by the provider.",
       "Replay links open recordings that already exist in PostHog. Prism does not enable recording.",
     ],
   };
 }
 
-const blocking = /block|critical|urgent|\bp0\b|sev-?[01]/i;
+// "Non-blocking" and "unblocked" say the opposite.
+const blocking =
+  /(?<!\b(?:non|not|un)[-_ ]?)block|critical|urgent|\bp0\b|\bsev-?[01]\b/i;
 function snapshot(db, product) {
   const row = db
     .prepare("SELECT * FROM development_snapshots WHERE product=?")
@@ -402,6 +428,14 @@ export function releasesView(db, { month, product, now }) {
   const feedback = db.prepare(
     "SELECT count(*) n FROM feedback WHERE type='bug' AND product=? AND created>=? AND created<?",
   );
+  const firstFeedback = Date.parse(
+    db
+      .prepare("SELECT min(created) at FROM feedback WHERE product=?")
+      .get(product).at,
+  );
+  // A period before anyone could report a bug says nothing about bugs.
+  const bugs = (a, b) =>
+    firstFeedback <= a ? feedback.get(product, day(a), day(b)).n : null;
   const rows = releases.map((r) => {
     const at = Date.parse(r.published.slice(0, 10));
     const before = at - 14 * length,
@@ -417,14 +451,18 @@ export function releasesView(db, { month, product, now }) {
       done ? sum(at, after) : null,
       fresh(before, at),
       done ? fresh(at, after) : null,
-      feedback.get(product, day(before), day(at)).n,
-      done ? feedback.get(product, day(at), day(after)).n : null,
+      bugs(before, at),
+      done ? bugs(at, after) : null,
     ];
   });
   const blockers = (snap?.issues ?? []).filter((i) =>
     i.labels?.some((l) => blocking.test(l)),
   );
-  const inMonth = releases.filter((r) => r.published.startsWith(month)).length;
+  const inMonth = db
+    .prepare(
+      "SELECT count(*) n FROM development_events WHERE product=? AND published LIKE ?",
+    )
+    .get(product, month + "%").n;
   return {
     fresh: snap?.synced,
     cards: snap
@@ -475,7 +513,11 @@ export function releasesView(db, { month, product, now }) {
           i.updated?.slice(0, 10) ?? "Unknown",
           i.url,
         ]),
-        empty: "No sampled open issue has a blocking label.",
+        empty: !snap
+          ? "Connect a repository to check its issues."
+          : !snap.issues.some((i) => i.labels)
+            ? "Labels are not loaded yet. Synchronize the repository again."
+            : "No sampled open issue has a blocking label.",
       },
       {
         title: "Workflow runs",
@@ -535,21 +577,31 @@ export function healthView(db, { month, product, now }) {
       errors?.asOf,
     );
     const snap = snapshot(db, p.id);
+    const failed = db
+      .prepare("SELECT error FROM integrations WHERE product=?")
+      .get(p.id)?.error;
     add(
       "Automated checks",
-      !snap
-        ? "Unavailable"
-        : ({
-            attention: "Needs attention",
-            in_progress: "Running",
-            unknown: "No runs found",
-          }[snap.health] ?? "No failures observed"),
-      snap ? snap.repository : "No repository connected",
+      failed
+        ? "Needs attention"
+        : !snap
+          ? "Unavailable"
+          : ({
+              attention: "Needs attention",
+              in_progress: "Running",
+              unknown: "No runs found",
+            }[snap.health] ?? "No failures observed"),
+      failed
+        ? "The last synchronization failed" +
+            (snap ? ". The saved result can be out of date" : "")
+        : snap
+          ? snap.repository
+          : "No repository connected",
       snap?.synced,
     );
     const open = db
       .prepare(
-        "SELECT count(*) n,sum(priority IN ('high','urgent')) urgent FROM feedback WHERE product=? AND status<>'resolved'",
+        "SELECT count(*) n,sum(priority IN ('high','urgent')) urgent FROM feedback WHERE product=? AND status<>'resolved' AND id NOT IN (SELECT feedback FROM feedback_details)",
       )
       .get(p.id);
     add(
@@ -564,14 +616,24 @@ export function healthView(db, { month, product, now }) {
         e.at >= monthStart(month) &&
         e.at < monthEnd(month),
     ).length;
+    const from = earliest(events);
+    const seen = events.length && from < monthEnd(month);
     add(
       "Billing issues",
-      !events.length ? "Unavailable" : billing ? "Observed" : "None recorded",
-      events.length ? billing + " this month" : "No subscription events",
+      !seen ? "Unavailable" : billing ? "Observed" : "None recorded",
+      !events.length
+        ? "No subscription events"
+        : !seen
+          ? "Events start on " + day(from)
+          : billing +
+            (from > monthStart(month) ? " since " + day(from) : " this month"),
       events.length ? latest(events) : null,
     );
     const failing = sources(db, p.id).filter(
-      (s) => s.account_error || !s.available,
+      (s) =>
+        s.account_error ||
+        !s.available ||
+        Object.values(details(db, s, month)).some((r) => r.error),
     );
     const linked = sources(db, p.id).length;
     add(
@@ -637,9 +699,9 @@ export function feedbackView(db, { month, product, now }) {
       ["Feedback this month", inMonth.length, "n", "By date recorded"],
       [
         "Open items",
-        rows.filter((r) => r.status !== "resolved").length,
+        rows.filter((r) => r.status !== "resolved" && !r.rating).length,
         "n",
-        "All dates",
+        "All dates, without imported reviews",
       ],
       [
         "Average rating",
@@ -654,7 +716,7 @@ export function feedbackView(db, { month, product, now }) {
       {
         title: "Recurring topics",
         columns: [["Phrase"], ["Items", "n"], ["Open", "n"], ["Example"]],
-        rows: recurringTerms(recent),
+        rows: recurringTerms(recent.filter((r) => r.body !== noText)),
         empty:
           "No phrase appears in three or more items from the last 90 days.",
       },
@@ -711,7 +773,9 @@ export function feedbackView(db, { month, product, now }) {
     ],
   };
 }
-export function comparisonView(db, { month, now }) {
+export const comparisonView = (db, context) =>
+  shared(() => comparison(db, context));
+function comparison(db, { month, now }) {
   const all = products(db);
   const ids = Object.keys(metrics);
   const previous = shiftMonth(month, -1);

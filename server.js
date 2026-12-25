@@ -79,6 +79,7 @@ import {
   transitionContent,
   handoff,
 } from "./marketing.js";
+import { assignIdentifiers } from "./attribution.js";
 import { refreshHealth, updateNotification } from "./notifications.js";
 import {
   syncFirebase,
@@ -137,6 +138,7 @@ const dataDir = process.env.PRISM_DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
 const legacy = new DatabaseSync(dataDir + "/prism.sqlite");
 migrate(legacy);
+assignIdentifiers(legacy);
 for (const name of ["Relish", "Votic", "Spectra"])
   legacy
     .prepare("INSERT OR IGNORE INTO products VALUES (?,?)")
@@ -148,6 +150,7 @@ function tenantDatabase(tenant) {
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(dir + "/" + tenant + ".sqlite");
   migrate(db);
+  assignIdentifiers(db);
   return db;
 }
 const turns = new Map();
@@ -1063,6 +1066,7 @@ const server = http.createServer(async (req, res) => {
           db.prepare(
             "INSERT INTO campaigns(id,product,name) VALUES (?,?,?)",
           ).run(id, v.product, v.name.trim());
+          assignIdentifiers(db);
         } else if (url.pathname === "/api/campaign-status") {
           if (!["draft", "active", "completed"].includes(v.status))
             throw Error("Invalid status");

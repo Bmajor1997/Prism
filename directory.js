@@ -7,6 +7,8 @@ import { seal, unseal } from "./security.js";
 import { validRepository } from "./github.js";
 
 // Only these fixed, read-only endpoints receive credentials. Pagination never follows a supplied URL.
+const posthogAccess =
+  "Personal API key with project:read. Detailed reports also need query:read, feature_flag:read, experiment:read and session_recording:read";
 const adapters = {
   ...Object.fromEntries(
     Object.entries(googleServices).map(([id, [name, description, scope]]) => [
@@ -22,17 +24,17 @@ const adapters = {
   posthog: [
     "https://us.posthog.com/api/projects/",
     "PostHog US",
-    "Personal API key with project read scope",
+    posthogAccess,
   ],
   posthogEU: [
     "https://eu.posthog.com/api/projects/",
     "PostHog EU",
-    "Personal API key with project read scope",
+    posthogAccess,
   ],
   revenuecat: [
     "https://api.revenuecat.com/v2/projects",
     "RevenueCat",
-    "Secret API v2 key with project configuration read permission",
+    "Secret API v2 key with read access to project configuration (project_configuration:projects:read). Detailed reports also need charts_metrics:overview:read and charts_metrics:charts:read",
   ],
   resend: [
     "https://api.resend.com/domains",

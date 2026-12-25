@@ -149,8 +149,8 @@ export function importReviews(db, v) {
           {
             product: v.product,
             type: "review",
-            title: (r.title || r.body).slice(0, 200),
-            body: r.body || r.title,
+            title: (r.title || r.body || rating + " of 5 stars").slice(0, 200),
+            body: r.body || r.title || noText,
             priority: "normal",
             source: source + " · " + r.id,
           },
@@ -172,6 +172,7 @@ export function importReviews(db, v) {
     message: added + " imported · " + (rows.length - added) + " already saved",
   };
 }
+export const noText = "The review has a rating and no text.";
 const common = new Set(
   "a an and are as at be but by can could do does for from get had has have i if in is it its just like me my no not of on or so that the then there they this to too very was we when will with would you your app".split(
     " ",
