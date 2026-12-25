@@ -42,7 +42,7 @@ function setup() {
     const add = (type, when, extra = {}) =>
       db
         .prepare(
-          "INSERT INTO subscription_events VALUES(?,?,?,?,'APP_STORE',?,?,'monthly',NULL,'NORMAL',?,?,?,'US',NULL,0,NULL)",
+          "INSERT INTO subscription_events VALUES(?,?,?,?,'APP_STORE',?,?,'monthly',NULL,'NORMAL',?,?,?,'US',NULL,0,NULL,NULL)",
         )
         .run(
           "a",

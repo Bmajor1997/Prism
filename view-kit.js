@@ -24,4 +24,36 @@ export const nameOf = (db, id) =>
   products(db).find((p) => p.id === id)?.name ?? "Business";
 export const file = (label) =>
   field("csv", label, "file", { hint: "Up to 1,000 rows and 250 KB" });
+// Long lists are shown in pages, and the totals above them always cover all rows.
+export const pageSize = 200;
+export function pageOf(query, name, total) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(
+    pages,
+    Math.max(1, Math.trunc(Number(query.get(name))) || 1),
+  );
+  const from = (page - 1) * pageSize;
+  return {
+    offset: from,
+    label:
+      pages > 1
+        ? ` (${from + 1}–${Math.min(total, from + pageSize)} of ${total})`
+        : "",
+    form: (view, title) =>
+      pages > 1 && {
+        view,
+        title,
+        submit: "Show these rows",
+        fields: [
+          field(name, "Rows", "select", {
+            value: String(page),
+            options: Array.from({ length: pages }, (_, i) => [
+              String(i + 1),
+              `${i * pageSize + 1}–${Math.min(total, (i + 1) * pageSize)}`,
+            ]),
+          }),
+        ],
+      },
+  };
+}
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);

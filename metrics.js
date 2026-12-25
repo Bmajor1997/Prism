@@ -1,5 +1,9 @@
 import { profitAndLoss } from "./profit.js";
-import { loadEvents, subscriptionMetrics } from "./subscription-metrics.js";
+import {
+  latest,
+  loadEvents,
+  subscriptionMetrics,
+} from "./subscription-metrics.js";
 import { details, sources } from "./provider-details.js";
 import { ratio, shiftMonth } from "./money.js";
 
@@ -24,7 +28,7 @@ const subs = (pick) => (db, product, month, now) => {
       subscriptionMetrics(events, shiftMonth(month, -1), now),
     ),
     source: "RevenueCat events",
-    asOf: Math.max(...events.map((e) => e.at)),
+    asOf: latest(events),
   };
 };
 // The first connected source with a saved report answers for a product.

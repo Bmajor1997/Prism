@@ -4,7 +4,7 @@ Definitions used by Finance → Profitability, Planning, Records & imports and R
 
 ## Which revenue counts
 
-Manual records and RevenueCat records can describe the same sale. Each product counts revenue from one source. Prism uses manual records when any exist, otherwise RevenueCat records. When both exist, the report asks the owner to choose under Profitability for that product. For manual revenue, record refunds with the Refunds category. RevenueCat revenue uses RevenueCat refunds only. Business totals add each product once. Payouts and bank deposits are cash movements and never add revenue.
+Manual records and RevenueCat records can describe the same sale. Each product counts revenue from one source. Prism uses manual records when any exist, otherwise RevenueCat records. When both exist, the report asks the owner to choose under Profitability for that product. For manual revenue, record refunds with the Refunds category. They lower revenue and do not count as spending in budgets. RevenueCat revenue uses RevenueCat refunds only. Business totals add each product once. Payouts and bank deposits are cash movements and never add revenue.
 
 ## Profit statement
 
@@ -23,18 +23,18 @@ Per-subscription figures divide by active subscriptions observed at month end. B
 
 ## Planning
 
-Forecasts fit a straight line to up to six consecutive closed months and need three. The low and high values are one prediction error either side. Cash flow treats revenue and costs as paid in the month recorded. The tax reserve is a percentage chosen by the owner, not a tax calculation. Simulations use only values typed into the form and save nothing.
+Forecasts fit a straight line to up to six consecutive closed months and need three. The low and high values are one prediction error either side. Cash flow uses revenue after refunds and tax, and treats it and costs as paid in the month recorded. The projected balance starts on the date the cash balance was entered, and needs a balance no older than a month before the forecast. The tax reserve is a percentage chosen by the owner, not a tax calculation. Simulations use only values typed into the form and save nothing.
 
 ## Imports and currencies
 
-Records CSV columns are `date`, `type` (`revenue` or `expense`), `amount` and `category`, with optional `currency`, `description` and `reference`. Dates are `YYYY-MM-DD` or `MM/DD/YYYY`. Bank CSV columns are `date`, `description` and `amount`, with money out negative. Files are limited to 1,000 rows and 250 KB. One invalid row cancels the whole file. Importing a file again adds nothing.
+Records CSV columns are `date`, `type` (`revenue` or `expense`), `amount` and `category`, with optional `currency`, `description` and `reference`. Dates are `YYYY-MM-DD` or `MM/DD/YYYY`. Bank CSV columns are `date`, `description` and `amount`, with money out negative. Files are limited to 1,000 rows and 250 KB. One invalid row cancels the whole file. Importing a file again adds nothing. A sale, its fee and its refund may share one reference. A `€` or `£` amount needs the matching currency.
 
 Other currencies need a saved exchange rate dated within the 35 days before the record. The original amount, rate and rate source stay with the record. Bank lines in other currencies are never added to USD totals.
 
-Bank descriptions mask long digit sequences before saving. No bank is contacted.
+Bank descriptions and account names mask digit sequences of eight or more before saving. A payout is reported as missing only when an imported statement covers its date. No bank is contacted.
 
 ## Subscriptions
 
 Metrics come from RevenueCat webhook events received since this feature was installed. Coverage starts at the first event and the report shows that date. Earlier subscriptions without a later event are missing. Churn and retention stay unavailable for a month that began before coverage. Customer identifiers are stored only as one-way digests, separately per product.
 
-MRR spreads the USD price of each active paid term over its length. Trials, family sharing and refunded terms are excluded. ARR is twelve times MRR.
+MRR spreads the USD price of each active paid term over its length. Trials, family sharing and refunded terms are excluded. Access during a store grace period counts as active. ARR is twelve times MRR.

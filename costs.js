@@ -15,6 +15,10 @@ export const categories = [
   "refunds",
   "other",
 ];
+export const feeCategories = ["store_fees", "payment_fees"];
+// A refund lowers revenue. It is not spending, so budgets leave it out.
+export const spending = `SELECT * FROM (SELECT e.product,e.date,e.cents,COALESCE(d.category,(SELECT t.category FROM recurring_posts p JOIN recurring_expenses t ON t.id=p.template WHERE p.entry=e.id),'other') category
+ FROM entries e LEFT JOIN entry_details d ON d.entry=e.id WHERE e.kind='expense') WHERE category<>'refunds' AND date LIKE ?`;
 const amount = (n) => Number.isSafeInteger(n) && n >= 0;
 export const validMonth = (m) =>
   typeof m === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
@@ -207,9 +211,7 @@ export function costSummary(db, month, product) {
     )
     .all(month + "%", product, product);
   const manual = db
-    .prepare(
-      "SELECT cents FROM entries WHERE kind='expense' AND date LIKE ? AND (?='' OR product=?)",
-    )
+    .prepare(spending + " AND (?='' OR product=?)")
     .all(month + "%", product, product);
   const allocation = allocationSummary(db, month);
   const allocated = product
@@ -242,9 +244,9 @@ export function costSummary(db, month, product) {
           ? 0
           : db
               .prepare(
-                "SELECT COALESCE(sum(cents),0) n FROM entries WHERE kind='expense' AND product=? AND date LIKE ?",
+                `SELECT COALESCE(sum(cents),0) n FROM (${spending} AND product=?)`,
               )
-              .get(b.scope, month + "%").n);
+              .get(month + "%", b.scope).n);
       if (
         b.scope !== "prism" &&
         db.prepare("SELECT 1 FROM products WHERE id=?").get(b.scope)

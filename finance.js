@@ -1,6 +1,7 @@
 import { allocationSummary } from "./allocations.js";
 import { normalize, recordEvent, refundsNet } from "./revenuecat.js";
 import { validDate } from "./domain.js";
+import { feeCategories, spending } from "./costs.js";
 export function importHistory(db, product, events) {
   if (!Array.isArray(events) || events.length > 50 || !events.length)
     throw Error("Import 1–50 events");
@@ -50,12 +51,16 @@ export function financials(db, month, product) {
   const payouts = db
     .prepare("SELECT * FROM payouts WHERE date LIKE ? AND (?='' OR product=?)")
     .all(month + "%", product, product);
-  const expenses = db
-    .prepare(
-      "SELECT cents FROM entries WHERE kind='expense' AND date LIKE ? AND (?='' OR product=?)",
-    )
-    .all(month + "%", product, product)
-    .reduce((n, r) => n + r.cents, 0);
+  const spent = db
+    .prepare(spending + " AND (?='' OR product=?)")
+    .all(month + "%", product, product);
+  const expenses = spent.reduce((n, r) => n + r.cents, 0);
+  // Fees already recorded as expenses replace the statement's fees.
+  const feesRecorded = new Set(
+    spent
+      .filter((r) => feeCategories.includes(r.category))
+      .map((r) => r.product),
+  );
   const usageCosts = db
     .prepare(
       "SELECT COALESCE(sum(cents),0) n FROM cost_usage WHERE date LIKE ? AND (?='' OR product=?)",
@@ -66,7 +71,10 @@ export function financials(db, month, product) {
         .rows.filter((r) => r.product === product)
         .reduce((n, r) => n + r.cents, 0)
     : 0;
-  const fees = payouts.reduce((n, r) => n + r.fees, 0);
+  const fees = payouts.reduce(
+    (n, r) => n + (feesRecorded.has(r.product) ? 0 : r.fees),
+    0,
+  );
   const checks = db
     .prepare(
       "SELECT * FROM reconciliations WHERE month=? AND (?='' OR product=?)",
@@ -103,7 +111,7 @@ export function financials(db, month, product) {
     paidOut: payouts.reduce((n, r) => n + r.cents, 0),
     checks,
     basis:
-      "Provider revenue less recorded refunds, expenses and fees. Payout cash is separate, not additional revenue. Exclude statement fees from manual expenses to avoid double counting.",
+      "Provider revenue less recorded refunds, expenses and fees. Payout cash is separate, not additional revenue. Fees recorded as expenses replace statement fees. Refunds recorded as expenses are left out because provider refunds are already subtracted.",
     completeness:
       "Estimate; unrecorded costs, period timing differences and unreconciled products may remain.",
   };

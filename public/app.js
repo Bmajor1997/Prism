@@ -291,7 +291,8 @@ const reportNames = {
   comparison: "Product comparison",
 };
 function reportPanels(product) {
-  if (page === "Products" && !product) return "";
+  if (page === "Products" && !product)
+    return `<section class="panel" data-view="Profitability"><h3>${reportNames["finance-profit"]}</h3><p>Choose a product to open this report.</p></section>`;
   return Object.entries(reports[page] || {})
     .map(
       ([tab, name]) =>
@@ -573,7 +574,13 @@ function showView() {
           status: (text) => ($("status").textContent = text),
         }),
       )
-      .catch(() => {});
+      .catch(() => {
+        for (const output of $("content").querySelectorAll(
+          "[data-insight]:not([hidden], [data-loaded]) .insight-output",
+        ))
+          output.innerHTML =
+            '<p role="alert">This report could not be loaded. Reload the page to try again.</p>';
+      });
 }
 let renderGeneration = 0;
 function bindReport(buttonId, outputId, path) {

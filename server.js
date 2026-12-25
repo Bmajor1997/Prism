@@ -195,16 +195,25 @@ function monthlyTick() {
       try {
         const db = tenantDatabase(id);
         try {
-          postDue(db);
-          recordGoals(db);
-          runBriefings(db);
+          // One failing step must not stop the others.
+          for (const [name, step] of [
+            ["Recurring posting", postDue],
+            ["Goal history", recordGoals],
+            ["Briefings", runBriefings],
+          ])
+            try {
+              step(db);
+            } catch {
+              console.error(
+                name +
+                  " unavailable. Check workspace database integrity and free space.",
+              );
+            }
         } finally {
           if (db !== legacy) db.close();
         }
       } catch {
-        console.error(
-          "Recurring posting unavailable. Check workspace database integrity and free space.",
-        );
+        console.error("A workspace database could not be opened.");
       }
     }
     if (tenants.length < 5) cursor = "";
@@ -217,6 +226,18 @@ recurringTimer.unref();
 const attempts = new Map();
 const limitWorkspace = workspaceLimiter();
 
+// Decoded once, so a character split between two chunks stays intact.
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw Error("Request too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader(
     "Content-Security-Policy",
@@ -225,9 +246,9 @@ const server = http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
-  const url = new URL(req.url, "http://localhost");
   let tenantDB;
   try {
+    const url = new URL(req.url, "http://localhost");
     if (req.method === "GET" && ["/livez", "/readyz"].includes(url.pathname)) {
       if (url.pathname === "/readyz") {
         try {
@@ -261,11 +282,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(401);
         return res.end("{}");
       }
-      let raw = "";
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 65536) throw Error("Too large");
-      }
+      const raw = await readBody(req, 65536);
       const event = JSON.parse(raw).event;
       if (event?.app_id !== connector.app) throw Error("Wrong app");
       tenantDB = tenantDatabase(
@@ -319,11 +336,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(401);
         return res.end("{}");
       }
-      let raw = "";
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 65536) throw Error("Too large");
-      }
+      const raw = await readBody(req, 65536);
       tenantDB = tenantDatabase(found.tenant);
       const accepted = receiveEvent(
         tenantDB,
@@ -362,11 +375,7 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(403);
           return res.end("{}");
         }
-        let raw = "";
-        for await (const chunk of req) {
-          raw += chunk;
-          if (raw.length > 8192) throw Error("Too large");
-        }
+        const raw = await readBody(req, 8192);
         res.setHeader("Content-Type", "application/json");
         if (await accounts.handle(req, res, url.pathname, JSON.parse(raw)))
           return;
@@ -729,27 +738,22 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(403);
           return res.end("{}");
         }
-        let body = "";
-        for await (const chunk of req) {
-          body += chunk;
-          if (
-            body.length >
-            (url.pathname === "/api/assets/upload"
-              ? 2900000
-              : url.pathname === "/api/studio/timeline"
-                ? 32000
-                : /^\/api\/action\/(records|bank|reviews|ads|contacts)-import$/.test(
-                      url.pathname,
-                    )
-                  ? 300000
-                  : url.pathname.startsWith("/api/action/")
+        const body = await readBody(
+          req,
+          url.pathname === "/api/assets/upload"
+            ? 2900000
+            : url.pathname === "/api/studio/timeline"
+              ? 32000
+              : /^\/api\/action\/(records|bank|reviews|ads|contacts)-import$/.test(
+                    url.pathname,
+                  )
+                ? 300000
+                : url.pathname.startsWith("/api/action/")
+                  ? 65536
+                  : url.pathname === "/api/feedback/import"
                     ? 65536
-                    : url.pathname === "/api/feedback/import"
-                      ? 65536
-                      : 8192)
-          )
-            throw Error("Request too large");
-        }
+                    : 8192,
+        );
         const v = JSON.parse(body);
         if (
           url.pathname === "/api/google/start" ||
@@ -1114,7 +1118,8 @@ const server = http.createServer(async (req, res) => {
             : "text/html",
     );
     res.end(readFileSync("public/" + file));
-  } catch (e) {
+  } catch {
+    if (res.headersSent) return res.destroy();
     res.writeHead(400);
     res.end(
       JSON.stringify({

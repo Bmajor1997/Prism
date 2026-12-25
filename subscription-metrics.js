@@ -36,7 +36,7 @@ export function recordLifecycle(db, product, e) {
     return;
   const customer = text(e.original_app_user_id ?? e.app_user_id, 500);
   db.prepare(
-    "INSERT OR IGNORE INTO subscription_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT OR IGNORE INTO subscription_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   ).run(
     product,
     e.id,
@@ -59,6 +59,7 @@ export function recordLifecycle(db, product, e) {
           e.entitlement_ids.filter((id) => text(id, 100)).slice(0, 20),
         )
       : null,
+    time(e.grace_period_expiration_at_ms),
   );
 }
 
@@ -73,7 +74,22 @@ export function planLength(start, end) {
 }
 
 // Rebuild paid access from events in provider order, not arrival order.
+// One report reads the same events for many months, so the result is kept for
+// as long as the loaded list is.
+const built = new WeakMap();
 export function timelines(events) {
+  const saved = built.get(events);
+  if (saved?.size === events.length) return saved.result;
+  const result = build(events);
+  built.set(events, { size: events.length, result });
+  return result;
+}
+// Spreading a long history into Math.min or Math.max overflows the stack.
+export const earliest = (events) =>
+  events.reduce((n, e) => Math.min(n, e.at), Infinity);
+export const latest = (events) =>
+  events.reduce((n, e) => Math.max(n, e.at), -Infinity);
+function build(events) {
   const groups = new Map();
   for (const e of events) {
     const key = JSON.stringify([e.product, e.store, e.original_transaction]);
@@ -107,6 +123,13 @@ export function timelines(events) {
       if (paid[i + 1]) p.end = Math.min(p.end, paid[i + 1].start);
     });
     for (const e of rows) {
+      // Stores keep access open while a failed renewal is retried.
+      if (e.type === "BILLING_ISSUE" && e.grace) {
+        const i = paid.findLastIndex((p) => p.start <= e.at),
+          p = paid[i];
+        if (p && e.grace > p.end)
+          p.end = Math.min(e.grace, paid[i + 1]?.start ?? Infinity);
+      }
       if (e.type === "SUBSCRIPTION_EXTENDED" && e.expires) {
         const p = paid.findLast((p) => p.start <= e.at);
         if (p && p === paid.at(-1)) p.end = Math.max(p.end, e.expires);
@@ -123,7 +146,11 @@ export function timelines(events) {
       if (refunded || e.type === "EXPIRATION") {
         const p = refunded
           ? paid.find((p) => p.start === e.purchased)
-          : paid.findLast((p) => p.start <= e.at);
+          : (paid.find((p) => p.start === e.purchased) ??
+            paid.findLast(
+              (p) =>
+                p.start <= e.at && (e.expires === null || e.expires > p.start),
+            ));
         // A late expiration for an earlier term must not end a newer one.
         if (p && e.at < p.end)
           p.end = Math.max(p.start, refunded ? e.at : (e.expires ?? e.at));
@@ -169,7 +196,7 @@ export function subscriptionRange(events, start, close, now = Date.now()) {
   if (!events.length || start > now) return null;
   const within = (t) => t >= start && t <= at;
   const subs = timelines(events);
-  const coverage = Math.min(...events.map((e) => e.at));
+  const coverage = earliest(events);
   if (coverage > at) return null;
   const covered = coverage <= start;
   const active = subs.filter((s) => paidAt(s, at));

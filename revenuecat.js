@@ -18,6 +18,8 @@ export function normalize(event) {
     event.type === "CANCELLATION" && event.cancel_reason === "CUSTOMER_SUPPORT";
   const reversal = event.type === "REFUND_REVERSED";
   if (!sale && !refund && !reversal) return null;
+  // Without an amount the reversal still restores the subscription.
+  if (reversal && !Number.isFinite(event.price)) return null;
   if (
     typeof event.transaction_id !== "string" ||
     !Number.isFinite(event.price) ||
@@ -76,7 +78,43 @@ export function recordEvent(db, product, event, row = normalize(event)) {
   const seen = db
     .prepare("INSERT OR IGNORE INTO webhook_receipts VALUES (?,?)")
     .run(product, event.id);
-  if (!seen.changes || !row) return 0;
+  if (!row) return 0;
+  if (!seen.changes) {
+    // Importing history again fills details that older versions did not store.
+    db.prepare(
+      `UPDATE provider_ledger SET stream=COALESCE(stream,?),item=COALESCE(item,?),store=COALESCE(store,?),country=COALESCE(country,?),
+ commission=COALESCE(commission,?),tax=COALESCE(tax,?),original_currency=COALESCE(original_currency,?),original_amount=COALESCE(original_amount,?)
+ WHERE product=? AND event=? AND cents=?`,
+    ).run(
+      row.stream,
+      row.item,
+      row.store,
+      row.country,
+      row.commission,
+      row.tax,
+      row.originalCurrency,
+      row.originalAmount,
+      product,
+      event.id,
+      row.cents,
+    );
+    return 0;
+  }
+  // A sale can be refunded, restored and refunded again. A second notice of
+  // the same refund changes nothing.
+  if (row.kind !== "revenue") {
+    const { refunds, reversals } = db
+      .prepare(
+        "SELECT COALESCE(sum(kind='refund'),0) refunds,COALESCE(sum(kind='refund_reversal'),0) reversals FROM provider_ledger WHERE product=? AND transaction_id=?",
+      )
+      .get(product, row.transaction);
+    if (
+      row.kind === "refund"
+        ? refunds > reversals
+        : reversals && reversals >= refunds
+    )
+      return 0;
+  }
   return Number(
     db
       .prepare(

@@ -7,7 +7,11 @@ import { required, ratio, shiftMonth, transaction } from "./money.js";
 import { notify } from "./notifications.js";
 import { categoryTotals, profitAndLoss } from "./profit.js";
 import { healthView } from "./product-views.js";
-import { loadEvents, subscriptionRange } from "./subscription-metrics.js";
+import {
+  latest,
+  loadEvents,
+  subscriptionRange,
+} from "./subscription-metrics.js";
 import { products, title } from "./view-kit.js";
 const day = 86400000;
 export const cadences = ["daily", "weekly", "monthly", "quarterly", "annual"];
@@ -463,10 +467,7 @@ export function compose(
       );
   }
   const fresh = [
-    [
-      "RevenueCat events",
-      events.length ? Math.max(...events.map((e) => e.at)) : null,
-    ],
+    ["RevenueCat events", events.length ? latest(events) : null],
     [
       "Analytics reports",
       db
@@ -555,8 +556,8 @@ export function generateBriefing(db, v, _context, now = Date.now()) {
     throw Error("Choose a time zone such as Europe/London");
   const today = localDate(now, v.zone);
   const before = v.before || today;
-  if (!validDate(before) || before > today)
-    throw Error("Choose a date that is not in the future");
+  if (!validDate(before) || before > today || before < "2000-01-01")
+    throw Error("Choose a date after 1999 that is not in the future");
   const { from, to } = periodBefore(v.cadence, before);
   const product = v.product || null;
   const id = transaction(db, () =>

@@ -1,10 +1,10 @@
 import { allocationSummary } from "./allocations.js";
+import { feeCategories } from "./costs.js";
 import { refundsNet } from "./revenuecat.js";
 import { ratio, safe, shiftMonth, transaction } from "./money.js";
 
 // Direct costs rise with usage. Everything else is treated as fixed.
 export const directCategories = ["hosting", "ai", "storage", "email"];
-export const feeCategories = ["store_fees", "payment_fees"];
 const sum = (rows, key = "cents") => rows.reduce((n, r) => n + r[key], 0);
 
 // Manual entries and provider records describe the same sales. Exactly one
@@ -54,7 +54,17 @@ function productMonth(db, product, month, shared) {
     tax = 0,
     fees = sum(costs.filter(fee)),
     feeSource = fees ? "Recorded" : "Not recorded",
+    taxUnknown = false,
     streams;
+  if (!fees) {
+    fees =
+      db
+        .prepare(
+          "SELECT sum(fees) n FROM payouts WHERE product=? AND date LIKE ? AND fees>0",
+        )
+        .get(product, month + "%").n ?? 0;
+    if (fees) feeSource = "Payout statements";
+  }
   if (basis === "provider") {
     const ledger = db
       .prepare("SELECT * FROM provider_ledger WHERE product=? AND date LIKE ?")
@@ -75,15 +85,8 @@ function productMonth(db, product, month, shared) {
         other: sum(sales.filter((r) => !r.stream)),
       };
     }
-    const statement = db
-      .prepare(
-        "SELECT sum(fees) n FROM payouts WHERE product=? AND date LIKE ? AND fees>0",
-      )
-      .get(product, month + "%").n;
-    if (!fees && statement) {
-      fees = statement;
-      feeSource = "Payout statements";
-    } else if (!fees && ledger.some((r) => r.commission !== null)) {
+    taxUnknown = ledger.some((r) => r.kind === "revenue" && r.tax === null);
+    if (!fees && ledger.some((r) => r.commission !== null)) {
       fees = net("commission");
       feeSource = "Provider estimate";
     }
@@ -108,8 +111,10 @@ function productMonth(db, product, month, shared) {
     streams,
     refunds,
     tax,
+    taxUnknown,
     fees,
     feeSource,
+    recorded: costs,
     direct: sum(other.filter((r) => directCategories.includes(r.category))),
     marketing: sum(other.filter((r) => r.category === "marketing")),
     operating: sum(
@@ -171,6 +176,8 @@ export function profitAndLoss(db, month, product = "") {
         ),
       refunds: add("refunds"),
       tax: add("tax"),
+      taxUnknown: rows.some((r) => r.taxUnknown),
+      recorded: [...rows.flatMap((r) => r.recorded), ...invoices],
       fees: add("fees"),
       feeSource:
         [...new Set(rows.filter((r) => r.fees).map((r) => r.feeSource))].join(

@@ -69,7 +69,15 @@ export function insertRecord(db, v) {
     throw Error("Campaign belongs to another product");
   if (
     v.reference &&
-    db.prepare("SELECT 1 FROM entry_details WHERE reference=?").get(v.reference)
+    (db
+      .prepare("SELECT 1 FROM entry_details WHERE reference=?")
+      .get(v.reference) ||
+      // Records saved before the type and category were part of the reference.
+      db
+        .prepare(
+          "SELECT 1 FROM entry_details d JOIN entries e ON e.id=d.entry WHERE d.reference=? AND e.kind=? AND d.category=?",
+        )
+        .get(v.earlier ?? "", v.kind, v.category))
   )
     return null;
   const usd = convert(db, v.original, currency, v.date);
@@ -101,16 +109,22 @@ export function addRecord(db, v) {
       ...v,
       kind,
       category,
-      original: parseCents(v.amount),
-      reference: v.reference && referenceKey(v.product, v.reference.trim()),
+      original: parseCents(v.amount, { currency: v.currency || "USD" }),
+      ...(v.reference &&
+        references(v.product, kind, category, v.reference.trim())),
     });
     if (!id) throw Error("This reference is already recorded");
     return { message: "Record saved" };
   });
 }
-const referenceKey = (product, reference) => {
+// A sale, its fee and its refund can share one order number.
+const references = (product, kind, category, reference) => {
   if (!required(reference, 200)) throw Error("Invalid reference");
-  return digest(JSON.stringify([product, reference]));
+  const key = (...parts) => digest(JSON.stringify(parts));
+  return {
+    reference: key(product, kind, category, reference),
+    earlier: key(product, reference),
+  };
 };
 // Rows without a reference are identified by content and repeat position, so
 // importing the same file again adds nothing.
@@ -132,16 +146,20 @@ export function importRecords(db, v) {
         ]);
         const n = (repeats.get(content) || 0) + 1;
         repeats.set(content, n);
+        const category = r.category.toLowerCase().replaceAll(" ", "_");
+        const currency = (r.currency || "USD").toUpperCase();
         const id = insertRecord(db, {
           product: v.product,
           kind: type,
-          category: r.category.toLowerCase().replaceAll(" ", "_"),
+          category,
           date: csvDate(r.date),
-          currency: (r.currency || "USD").toUpperCase(),
+          currency,
           description: r.description || "",
-          original: parseCents(r.amount),
-          reference: referenceKey(
+          original: parseCents(r.amount, { currency }),
+          ...references(
             v.product,
+            type,
+            category,
             r.reference || digest(content + "#" + n),
           ),
         });

@@ -88,7 +88,6 @@ test("product intelligence explains missing sources and saves event names", asyn
   await page.goto("/#page=Intelligence&section=User+behavior&product=votic");
   await page.click("#login");
   const panel = page.locator("[data-insight]:visible");
-  await panel.getByText("How this is calculated").click();
   await expect(
     panel.getByText(/No analytics source is assigned/),
   ).toBeVisible();

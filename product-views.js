@@ -11,7 +11,12 @@ import {
   sources,
 } from "./provider-details.js";
 import { importReviews, recurringTerms } from "./feedback.js";
-import { loadEvents, timelines } from "./subscription-metrics.js";
+import {
+  earliest,
+  latest,
+  loadEvents,
+  timelines,
+} from "./subscription-metrics.js";
 import { basisFor } from "./profit.js";
 import { measure, metrics, report } from "./metrics.js";
 import { monthEnd, monthStart, ratio, shiftMonth } from "./money.js";
@@ -393,7 +398,7 @@ export function releasesView(db, { month, product, now }) {
   const starts = timelines(events)
     .filter((s) => s.observedStart && s.paid[0])
     .map((s) => s.paid[0].start);
-  const covered = Math.min(...events.map((e) => e.at));
+  const covered = earliest(events);
   const feedback = db.prepare(
     "SELECT count(*) n FROM feedback WHERE type='bug' AND product=? AND created>=? AND created<?",
   );
@@ -563,7 +568,7 @@ export function healthView(db, { month, product, now }) {
       "Billing issues",
       !events.length ? "Unavailable" : billing ? "Observed" : "None recorded",
       events.length ? billing + " this month" : "No subscription events",
-      events.length ? Math.max(...events.map((e) => e.at)) : null,
+      events.length ? latest(events) : null,
     );
     const failing = sources(db, p.id).filter(
       (s) => s.account_error || !s.available,
