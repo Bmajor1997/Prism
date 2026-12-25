@@ -1,0 +1,26 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test --test-isolation=none tests/review-regressions.test.js tests/hosted.test.js tests/operations.test.js"
+  },
+  "mutate": ["security.js"],
+  "ignorePatterns": ["/screens", "/browser"],
+  "concurrency": 2,
+  "timeoutMS": 20000,
+  "disableTypeChecks": false,
+  "plugins": [],
+  "reporters": ["clear-text", "json"],
+  "clearTextReporter": {
+    "logTests": false,
+    "reportTests": false
+  },
+  "jsonReporter": {
+    "fileName": "mutation/reports/security.json"
+  },
+  "tempDirName": ".mutation-tmp",
+  "thresholds": {
+    "high": 95,
+    "low": 90,
+    "break": 90
+  }
+}

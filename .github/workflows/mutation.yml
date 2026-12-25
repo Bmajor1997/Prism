@@ -1,0 +1,54 @@
+name: Mutation tests
+# Breaks the most critical rules on purpose, one small change at a time, and counts how many of the changes the tests
+# notice. Each file in mutation/ names the code, its tests and the lowest score allowed. Runs weekly, and on pull
+# requests that touch that code or its tests.
+on:
+  pull_request:
+    paths:
+      - money.js
+      - revenuecat.js
+      - security.js
+      - auth-limits.js
+      - tests/money.test.js
+      - tests/revenue-events.test.js
+      - tests/hosted.test.js
+      - tests/profit.test.js
+      - tests/operations.test.js
+      - tests/review-regressions.test.js
+      - mutation/**
+      - .github/workflows/mutation.yml
+  schedule:
+    - cron: "12 7 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mutation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  mutate:
+    name: Mutation (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [money, revenue-events, security, sign-in-limits]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Change the code and run its tests each time
+        env:
+          TARGET: ${{ matrix.target }}
+        run: npx --yes --ignore-scripts @stryker-mutator/core@10.2.0 run "mutation/$TARGET.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mutation-${{ matrix.target }}
+          path: mutation/reports/
+          retention-days: 30

@@ -1,3 +1,5 @@
 .browsers/
 test-results/
 playwright-report/
+.mutation-tmp/
+mutation/reports/

@@ -65,6 +65,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Safeguards were not weakened without a reason
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        # The base branch's copy, so that a pull request cannot loosen the rules it is checked against.
+        run: |
+          if ! git show "$BASE:scripts/check-safeguards.mjs" > "$RUNNER_TEMP/check-safeguards.mjs"; then
+            cp scripts/check-safeguards.mjs "$RUNNER_TEMP/check-safeguards.mjs"
+          fi
+          node "$RUNNER_TEMP/check-safeguards.mjs" "$BASE" "$HEAD"
       - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
       - run: '"$(go env GOPATH)/bin/actionlint"'
       - run: pipx run zizmor==1.11.0 --offline .github/workflows

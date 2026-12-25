@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { migrate } from "../database.js";
+import { ingest, normalize, report } from "../revenuecat.js";
+
+const at = Date.parse("2026-03-10T12:00:00Z");
+const sale = {
+  id: "e1",
+  app_id: "app",
+  environment: "PRODUCTION",
+  type: "INITIAL_PURCHASE",
+  transaction_id: "t1",
+  price: 9.99,
+  purchased_at_ms: at,
+  expiration_at_ms: at + 30 * 864e5,
+};
+
+test("test purchases never count as revenue", () => {
+  // Each event has its own transaction, so only the environment can exclude it.
+  assert.equal(normalize({ ...sale, environment: "SANDBOX" }), null);
+  assert.equal(normalize({ ...sale, environment: undefined }), null);
+  assert.equal(normalize({ ...sale, type: "TEST" }), null);
+  assert.equal(normalize(sale).cents, 999);
+});
+
+test("an event that cannot be a real transaction is refused", () => {
+  for (const change of [
+    { transaction_id: undefined },
+    { price: undefined },
+    { price: Number.NaN },
+    { price: -1 },
+    { purchased_at_ms: undefined },
+    { purchased_at_ms: -1 },
+    { price: Number.MAX_SAFE_INTEGER },
+  ])
+    assert.throws(
+      () => normalize({ ...sale, ...change }),
+      /Invalid (transaction|price)/,
+      JSON.stringify(change),
+    );
+  for (const event of [
+    null,
+    { ...sale, id: undefined },
+    { ...sale, id: "x".repeat(201) },
+    { ...sale, app_id: undefined },
+  ])
+    assert.throws(() => normalize(event), /Invalid event/);
+});
+
+test("refunds use the refund date and a positive amount", () => {
+  const refund = normalize({
+    ...sale,
+    type: "CANCELLATION",
+    cancel_reason: "CUSTOMER_SUPPORT",
+    price: -9.99,
+    event_timestamp_ms: Date.parse("2026-04-02T00:00:00Z"),
+  });
+  assert.deepEqual(
+    [refund.kind, refund.cents, refund.date],
+    ["refund", 999, "2026-04-02"],
+  );
+  // Turning off renewal is not a refund.
+  assert.equal(
+    normalize({ ...sale, type: "CANCELLATION", cancel_reason: "UNSUBSCRIBE" }),
+    null,
+  );
+});
+
+test("unknown details stay unknown instead of being guessed", () => {
+  const known = normalize({
+    ...sale,
+    commission_percentage: 0.15,
+    tax_percentage: 1,
+    product_id: "plus",
+    store: "PLAY_STORE",
+    country_code: "US",
+    currency: "EUR",
+    price_in_purchased_currency: 8.5,
+  });
+  assert.deepEqual(
+    [known.commission, known.tax, known.item, known.store],
+    [150, 999, "plus", "PLAY_STORE"],
+  );
+  assert.deepEqual(
+    [known.country, known.originalCurrency, known.originalAmount],
+    ["US", "EUR", 8.5],
+  );
+  const unknown = normalize({
+    ...sale,
+    commission_percentage: 1.5,
+    tax_percentage: -0.1,
+    product_id: "x".repeat(301),
+    country_code: "USA",
+    currency: "euro",
+    expiration_at_ms: undefined,
+  });
+  for (const key of [
+    "commission",
+    "tax",
+    "item",
+    "country",
+    "originalCurrency",
+    "stream",
+  ])
+    assert.equal(unknown[key], null, key);
+  assert.equal(
+    normalize({ ...sale, expiration_at_ms: null }).stream,
+    "one_time",
+  );
+});
+
+test("the annual total covers the year and the monthly total only the month", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.prepare("INSERT INTO products VALUES (?,?)").run("p", "Product");
+  const add = (id, date, price) =>
+    ingest(db, "p", {
+      ...sale,
+      id,
+      transaction_id: id,
+      price,
+      purchased_at_ms: Date.parse(date),
+    });
+  add("a", "2026-01-31T23:59:59Z", 1);
+  add("b", "2026-02-01T00:00:00Z", 2);
+  add("c", "2025-12-31T23:59:59Z", 4);
+  const { monthly, annual } = report(db, "2026-02", "p");
+  assert.equal(monthly.gross, 200);
+  assert.equal(annual.gross, 300);
+  assert.throws(() => report(db, "2026-2", "p"), /Invalid month/);
+  db.close();
+});
