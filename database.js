@@ -138,22 +138,31 @@ first_attempt INTEGER,attempt INTEGER,provider TEXT UNIQUE,sent INTEGER,opened I
 CREATE INDEX email_delivery_due ON email_deliveries(status,due);
 CREATE TABLE email_receipts(product TEXT NOT NULL,id TEXT NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(product,id));`,
   ];
-  migrations.forEach((sql, i) => {
-    if (
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
-    )
-      return;
-    db.exec("BEGIN IMMEDIATE");
-    try {
+  const applied = new Set(
+    db
+      .prepare("SELECT version FROM schema_migrations")
+      .all()
+      .map((r) => r.version),
+  );
+  if (migrations.every((_, i) => applied.has(i + 1))) return;
+  // One transaction, so a failed upgrade leaves the previous version intact
+  // and a new workspace waits for the disk once instead of per migration.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    migrations.forEach((sql, i) => {
+      if (
+        db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
+      )
+        return;
       db.exec(sql);
       db.prepare("INSERT INTO schema_migrations VALUES (?,?)").run(
         i + 1,
         new Date().toISOString(),
       );
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
-  });
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
