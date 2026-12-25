@@ -214,13 +214,13 @@ export function publishingView(db, { product, publishing, base }) {
   };
   const kinds = Object.keys(platforms).filter((k) => byPlatform(k).length);
   // A fact with its date. Prism cannot read what a platform allows today.
-  const limited = (account) => {
+  const reported = (label, account, note) => {
     const last = db
       .prepare(
-        "SELECT max(finished) at FROM publications WHERE account=? AND (note LIKE 'YouTube set this video%' OR note LIKE 'TikTok does not allow%')",
+        "SELECT max(finished) at FROM publications WHERE account=? AND note LIKE ?||'%'",
       )
-      .get(account).at;
-    return last ? new Date(last).toISOString() : null;
+      .get(account, note).at;
+    return last ? [[label, new Date(last).toISOString(), "date"]] : [];
   };
   return {
     groups: [queue, history, places],
@@ -301,10 +301,17 @@ export function publishingView(db, { product, publishing, base }) {
               : ["Connected", "good"],
             reason: a.error ? a.error : review[kind],
             facts: [
-              ["Access given", a.created, "date"],
-              ...(limited(a.id)
-                ? [["Last held to private", limited(a.id), "date"]]
-                : []),
+              ["First connected", a.created, "date"],
+              ...reported(
+                "Last held to private",
+                a.id,
+                "YouTube set this video to private",
+              ),
+              ...reported(
+                "Last audience refused",
+                a.id,
+                "TikTok does not allow this audience",
+              ),
               ["Application approval", "Check on the platform"],
               ...shared,
             ],

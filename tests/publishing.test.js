@@ -784,7 +784,7 @@ test("a limit a platform reported is shown with its date, not as today's state",
       { publishing: true, base: "x" },
     )
       .visuals.find((b) => b.type === "sources")
-      .items.find((i) => i.facts[0][0] === "Access given");
+      .items.find((i) => i.facts[0][0] === "First connected");
   const limit = () =>
     account().facts.find((f) => f[0] === "Last held to private");
   assert.equal(limit(), undefined);
@@ -793,6 +793,13 @@ test("a limit a platform reported is shown with its date, not as today's state",
   ).run(Date.parse("2026-03-05"));
   assert.equal(limit()[1], "2026-03-05T00:00:00.000Z");
   assert.equal(account().status[0], "Connected");
+  db.exec("UPDATE publications SET note='YouTube set this video to public.'");
+  assert.equal(limit(), undefined);
+  db.exec(
+    "UPDATE publications SET status='failed',note='TikTok does not allow this audience for the account'",
+  );
+  assert.equal(limit(), undefined);
+  assert.ok(account().facts.some((f) => f[0] === "Last audience refused"));
   db.close();
 });
 test("the calendar closes a plan that was published in another month", () => {
