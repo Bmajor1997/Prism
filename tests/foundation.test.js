@@ -50,3 +50,24 @@ test("GitHub normalization restricts host, rejects errors and preserves provenan
     /rate limit/,
   );
 });
+test("a failed upgrade restores the previous database version", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.exec(
+    "INSERT INTO products VALUES('kept','Kept');DROP TABLE campaign_reviews;DROP TABLE ad_reports;DROP TABLE campaign_links;DROP TABLE campaign_tracking;DELETE FROM schema_migrations WHERE version>31",
+  );
+  const before = db
+    .prepare("SELECT name FROM sqlite_schema ORDER BY name")
+    .all();
+  assert.throws(() => migrate(db), /already exists/);
+  assert.deepEqual(
+    db.prepare("SELECT name FROM sqlite_schema ORDER BY name").all(),
+    before,
+  );
+  assert.equal(
+    db.prepare("SELECT max(version) v FROM schema_migrations").get().v,
+    31,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM products").get().n, 1);
+  db.close();
+});

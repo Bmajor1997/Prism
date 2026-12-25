@@ -144,22 +144,31 @@ status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','uploading
 external TEXT,url TEXT,note TEXT,created INTEGER NOT NULL,finished INTEGER);
 CREATE INDEX publication_due ON publications(status,due);`,
   ];
-  migrations.forEach((sql, i) => {
-    if (
-      db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
-    )
-      return;
-    db.exec("BEGIN IMMEDIATE");
-    try {
+  const applied = new Set(
+    db
+      .prepare("SELECT version FROM schema_migrations")
+      .all()
+      .map((r) => r.version),
+  );
+  if (migrations.every((_, i) => applied.has(i + 1))) return;
+  // One transaction, so a failed upgrade leaves the previous version intact
+  // and a new workspace waits for the disk once instead of per migration.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    migrations.forEach((sql, i) => {
+      if (
+        db.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(i + 1)
+      )
+        return;
       db.exec(sql);
       db.prepare("INSERT INTO schema_migrations VALUES (?,?)").run(
         i + 1,
         new Date().toISOString(),
       );
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
-  });
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
