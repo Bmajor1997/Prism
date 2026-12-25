@@ -1,4 +1,5 @@
 import { esc } from "./ui.js";
+import { show } from "./format.js";
 
 // Draws a report form inside a dialog. Fields can belong to a step, apply only
 // to some choices, and explain the selected option.
@@ -37,11 +38,15 @@ function control(f) {
 export const fields = (list) => list.map(control).join("");
 
 export function drawForm(spec) {
-  const steps = spec.steps;
+  // An import is checked by the server before anything can be saved.
+  const steps = spec.import ? ["Choose a file", "Review"] : spec.steps;
   const body = steps
     ? `<ol class="steps">${steps.map((s, i) => `<li${i ? "" : ' aria-current="step"'}>${esc(s)}</li>`).join("")}</ol>${fields(spec.fields.filter((f) => f.type === "hidden"))}${steps.map((s, i) => `<fieldset data-step="${i}"${i ? " hidden" : ""}><legend>${esc(s)}</legend>${fields(spec.fields.filter((f) => f.type !== "hidden" && (f.in ?? 0) === i))}</fieldset>`).join("")}`
     : fields(spec.fields);
-  return `<h3>${esc(spec.title)}</h3>${spec.note ? `<p>${esc(spec.note)}</p>` : ""}<form>${body}<div class="dialog-actions"><button type="button" class="quiet" data-close>Cancel</button>${steps ? '<button type="button" class="quiet" data-back hidden>Back</button><button type="button" data-next>Next</button>' : ""}<button${steps ? " hidden" : ""} data-submit class="${spec.danger ? "danger" : "strong"}">${esc(spec.submit)}</button></div></form>`;
+  const columns = spec.import
+    ? `<div class="columns"><p>The first row names the columns. <b>Required:</b> ${esc(spec.columns.join(", "))}.${spec.optional ? ` <b>Optional:</b> ${esc(spec.optional.join(", "))}.` : ""}</p><button type="button" class="quiet" data-template>Download an empty template</button></div>`
+    : "";
+  return `<h3>${esc(spec.title)}</h3>${spec.note ? `<p>${esc(spec.note)}</p>` : ""}<form>${steps && spec.import ? body.replace("</fieldset>", columns + "</fieldset>").replace(/<\/fieldset>$/, "<div data-review></div></fieldset>") : body}<div class="dialog-actions"><button type="button" class="quiet" data-close>Cancel</button>${steps ? '<button type="button" class="quiet" data-back hidden>Back</button><button type="button" class="strong" data-next>${spec.import ? "Check file" : "Next"}</button>' : ""}<button${steps ? " hidden" : ""} data-submit class="${spec.danger ? "danger" : "strong"}">${esc(spec.submit)}</button></div></form>`;
 }
 
 export function bindForm(form) {
@@ -110,4 +115,82 @@ export function bindForm(form) {
   }
   form.addEventListener("input", adjust);
   adjust();
+  return show;
+}
+
+const outcome = {
+  new: ["New", "good"],
+  changed: ["Updates", "accent"],
+  saved: ["Already saved", "neutral"],
+  error: ["Problem", "bad"],
+};
+const plural = (n, one, many = one + "s") =>
+  n.toLocaleString("en-US") + " " + (n === 1 ? one : many);
+export function review(p) {
+  const change = p.ready + p.changed;
+  const rest = p.rows - p.items.length;
+  return `<div class="cards">${[
+    ["New", p.ready],
+    p.changed ? ["Updates", p.changed] : null,
+    ["Already saved", p.saved],
+    ["Problems", p.errors],
+  ]
+    .filter(Boolean)
+    .map(
+      ([n, v]) =>
+        `<article class="card">${n}<strong>${v.toLocaleString("en-US")}</strong></article>`,
+    )
+    .join("")}</div><p class="${p.errors ? "insight-alert" : ""}">${
+    p.errors
+      ? `Nothing can be imported until ${plural(p.errors, "row")} ${p.errors === 1 ? "is" : "are"} corrected in the file.`
+      : change
+        ? "Nothing is saved yet. Rows that are already saved are skipped."
+        : "Every row is already saved, so there is nothing to import."
+  }</p>${
+    p.totals.length
+      ? `<table class="totals"><caption>What will be added</caption><thead><tr><th scope="col">Group</th><th scope="col">Rows</th>${p.totals.some((t) => t.currency) ? '<th scope="col">Currency</th><th scope="col" class="num">Total</th>' : ""}</tr></thead><tbody>${p.totals.map((t) => `<tr><th scope="row">${esc(t.name)}</th><td>${t.count.toLocaleString("en-US")}</td>${t.currency ? `<td>${esc(t.currency)}</td><td class="num">${esc(show([t.currency, t.cents], "money"))}</td>` : ""}</tr>`).join("")}</tbody></table>`
+      : ""
+  }<div class="table-scroll" tabindex="0" role="region" aria-label="Rows in this file"><table><thead><tr><th scope="col">Row</th><th scope="col">Result</th><th scope="col">Content</th><th scope="col">Detail</th><th scope="col" class="num">Amount</th></tr></thead><tbody>${p.items.map((r) => `<tr><th scope="row">${r.row}</th><td><span class="status ${outcome[r.status][1]}">${outcome[r.status][0]}</span></td><td>${esc(r.name ?? "")}</td><td>${esc(r.detail ?? "")}</td><td class="num">${r.amount ? esc(show(r.amount, "money")) : ""}</td></tr>`).join("")}</tbody></table></div>${rest > 0 ? `<p>${plural(rest, "more row")} not listed. All rows are counted above.</p>` : ""}`;
+}
+// The file goes to the server for a check, and the review shows what it found.
+export function bindImport(form, spec, { api, show: step, data, download }) {
+  const next = form.querySelector("[data-next]"),
+    send = form.querySelector("[data-submit]"),
+    output = form.querySelector("[data-review]");
+  form.querySelector("[data-template]").onclick = () =>
+    download(
+      spec.import + "-template.csv",
+      [...spec.columns, ...(spec.optional ?? [])].join(",") + "\r\n",
+    );
+  next.onclick = async () => {
+    if (next.disabled) return;
+    const wrong = [...form.elements].find((c) => !c.checkValidity());
+    if (wrong) return wrong.reportValidity();
+    form.querySelector("[role=alert]")?.remove();
+    next.disabled = true;
+    next.textContent = "Checking…";
+    try {
+      const { preview } = await api("action/import-preview", {
+        ...(await data()),
+        import: spec.import,
+      });
+      output.innerHTML = review(preview);
+      const change = preview.ready + preview.changed;
+      send.disabled = !!preview.errors || !change;
+      send.textContent = change
+        ? `Import ${plural(change, "row")}`
+        : spec.submit;
+      step(1, false);
+      output.tabIndex = -1;
+      output.focus();
+    } catch (e) {
+      const alert = document.createElement("p");
+      alert.setAttribute("role", "alert");
+      alert.textContent = e.message;
+      form.querySelector(".dialog-actions").before(alert);
+    } finally {
+      next.disabled = false;
+      next.textContent = "Check file";
+    }
+  };
 }

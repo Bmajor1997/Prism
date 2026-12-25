@@ -197,11 +197,11 @@ test("bank totals cover every line, and only imported dates are checked", () => 
   });
   const bank = view(db, "finance-bank", "2026-02", "2026-03-20");
   assert.deepEqual([bank.cards[0][1], bank.cards[1][1]], [30000, 301]);
-  assert.match(bank.tables[1].title, /1–200 of 301/);
+  assert.match(bank.tables[1].title, /1–50 of 301/);
   const older = view(db, "finance-bank", "2026-02", "2026-03-20", {
-    lines: "2",
+    lines: "7",
   });
-  assert.equal(older.tables[1].rows.length, 101);
+  assert.equal(older.tables[1].rows.length, 1);
   const saved = db
     .prepare("SELECT account,description FROM bank_lines WHERE cents<0")
     .get();
@@ -231,10 +231,10 @@ test("records beyond one page stay reachable", () => {
     product: "a",
     csv: "date,type,amount,category,reference\n" + rows.join("\n"),
   });
-  const seen = ["1", "2"].flatMap((records) =>
+  const seen = ["1", "2", "3", "4", "5"].flatMap((records) =>
     view(db, "finance-records", "2026-03", "2026-04-01", { records })
-      .forms.find((f) => f.action === "record-remove")
-      .fields[0].options.map(([id]) => id),
+      .tables.find((t) => t.pager)
+      .rows.map((r) => r.at(-1)[1].id),
   );
   assert.equal(new Set(seen).size, 250);
   db.close();

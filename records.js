@@ -5,14 +5,18 @@ import { digest } from "./security.js";
 import {
   bounded,
   csvDate,
+  importRows,
   parseCSV,
   parseCents,
   required,
   safe,
+  tallyRows,
   transaction,
 } from "./money.js";
 export const revenueTypes = ["subscription", "one_time", "other"];
 const day = 86400000;
+const title = (s) =>
+  s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
 
 export function saveRate(db, v) {
   const usd = Number(v.usd);
@@ -128,51 +132,54 @@ const references = (product, kind, category, reference) => {
 };
 // Rows without a reference are identified by content and repeat position, so
 // importing the same file again adds nothing.
-export function importRecords(db, v) {
+export function importRecords(db, v, { preview } = {}) {
   const rows = parseCSV(v.csv, ["date", "type", "amount", "category"]);
-  return transaction(db, () => {
-    const repeats = new Map();
-    let added = 0;
-    rows.forEach((r, i) => {
-      try {
-        const type = r.type.toLowerCase();
-        const content = JSON.stringify([
-          r.date,
-          type,
-          r.amount,
-          r.category,
-          r.currency,
-          r.description,
-        ]);
-        const n = (repeats.get(content) || 0) + 1;
-        repeats.set(content, n);
-        const category = r.category.toLowerCase().replaceAll(" ", "_");
-        const currency = (r.currency || "USD").toUpperCase();
-        const id = insertRecord(db, {
-          product: v.product,
-          kind: type,
-          category,
-          date: csvDate(r.date),
-          currency,
-          description: r.description || "",
-          original: parseCents(r.amount, { currency }),
-          ...references(
-            v.product,
-            type,
-            category,
-            r.reference || digest(content + "#" + n),
-          ),
-        });
-        if (id) added++;
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
+  const repeats = new Map();
+  const results = importRows(db, rows, { preview }, (r) => {
+    const type = r.type.toLowerCase();
+    const content = JSON.stringify([
+      r.date,
+      type,
+      r.amount,
+      r.category,
+      r.currency,
+      r.description,
+    ]);
+    const n = (repeats.get(content) || 0) + 1;
+    repeats.set(content, n);
+    const category = r.category.toLowerCase().replaceAll(" ", "_");
+    const currency = (r.currency || "USD").toUpperCase();
+    const date = csvDate(r.date),
+      original = parseCents(r.amount, { currency });
+    const id = insertRecord(db, {
+      product: v.product,
+      kind: type,
+      category,
+      date,
+      currency,
+      description: r.description || "",
+      original,
+      ...references(
+        v.product,
+        type,
+        category,
+        r.reference || digest(content + "#" + n),
+      ),
     });
     return {
-      message:
-        added + " imported · " + (rows.length - added) + " duplicates skipped",
+      status: id ? "new" : "saved",
+      name: r.description || title(category),
+      detail: date + " · " + title(category),
+      total: title(type),
+      amount: [currency, original],
     };
   });
+  const added = tallyRows(results, "new");
+  return {
+    results,
+    message:
+      added + " imported · " + (rows.length - added) + " duplicates skipped",
+  };
 }
 export const adReference = (campaign, channel, date) =>
   digest(JSON.stringify(["ads", campaign, channel, date]));

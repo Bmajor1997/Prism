@@ -3,9 +3,11 @@ import { financials } from "./finance.js";
 import { insertRecord } from "./records.js";
 import {
   csvDate,
+  importRows,
   parseCSV,
   parseCents,
   required,
+  tallyRows,
   transaction,
   monthStart,
   monthEnd,
@@ -16,54 +18,48 @@ const mask = (text) =>
   text.replace(/\d(?:[ ./-]?\d){7,}/g, (run) =>
     run.replace(/\d(?=(?:[ ./-]?\d){4})/g, "•"),
   );
-export function importBank(db, v, now = new Date()) {
+export function importBank(db, v, { preview, now = new Date() } = {}) {
   if (!required(v.account, 60)) throw Error("Name the bank account");
   const account = mask(v.account.trim());
   const currency = (v.currency || "USD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
   const rows = parseCSV(v.csv, ["date", "description", "amount"]);
-  return transaction(db, () => {
-    const repeats = new Map();
-    let added = 0;
-    rows.forEach((r, i) => {
-      try {
-        const date = csvDate(r.date),
-          cents = parseCents(r.amount, { negative: true, currency });
-        if (r.description.length > 300) throw Error("Description too long");
-        r.description = mask(r.description);
-        const key = JSON.stringify([
-          account,
-          currency,
-          date,
-          cents,
-          r.description,
-        ]);
-        const n = (repeats.get(key) || 0) + 1;
-        repeats.set(key, n);
-        added += Number(
-          db
-            .prepare(
-              "INSERT OR IGNORE INTO bank_lines(id,account,date,description,cents,currency,imported) VALUES(?,?,?,?,?,?,?)",
-            )
-            .run(
-              digest(key + "#" + n),
-              account,
-              date,
-              r.description,
-              cents,
-              currency,
-              now.toISOString(),
-            ).changes,
-        );
-      } catch (e) {
-        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
-      }
-    });
+  const repeats = new Map();
+  const results = importRows(db, rows, { preview }, (r) => {
+    const date = csvDate(r.date),
+      cents = parseCents(r.amount, { negative: true, currency });
+    if (r.description.length > 300) throw Error("Description too long");
+    const description = mask(r.description);
+    const key = JSON.stringify([account, currency, date, cents, description]);
+    const n = (repeats.get(key) || 0) + 1;
+    repeats.set(key, n);
+    const { changes } = db
+      .prepare(
+        "INSERT OR IGNORE INTO bank_lines(id,account,date,description,cents,currency,imported) VALUES(?,?,?,?,?,?,?)",
+      )
+      .run(
+        digest(key + "#" + n),
+        account,
+        date,
+        description,
+        cents,
+        currency,
+        now.toISOString(),
+      );
     return {
-      message:
-        added + " imported · " + (rows.length - added) + " duplicates skipped",
+      status: changes ? "new" : "saved",
+      name: description,
+      detail: date,
+      total: cents < 0 ? "Money out" : "Money in",
+      amount: [currency, cents],
     };
   });
+  const added = tallyRows(results, "new");
+  return {
+    results,
+    message:
+      added + " imported · " + (rows.length - added) + " duplicates skipped",
+  };
 }
 export const unmatchedPayouts = (db) =>
   db

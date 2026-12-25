@@ -1,7 +1,9 @@
 // A view is data only: cards, tables, forms and notes. The browser renders
 // every view the same way. Column units: usd (cents), pct, n, date or text.
 export const title = (s) =>
-  s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
+  s === "ai"
+    ? "AI"
+    : s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
 export const field = (name, label, type = "text", extra = {}) => ({
   name,
   label,
@@ -58,3 +60,15 @@ export function pageOf(query, name, total, pageSize = 200) {
   };
 }
 export const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+export const monthName = (month) =>
+  new Date(month + "-01").toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    year: "numeric",
+  });
+export const usdText = (cents) =>
+  (cents < 0 ? "-$" : "$") +
+  (Math.abs(cents) / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });

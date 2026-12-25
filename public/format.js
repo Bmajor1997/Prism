@@ -77,12 +77,18 @@ export const hash = ([, page, section, product, month]) =>
     ...(product && { product }),
     ...(month && { month }),
   });
+export const act = (name, preset, text, style = "quiet") =>
+  `<button type="button" class="${style}" data-act="${esc(name)}" data-preset="${esc(JSON.stringify(preset))}">${esc(text)}</button>`;
 export const cell = (value, unit) =>
-  unit === "go"
-    ? `<a href="${esc(hash(value))}">${esc(value[0])}</a>`
-    : unit === "link" && /^https:\/\//.test(value)
-      ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
-      : esc(show(value, unit));
+  unit === "act"
+    ? value
+      ? act(...value)
+      : ""
+    : unit === "go"
+      ? `<a href="${esc(hash(value))}">${esc(value[0])}</a>`
+      : unit === "link" && /^https:\/\//.test(value)
+        ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
+        : esc(show(value, unit));
 
 export function exportCell(value, unit) {
   if (value === null || value === undefined) return "";
@@ -96,8 +102,14 @@ export function exportCell(value, unit) {
   const text = /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value);
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
-export const toCSV = (table) =>
-  [
+export function toCSV(table) {
+  // Buttons are not data.
+  const kept = table.columns
+    .map((c, i) => i)
+    .filter((i) => table.columns[i][1] !== "act");
+  const pick = (list) => kept.map((i) => list[i]);
+  table = { columns: pick(table.columns), rows: table.rows.map(pick) };
+  return [
     table.columns.map(([name]) => exportCell(name)),
     ...table.rows.map((r) =>
       r.map((v, i) => exportCell(v, table.columns[i][1])),
@@ -105,3 +117,4 @@ export const toCSV = (table) =>
   ]
     .map((r) => r.join(","))
     .join("\r\n");
+}

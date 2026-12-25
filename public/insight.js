@@ -1,7 +1,8 @@
 import { esc } from "./ui.js";
 import { bindCharts } from "./charts.js";
 import { act, block, metric, pager } from "./blocks.js";
-import { bindForm, drawForm, fields } from "./forms.js";
+import { bindSimulator } from "./simulator.js";
+import { bindForm, bindImport, drawForm, fields } from "./forms.js";
 import { ago, cell, show, toCSV } from "./format.js";
 export { toCSV };
 
@@ -45,8 +46,9 @@ const bodyRows = (t) =>
     .join("");
 function drawTable(t, i, heading) {
   const export_ = `<button type="button" class="quiet" data-csv="${i}">Export ${esc(t.title.toLowerCase())} CSV</button>`;
+  const said = t.note ? `<p class="table-note">${esc(t.note)}</p>` : "";
   const body = t.rows.length
-    ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table data-table="${i}"><thead><tr>${t.columns.map(([n, unit], c) => `<th scope="col"${numeric.has(unit) ? ' class="num"' : ""}>${t.rows.length > 1 && !t.pager ? `<button type="button" data-sort="${c}">${esc(n)}</button>` : esc(n)}</th>`).join("")}</tr></thead><tbody>${bodyRows(t)}</tbody></table></div><div class="table-tools">${export_}${pager(t.pager, t.title)}</div>`
+    ? `${said}<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table data-table="${i}"><thead><tr>${t.columns.map(([n, unit], c) => `<th scope="col"${numeric.has(unit) ? ' class="num"' : ""}>${t.rows.length > 1 && !t.pager && unit !== "act" ? `<button type="button" data-sort="${c}">${esc(n)}</button>` : esc(n)}</th>`).join("")}</tr></thead><tbody>${bodyRows(t)}</tbody></table></div><div class="table-tools">${export_}${pager(t.pager, t.title)}</div>`
     : `<p class="viz-empty">${esc(t.empty ?? "No records available for this selection.")}</p>`;
   return heading ? `<h5>${esc(heading)}</h5>${body}` : body;
 }
@@ -212,6 +214,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         });
       }
       bindCharts(output);
+      bindSimulator(output);
       for (const table of output.querySelectorAll("[data-table]"))
         bindTable(table, view.tables[table.dataset.table]);
       for (const b of output.querySelectorAll("[data-part]"))
@@ -283,6 +286,26 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           sending = false;
         }
       };
+      // Files are read here, and a video is stored on this server first.
+      const entered = async (form, spec) => {
+        const data = Object.fromEntries(new FormData(form));
+        for (const [key, value] of Object.entries(data))
+          if (
+            value instanceof File &&
+            spec.fields.some((f) => f.name === key && f.type === "video")
+          ) {
+            if (!value.size || value.size > 100 * 1024 ** 2)
+              throw Error("Choose an MP4 up to 100 MB");
+            if (spec.check)
+              await api("action/" + spec.check, { ...data, [key]: "" });
+            status("Uploading video to this server…");
+            data[key] = (await api("publish-file", value)).file;
+          } else if (value instanceof File) {
+            if (value.size > 250000) throw Error("Choose a file up to 250 KB");
+            data[key] = await value.text();
+          }
+        return data;
+      };
       let used = {};
       const launch = (name, preset) => {
         used = { act: name, preset: JSON.stringify(preset) };
@@ -309,7 +332,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           ),
         };
         dialog = document.createElement("dialog");
-        dialog.className = "insight-dialog";
+        dialog.className =
+          "insight-dialog" + (spec.import || spec.wide ? " wide-dialog" : "");
         dialog.dataset.formIndex = i;
         if (!given) dialog.dataset.plain = "true";
         dialog.setAttribute("aria-label", spec.title);
@@ -321,7 +345,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         dialog.oncancel = (e) => {
           if (form.dataset.sent) e.preventDefault();
         };
-        bindForm(form);
+        const step = bindForm(form);
+        if (spec.import)
+          bindImport(form, spec, {
+            api,
+            show: step,
+            data: () => entered(form, spec),
+            download,
+          });
         submit(form, spec);
         dialog.showModal();
       };
@@ -334,23 +365,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           form.setAttribute("aria-busy", "true");
           form.querySelector("[role=alert]")?.remove();
           try {
-            const data = Object.fromEntries(new FormData(form));
-            for (const [key, value] of Object.entries(data))
-              if (
-                value instanceof File &&
-                spec.fields.some((f) => f.name === key && f.type === "video")
-              ) {
-                if (!value.size || value.size > 100 * 1024 ** 2)
-                  throw Error("Choose an MP4 up to 100 MB");
-                if (spec.check)
-                  await api("action/" + spec.check, { ...data, [key]: "" });
-                status("Uploading video to this server…");
-                data[key] = (await api("publish-file", value)).file;
-              } else if (value instanceof File) {
-                if (value.size > 250000)
-                  throw Error("Choose a file up to 250 KB");
-                data[key] = await value.text();
-              }
+            const data = await entered(form, spec);
             // Closing the dialog during an upload stops before anything happens.
             if (!form.closest("dialog").open) return;
             form.dataset.sent = "true";
