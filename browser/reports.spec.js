@@ -41,7 +41,9 @@ test.afterEach(async ({ page }, info) => {
 const enter = async (page, hash) => {
   await page.goto("/#" + hash);
   await page.click("#login");
+  await expect(page.locator("#login")).toBeHidden();
   const panel = page.locator("[data-insight]:visible").last();
+  await expect(panel).toBeVisible();
   await expect(panel.getByText("Loading report…")).toHaveCount(0);
   session = await page.context().cookies();
   return panel;
