@@ -247,7 +247,7 @@ export function bindForm(form) {
     }
     // A field of its own starts from the shared text, until someone changes it.
     for (const own of form.querySelectorAll("[data-start]"))
-      if (own.disabled && !own.dataset.typed)
+      if (!own.dataset.typed)
         own.value = form.elements[own.dataset.start].value;
     // At least one of these has to be used.
     const any = [...form.querySelectorAll("[data-any]")];

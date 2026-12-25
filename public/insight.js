@@ -192,6 +192,16 @@ function bindTable(table, spec) {
     };
 }
 
+// A touch ends before focus moves and a mouse press after it, so this is known
+// for certain instead of guessed.
+let pressed = false;
+if (globalThis.document)
+  for (const [name, down] of [
+    ["pointerdown", true],
+    ["pointerup", false],
+    ["pointercancel", false],
+  ])
+    addEventListener(name, () => (pressed = down), true);
 // Loads each visible report once per workspace render. A changed selection
 // replaces the panel, so late responses never reach another context.
 export function mount(root, { api, product, month, reload, status, chosen }) {
@@ -327,7 +337,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         filters.addEventListener("focusout", (e) => {
           if (!typed(e) || e.target.value === e.target.defaultValue) return;
           // A press that ends the search must still reach its button.
-          if (document.querySelector(":active"))
+          if (pressed)
             addEventListener("pointerup", () => setTimeout(apply), {
               once: true,
             });

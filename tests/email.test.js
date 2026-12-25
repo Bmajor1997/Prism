@@ -901,3 +901,44 @@ test("contacts are searched, filtered and paged with the reason for each", () =>
   assert.equal(people(look({}, "")).length, 25);
   db.close();
 });
+
+test("status words from mailing tools never become consent", () => {
+  const { db } = setup({ people: 0 });
+  const words = {
+    NEVER_SUBSCRIBED: "pending",
+    not_subscribed: "pending",
+    nonsubscribed: "pending",
+    "Non-subscribed": "pending",
+    unconfirmed: "pending",
+    "---": "pending",
+    "do not email": "pending",
+    opted_out: "unsubscribed",
+    "Opted-Out": "unsubscribed",
+    cleaned: "unsubscribed",
+    "Signup form 2026-01-04": "subscribed",
+    "Notice at the shop, signed": "subscribed",
+  };
+  const list = Object.entries(words);
+  importContacts(db, {
+    product: "a",
+    csv:
+      "email,consent\n" +
+      list.map(([w], i) => `x${i}@example.com,"${w}"`).join("\n"),
+  });
+  for (const [i, [word, status]] of list.entries())
+    assert.equal(
+      db
+        .prepare("SELECT status FROM audience_contacts WHERE email=?")
+        .get(`x${i}@example.com`).status,
+      status,
+      word,
+    );
+  // An opt-out in either spelling also reaches a person already on record.
+  importContacts(db, {
+    product: "a",
+    csv: "email,consent\nx10@example.com,opted_out",
+  });
+  assert.equal(audience(db, "a").people.length, 13);
+  assert.equal(eligible(db, "a", "").length, 1);
+  db.close();
+});

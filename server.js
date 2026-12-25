@@ -764,11 +764,12 @@ const server = http.createServer(async (req, res) => {
                     url.pathname,
                   )
                 ? 300000
-                : url.pathname.startsWith("/api/action/")
+                : // Bytes, so that 5,000 characters fit in any script.
+                  /^\/api\/(action\/.*|feedback\/(import|create)|content|content-edit|audience\/(template|edit)|intelligence\/note)$/.test(
+                      url.pathname,
+                    )
                   ? 65536
-                  : url.pathname === "/api/feedback/import"
-                    ? 65536
-                    : 8192,
+                  : 8192,
         );
         const v = JSON.parse(body);
         if (

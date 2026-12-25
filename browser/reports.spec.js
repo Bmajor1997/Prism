@@ -639,6 +639,13 @@ test("one message becomes a draft for each platform and is approved as read", as
   await dialog.locator("[name=youtube]").selectOption("own");
   await expect(dialog.getByLabel("YouTube title")).toHaveValue("Winter update");
   await dialog.getByLabel("YouTube caption").fill("Words for YouTube");
+  // Text that nobody changed still follows the shared text.
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await dialog.locator("[name=name]").fill("Winter update 2");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await expect(dialog.getByLabel("YouTube title")).toHaveValue(
+    "Winter update 2",
+  );
   // Trying the shared text keeps what was written.
   await dialog.locator("[name=youtube]").selectOption("same");
   await dialog.locator("[name=youtube]").selectOption("own");
