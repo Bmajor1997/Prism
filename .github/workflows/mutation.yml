@@ -1,7 +1,7 @@
 name: Mutation tests
 # Breaks the most critical rules on purpose, one small change at a time, and counts how many of the changes the tests
 # notice. Each file in mutation/ names the code, its tests and the lowest score allowed. Runs weekly, and on pull
-# requests that touch that code.
+# requests that touch that code or its tests.
 on:
   pull_request:
     paths:
@@ -9,6 +9,12 @@ on:
       - revenuecat.js
       - security.js
       - auth-limits.js
+      - tests/money.test.js
+      - tests/revenue-events.test.js
+      - tests/hosted.test.js
+      - tests/profit.test.js
+      - tests/operations.test.js
+      - tests/review-regressions.test.js
       - mutation/**
       - .github/workflows/mutation.yml
   schedule:
