@@ -736,7 +736,7 @@ const server = http.createServer(async (req, res) => {
               .all(),
             publications: db
               .prepare(
-                "SELECT p.id,p.product,p.content,p.title,p.status,p.due,p.finished,a.platform FROM publications p JOIN social_accounts a ON a.id=p.account ORDER BY p.due",
+                "SELECT p.id,p.product,p.content,p.title,p.status,p.due,p.created,p.finished,a.platform FROM publications p JOIN social_accounts a ON a.id=p.account ORDER BY p.due",
               )
               .all(),
             integrations: db

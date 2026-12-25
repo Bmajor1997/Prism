@@ -79,11 +79,12 @@ export function publishingView(db, { product, publishing, base }) {
         " AND p.status IN ('scheduled','uploading','processing','unknown') ORDER BY p.due",
     )
     .all(product, product);
-  // A later attempt replaces an earlier failure.
+  // A later attempt replaces an earlier failure. Content that was withdrawn or
+  // an account that was removed leaves nothing to decide.
   const failed = db
     .prepare(
       from +
-        " AND p.status='failed' AND NOT EXISTS (SELECT 1 FROM publications o WHERE o.content=p.content AND o.account=p.account AND o.created>p.created) ORDER BY p.finished DESC",
+        " AND p.status='failed' AND c.status IN ('approved','scheduled') AND a.credential<>'' AND NOT EXISTS (SELECT 1 FROM publications o WHERE o.content=p.content AND o.account=p.account AND o.created>p.created) ORDER BY p.finished DESC",
     )
     .all(product, product);
   const pieces = db
@@ -202,17 +203,33 @@ export function publishingView(db, { product, publishing, base }) {
   const by = (status) => open.filter((r) => r.status === status);
   const byPlatform = (kind) =>
     offered.filter((c) => c.platform === kind).map((c) => c.id);
+  const choicesOf = (kind) => {
+    const groups = new Map();
+    for (const c of offered.filter((c) => c.platform === kind)) {
+      const list = reachable(c),
+        key = list.map((a) => a.id).join(" ");
+      groups.set(key, [list, [...(groups.get(key)?.[1] ?? []), c.id]]);
+    }
+    return [...groups.values()];
+  };
   const kinds = Object.keys(platforms).filter((k) => byPlatform(k).length);
-  // Only an account's newest result says what its platform allows now.
+  // The mark stays until the platform confirms a post that more people can see.
   const restricted = (account) => {
-    const last = db
+    for (const p of db
       .prepare(
-        "SELECT note FROM publications WHERE account=? AND finished IS NOT NULL AND status IN ('published','failed') ORDER BY finished DESC LIMIT 1",
+        "SELECT status,note,settings FROM publications WHERE account=? AND status IN ('published','failed') ORDER BY finished DESC",
       )
-      .get(account);
-    return /^(YouTube set this video|TikTok does not allow)/.test(last?.note)
-      ? last.note
-      : null;
+      .all(account)) {
+      if (/^(YouTube set this video|TikTok does not allow)/.test(p.note))
+        return p.note;
+      if (
+        p.status === "published" &&
+        p.note !== ownerNote &&
+        !["private", "SELF_ONLY"].includes(JSON.parse(p.settings).privacy)
+      )
+        return null;
+    }
+    return null;
   };
   return {
     groups: [queue, history, places],
@@ -434,13 +451,19 @@ export function publishingView(db, { product, publishing, base }) {
                 hint: "Up to 100 MB. Held on this server until publishing ends",
               }),
               ...kinds.flatMap((kind) => [
-                field("account", platforms[kind].name + " account", "select", {
-                  in: 2,
-                  when: { content: byPlatform(kind) },
-                  options: usable
-                    .filter((a) => a.platform === kind)
-                    .map((a) => [a.id, a.name]),
-                }),
+                // Only accounts that have not received this content yet.
+                ...choicesOf(kind).map(([accounts, ids]) =>
+                  field(
+                    "account",
+                    platforms[kind].name + " account",
+                    "select",
+                    {
+                      in: 2,
+                      when: { content: ids },
+                      options: accounts.map((a) => [a.id, a.name]),
+                    },
+                  ),
+                ),
                 field("privacy", platforms[kind].name + " audience", "select", {
                   in: 2,
                   when: { content: byPlatform(kind) },

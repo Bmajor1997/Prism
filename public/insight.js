@@ -358,6 +358,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               throw Error("Choose an MP4 up to 100 MB");
             if (spec.check)
               await api("action/" + spec.check, { ...data, [key]: "" });
+            // Closing the dialog during that check stops before the upload.
+            if (!form.closest("dialog").open)
+              throw Error("Upload stopped. Nothing was published.");
             data[key] = (await sendVideo(form, value)).file;
           } else if (value instanceof File) {
             if (value.size > 250000) throw Error("Choose a file up to 250 KB");

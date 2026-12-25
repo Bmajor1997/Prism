@@ -30,10 +30,14 @@ const tones = {
 export function planned(content, publications, month) {
   const live = publications.filter((p) => p.status !== "cancelled");
   // A publication says more than the plan it came from, in any month. A failed
-  // one leaves the plan open.
-  const covered = new Set(
-    live.filter((p) => p.status !== "failed").map((p) => p.content),
-  );
+  // one, or one made before the content last changed, leaves the plan open.
+  const covered = (c) =>
+    live.some(
+      (p) =>
+        p.content === c.id &&
+        p.status !== "failed" &&
+        p.created >= Date.parse(c.updated),
+    );
   const sent = live
     .map((p) => ({
       ...p,
@@ -44,7 +48,7 @@ export function planned(content, publications, month) {
   return [
     ...sent,
     ...content
-      .filter((c) => c.scheduled?.startsWith(month) && !covered.has(c.id))
+      .filter((c) => c.scheduled?.startsWith(month) && !covered(c))
       .map((c) => ({ ...c, at: c.scheduled })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }

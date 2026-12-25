@@ -524,3 +524,44 @@ test("the content calendar shows publications and filters by platform", async ({
     (await new AxeBuilder({ page }).include("#plan").analyze()).violations,
   ).toEqual([]);
 });
+
+test("closing the dialog before the upload sends no video", async ({
+  page,
+}) => {
+  let uploads = 0,
+    release;
+  const held = new Promise((done) => (release = done));
+  await page.route("**/api/publish-file", (route) => {
+    uploads++;
+    return route.abort();
+  });
+  await page.route("**/api/action/publish-check", async (route) => {
+    await held;
+    await route.fulfill({ json: {} });
+  });
+  await enter(page, "page=Marketing&section=Social+media&product=votic");
+  await page
+    .locator("[data-insight]:visible")
+    .getByRole("button", { name: "Publish an approved video" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Next" });
+  await next.click();
+  await dialog.getByLabel("MP4 video").setInputFiles({
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.alloc(2000),
+  });
+  await next.click();
+  await next.click();
+  await dialog.getByLabel(/Publish this video/).check();
+  const checked = page.waitForRequest("**/api/action/publish-check");
+  await dialog.getByRole("button", { name: "Schedule publication" }).click();
+  await checked;
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const answered = page.waitForResponse("**/api/action/publish-check");
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  expect(uploads).toBe(0);
+});

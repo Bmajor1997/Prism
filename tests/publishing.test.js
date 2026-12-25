@@ -741,6 +741,32 @@ test("a failure is offered again only on its own account, and stays listed", asy
     ).run(i, p.id);
   }
   assert.equal(failed().length, 1);
+  // Content that was withdrawn leaves nothing to decide.
+  db.prepare("UPDATE marketing_content SET status='draft' WHERE id=?").run(
+    p.content,
+  );
+  assert.equal(failed().length, 0);
+  db.close();
+});
+test("the dialog offers only accounts that have not received the content", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  const [used] = db.prepare("SELECT id FROM social_accounts").all();
+  db.exec(
+    "INSERT INTO social_accounts SELECT 'second',product,platform,'other','Second',credential,NULL,created FROM social_accounts",
+  );
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "publishing", month: "2026-03", product: "a" }),
+    Date.now(),
+    { publishing: true, base: "x" },
+  );
+  const offered = v.forms
+    .find((f) => f.key === "publish-schedule")
+    .fields.filter((f) => f.name === "account")
+    .flatMap((f) => f.options.map((o) => o[0]));
+  assert.deepEqual(offered, ["second"]);
+  assert.ok(!offered.includes(used.id));
   db.close();
 });
 test("a private-only mark follows the newest result of each account", async (t) => {
@@ -763,21 +789,44 @@ test("a private-only mark follows the newest result of each account", async (t) 
     "UPDATE publications SET status='published',finished=1,note='YouTube set this video to private.'",
   );
   assert.equal(status(), "Private only");
-  db.exec(
-    "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished) SELECT 'later',product,account,content,title,caption,settings,'f2',bytes,hash,'published',due,2,2 FROM publications",
-  );
+  const add = (id, at, privacy, note = null) =>
+    db
+      .prepare(
+        "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished,note) SELECT ?1,product,account,content,title,caption,?2,?1,bytes,hash,'published',due,?3,?3,?4 FROM publications LIMIT 1",
+      )
+      .run(id, JSON.stringify({ privacy }), at, note);
+  // A private post and the owner's own record say nothing about the limit.
+  add("private", 2, "private");
+  add("recorded", 3, "public", "Outcome recorded by the owner");
+  assert.equal(status(), "Private only");
+  add("public", 4, "public");
   assert.equal(status(), "Connected");
   db.close();
 });
 test("the calendar closes a plan that was published in another month", () => {
   const content = [
-    { id: "c", scheduled: "2026-03-31T10:00:00Z", status: "scheduled" },
+    {
+      id: "c",
+      scheduled: "2026-03-31T10:00:00Z",
+      status: "scheduled",
+      updated: "2026-03-01T00:00:00Z",
+    },
   ];
   const publication = (status) => [
-    { content: "c", status, due: 0, finished: Date.parse("2026-04-01") },
+    {
+      content: "c",
+      status,
+      due: 0,
+      created: Date.parse("2026-03-02"),
+      finished: Date.parse("2026-04-01"),
+    },
   ];
   assert.equal(planned(content, publication("published"), "2026-03").length, 0);
   assert.equal(planned(content, publication("published"), "2026-04").length, 1);
   assert.equal(planned(content, publication("failed"), "2026-03").length, 1);
   assert.equal(planned(content, publication("cancelled"), "2026-03").length, 1);
+  // Changed and planned again after it was published.
+  content[0].updated = "2026-04-02T00:00:00Z";
+  content[0].scheduled = "2026-04-20T10:00:00Z";
+  assert.equal(planned(content, publication("published"), "2026-04").length, 2);
 });
