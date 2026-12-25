@@ -1,4 +1,5 @@
 import { esc } from "./ui.js";
+import { trackedLink } from "./links.js";
 import { show } from "./format.js";
 
 // Draws a report form inside a dialog. Fields can belong to a step, apply only
@@ -25,6 +26,8 @@ function control(f) {
     return wrap(
       `<select ${attributes}>${f.options.map(([v, n]) => `<option value="${esc(v)}"${v === f.value ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`,
     );
+  if (f.type === "steps")
+    return `<fieldset class="mapping wide" data-mapping="${esc(JSON.stringify(f))}"><legend>${esc(f.label)}</legend><p>${esc(f.hint)}</p><input type="hidden" name="${esc(f.name)}"><ol></ol><button type="button" class="quiet" data-add>Add ${esc(f.item)}</button></fieldset>`;
   if (f.type === "textarea")
     return wrap(`<textarea ${attributes}>${esc(f.value ?? "")}</textarea>`);
   const value =
@@ -42,14 +45,103 @@ export function drawForm(spec) {
   const steps = spec.import ? ["Choose a file", "Review"] : spec.steps;
   const body = steps
     ? `<ol class="steps">${steps.map((s, i) => `<li${i ? "" : ' aria-current="step"'}>${esc(s)}</li>`).join("")}</ol>${fields(spec.fields.filter((f) => f.type === "hidden"))}${steps.map((s, i) => `<fieldset data-step="${i}"${i ? " hidden" : ""}><legend>${esc(s)}</legend>${fields(spec.fields.filter((f) => f.type !== "hidden" && (f.in ?? 0) === i))}</fieldset>`).join("")}`
-    : fields(spec.fields);
+    : fields(spec.fields) +
+      (spec.identifiers
+        ? `<div class="link-preview" data-identifiers="${esc(JSON.stringify(spec.identifiers))}"><strong>Tracked address</strong><output></output></div>`
+        : "");
   const columns = spec.import
     ? `<div class="columns"><p>The first row names the columns. <b>Required:</b> ${esc(spec.columns.join(", "))}.${spec.optional ? ` <b>Optional:</b> ${esc(spec.optional.join(", "))}.` : ""}</p><button type="button" class="quiet" data-template>Download an empty template</button></div>`
     : "";
   return `<h3>${esc(spec.title)}</h3>${spec.note ? `<p>${esc(spec.note)}</p>` : ""}<form>${steps && spec.import ? body.replace("</fieldset>", columns + "</fieldset>").replace(/<\/fieldset>$/, "<div data-review></div></fieldset>") : body}<div class="dialog-actions"><button type="button" class="quiet" data-close>Cancel</button>${steps ? `<button type="button" class="quiet" data-back hidden>Back</button><button type="button" class="strong" data-next>${spec.import ? "Check file" : "Next"}</button>` : ""}<button${steps ? " hidden" : ""} data-submit class="${spec.danger ? "danger" : "strong"}">${esc(spec.submit)}</button></div></form>`;
 }
 
+// Named events in order. The saved text has one "Name = event" on each line.
+function bindMapping(box) {
+  const f = JSON.parse(box.dataset.mapping),
+    list = box.querySelector("ol"),
+    hidden = box.querySelector("[type=hidden]");
+  const seen = new Map(f.seen);
+  let rows = f.value.length ? f.value : [["", ""]];
+  const save = () =>
+    (hidden.value = rows
+      .filter(([n, e]) => n.trim() || e.trim())
+      .map(([n, e]) => (n.trim() || e.trim()) + " = " + e.trim())
+      .join("\n"));
+  const tell = (event) =>
+    !event.trim()
+      ? ""
+      : !f.checked
+        ? "No events are loaded yet, so this name cannot be checked"
+        : seen.has(event.trim())
+          ? "Observed " +
+            show(seen.get(event.trim()), "n") +
+            " times this month"
+          : "Not observed this month. Check the spelling";
+  const draw = (focus) => {
+    list.innerHTML = rows
+      .map(
+        ([name, event], i) =>
+          `<li><label>${esc(f.item === "step" ? "Step " + (i + 1) : "Feature " + (i + 1))} name<input data-i="${i}" data-k="0" maxlength="80" pattern="[^=]*" title="Names cannot contain an equals sign" value="${esc(name)}"></label><label>Event<input data-i="${i}" data-k="1" maxlength="200" list="seen-${esc(f.name)}" autocomplete="off" value="${esc(event)}"></label><span class="row-actions">${f.item === "step" ? `<button type="button" class="quiet" data-move="${i},-1" aria-label="Move step ${i + 1} up"${i ? "" : " disabled"}>↑</button><button type="button" class="quiet" data-move="${i},1" aria-label="Move step ${i + 1} down"${i < rows.length - 1 ? "" : " disabled"}>↓</button>` : ""}<button type="button" class="quiet" data-drop="${i}" aria-label="Remove ${esc(f.item)} ${i + 1}">Remove</button></span><small>${esc(tell(event))}</small></li>`,
+      )
+      .join("");
+    save();
+    box.querySelector("[data-add]").disabled = rows.length >= f.max;
+    if (focus)
+      (list.querySelector(focus) ?? box.querySelector("[data-add]")).focus();
+  };
+  const options = document.createElement("datalist");
+  options.id = "seen-" + f.name;
+  options.innerHTML = [...seen.keys()]
+    .map((e) => `<option value="${esc(e)}">`)
+    .join("");
+  box.append(options);
+  list.oninput = ({ target }) => {
+    const { i, k } = target.dataset;
+    rows[i][k] = target.value;
+    if (k === "1")
+      target.closest("li").querySelector("small").textContent = tell(
+        target.value,
+      );
+    save();
+  };
+  box.onclick = (e) => {
+    const { move, drop, add } = e.target.dataset;
+    if (move) {
+      const [i, by] = move.split(",").map(Number);
+      [rows[i], rows[i + by]] = [rows[i + by], rows[i]];
+      const at = `[data-move="${i + by},`;
+      draw(`${at}${by}"]:not(:disabled),${at}${-by}"]`);
+    } else if (drop) {
+      rows.splice(Number(drop), 1);
+      draw("[data-drop]");
+    } else if (add !== undefined) {
+      rows.push(["", ""]);
+      draw(`[data-i="${rows.length - 1}"]`);
+    }
+  };
+  rows = rows.map((r) => [...r]);
+  draw();
+}
+function bindPreview(form, box) {
+  const output = box.querySelector("output"),
+    names = JSON.parse(box.dataset.identifiers);
+  const run = () => {
+    const values = Object.fromEntries(new FormData(form));
+    try {
+      output.textContent = trackedLink(values, names[values.campaign]).address;
+      output.className = "";
+    } catch (e) {
+      output.textContent = e.message + " to see the address.";
+      output.className = "waiting";
+    }
+  };
+  form.addEventListener("input", run);
+  run();
+}
 export function bindForm(form) {
+  for (const box of form.querySelectorAll("[data-mapping]")) bindMapping(box);
+  const preview = form.querySelector("[data-identifiers]");
+  if (preview) bindPreview(form, preview);
   const steps = [...form.querySelectorAll("[data-step]")];
   const next = form.querySelector("[data-next]"),
     back = form.querySelector("[data-back]"),

@@ -192,6 +192,15 @@ const screens = [
   ["Finance", "Records & imports", ""],
   ["Finance", "Reconciliation", ""],
   ["Finance", "Subscriptions", ""],
+  ["Intelligence", "User behavior", "votic"],
+  ["Intelligence", "User behavior", "relish"],
+  ["Intelligence", "User behavior", "spectra"],
+  ["Intelligence", "Application health", ""],
+  ["Intelligence", "Product comparison", ""],
+  ["Intelligence", "Customer feedback", ""],
+  ["Products", "Development", "votic"],
+  ["Marketing", "Marketing Analytics", ""],
+  ["Marketing", "Marketing Analytics", "votic"],
 ];
 for (const [theme, width] of ["dark", "light"].flatMap((t) =>
   [1440, 768, 390].map((w) => [t, w]),
@@ -321,4 +330,44 @@ test("row buttons keep working after a table is sorted", async ({ page }) => {
     .first()
     .click();
   await expect(page.getByRole("dialog")).toContainText("Remove 20");
+});
+
+test("a link shows its address before it is saved", async ({ page }) => {
+  await enter(page, "page=Marketing&section=Marketing+Analytics&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByRole("button", { name: "Tracked links" }).click();
+  await panel.getByRole("button", { name: "Create a tracked link" }).click();
+  const dialog = page.getByRole("dialog");
+  const preview = dialog.locator("output");
+  await expect(preview).toContainText("https:// landing page");
+  await dialog.getByLabel("Campaign").selectOption({ label: "Spring launch" });
+  await dialog.getByLabel("Landing page").fill("https://votic.example/new");
+  await dialog.getByLabel("Source").fill("Partner Site");
+  await dialog.getByLabel("Medium").fill("referral");
+  const address =
+    "https://votic.example/new?utm_source=partner-site&utm_medium=referral&utm_campaign=spring-launch";
+  await expect(preview).toHaveText(address);
+  await dialog.getByRole("button", { name: "Save tracked link" }).click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: address }),
+  ).toBeVisible();
+});
+
+test("a topic opens the feedback behind it", async ({ page }) => {
+  await enter(page, "page=Intelligence&section=Customer+feedback");
+  const panel = page.locator("[data-insight]:visible");
+  const topic = panel
+    .getByRole("listitem")
+    .filter({ hasText: "items," })
+    .first();
+  const count = (await topic.textContent()).match(/(\d+) items/)[1];
+  await topic.getByRole("button", { name: "Show items" }).click();
+  await expect(panel.locator('select[name="topic"]')).not.toHaveValue("");
+  const found = Number(
+    (
+      await panel.getByRole("heading", { name: / items?$/ }).textContent()
+    ).split(" ")[0],
+  );
+  // The topic covers 90 days and the list covers every date.
+  expect(found).toBeGreaterThanOrEqual(Number(count));
 });

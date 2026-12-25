@@ -63,6 +63,8 @@ const deferred = [
   "format.js",
   "forms.js",
   "simulate.js",
+  "boards.js",
+  "links.js",
   "simulator.js",
 ];
 test("shell assets stay within the mobile transfer budget", () => {

@@ -7,13 +7,101 @@ import {
   templates,
 } from "./attribution.js";
 import { ratio } from "./money.js";
-import { field, file, nameOf, products, title } from "./view-kit.js";
+import { profitHistory } from "./profit.js";
+import { sourceBlock, sourceForms, sourceStatus } from "./report-status.js";
+import { field, file, nameOf, products, title, usdText } from "./view-kit.js";
 
-export function marketingView(db, { month, product }) {
+// Three kinds of evidence that must never read as one.
+const evidence = (r) => {
+  const parts = [
+    ["Confirmed by records", r.direct, "Entries that name a campaign", "done"],
+    ["Estimated", r.estimated, "A share of first payments, not proof", "s1"],
+    ["No campaign evidence", r.unattributed, "", "rest"],
+  ];
+  const known = parts.filter((p) => p[1] !== null);
+  const base = {
+    half: true,
+    title: "What is known about revenue",
+    unit: "usd",
+    empty: "No revenue is recorded for this month.",
+  };
+  // Refunds can take a campaign below zero, and a share of a whole cannot be.
+  return known.some((p) => p[1] < 0) ||
+    (known.some((p) => p[0] === "Confirmed by records") &&
+      known.every((p) => !p[1]))
+    ? {
+        ...base,
+        type: "bars",
+        note: "Refunds that name a campaign are subtracted.",
+        rows: parts.map(([name, n, note]) => [name, n, note]),
+      }
+    : { ...base, type: "split", parts };
+};
+const providers = ["posthog", "posthogEU", "googleAnalytics"];
+const groups = ["Overview", "Campaigns", "Channels", "Tracked links"];
+export function marketingView(db, { month, product, now }) {
   if (!product) {
     const rows = products(db).map((p) => [p, campaignResults(db, p.id, month)]);
+    const total = (key) =>
+      rows.some(([, r]) => r[key] !== null)
+        ? rows.reduce((n, [, r]) => n + (r[key] ?? 0), 0)
+        : null;
     return {
-      cards: [],
+      cards: [
+        ["Marketing cost", total("marketing"), "usd", "All products"],
+        [
+          "Confirmed by records",
+          total("direct"),
+          "usd",
+          "Directly attributed revenue",
+        ],
+        [
+          "Estimated campaign revenue",
+          total("estimated"),
+          "usd",
+          "An estimate, not a record",
+        ],
+        [
+          "New subscriptions",
+          total("newSubscriptions"),
+          "n",
+          "First payments this month",
+        ],
+      ],
+      visuals: [
+        {
+          type: "bars",
+          half: true,
+          title: "Marketing cost by product",
+          rows: rows.map(([p, r]) => [
+            p.name,
+            r.marketing || null,
+            r.marketing ? "" : "No marketing expense recorded",
+          ]),
+          unit: "usd",
+          empty: "No marketing expenses are recorded this month.",
+        },
+        evidence({
+          revenue: total("revenue"),
+          direct: total("direct"),
+          estimated: total("estimated"),
+          unattributed: total("unattributed"),
+        }),
+        {
+          type: "bars",
+          half: true,
+          title: "Cost per new subscription",
+          note: "All marketing cost divided by first payments.",
+          rows: rows.map(([p, r]) => [
+            p.name,
+            r.marketing && r.newSubscriptions
+              ? Math.round(r.marketing / r.newSubscriptions)
+              : null,
+          ]),
+          unit: "usd",
+          empty: "This needs marketing cost and observed first payments.",
+        },
+      ],
       tables: [
         {
           title: "Marketing by product",
@@ -62,7 +150,156 @@ export function marketingView(db, { month, product }) {
     .all(product);
   const options = r.rows.map((c) => [c.id, c.name]);
   const hidden = { name: "product", type: "hidden", value: product };
+  const history = profitHistory(db, month, product);
+  const attributed =
+    r.direct === null && r.estimated === null
+      ? null
+      : (r.direct ?? 0) + (r.estimated ?? 0);
+  const conversions = r.rows.some((c) => c.conversions !== null)
+    ? r.rows.reduce((n, c) => n + (c.conversions ?? 0), 0)
+    : null;
+  const status = sourceStatus(db, product, month, providers, now);
+  const basis = {
+    Direct: ["Confirmed by records", "good"],
+    Estimated: ["Estimated", "warn"],
+    Unavailable: ["No evidence yet", "neutral"],
+  };
+  // A budget covers the whole campaign, so its cost must as well.
+  const lifetime = new Map(
+    db
+      .prepare(
+        "SELECT d.campaign,sum(e.cents) cents FROM entries e JOIN entry_details d ON d.entry=e.id WHERE e.product=? AND e.kind='expense' AND d.category='marketing' AND d.campaign IS NOT NULL GROUP BY 1",
+      )
+      .all(product)
+      .map((x) => [x.campaign, x.cents]),
+  );
+  const measured = channels.filter((c) => c.people !== null);
   return {
+    groups,
+    visuals: [
+      {
+        type: "trend",
+        half: true,
+        title: "Marketing cost",
+        note: "All marketing expenses in the last twelve months.",
+        labels: history.map((h) => h.month),
+        series: [
+          {
+            name: "Marketing cost",
+            kind: "bar",
+            values: history.map((h) => h.marketing || null),
+          },
+        ],
+        unit: "usd",
+        empty: "No marketing expenses are recorded.",
+      },
+      evidence(r),
+      status.length &&
+        sourceBlock(status, groups[0], "Where campaign visits come from"),
+      {
+        type: "campaigns",
+        group: groups[1],
+        title: "Campaigns",
+        note: "This month. Estimated revenue is a share of first payments and does not prove a campaign caused a sale.",
+        items: r.rows
+          .toSorted((a, b) => b.spend - a.spend)
+          .map((c) => ({
+            name: c.name,
+            detail: c.utm ?? "No identifier yet",
+            status: [
+              title(c.status),
+              c.status === "active" ? "good" : "neutral",
+            ],
+            basis: basis[c.basis],
+            cost: c.spend || null,
+            revenue: c.revenue,
+            spent: lifetime.get(c.id) ?? 0,
+            budget: c.budget,
+            budgetText:
+              c.budget &&
+              `${usdText(lifetime.get(c.id) ?? 0)} spent in total of a ${usdText(c.budget)} budget`,
+            facts: [
+              ["People", c.people, "n"],
+              [
+                "Conversions" +
+                  (c.conversions === null ? "" : " · " + c.conversionSource),
+                c.conversions,
+                "n",
+              ],
+              ["Cost per conversion", c.cpa, "usd"],
+              ["Return on ad spend", c.roas, "x"],
+              ["Return on investment", c.roi, "pct"],
+            ],
+            actions: [
+              [
+                "link",
+                {
+                  campaign: c.id,
+                  lock: ["campaign"],
+                  title: "Tracked link for " + c.name,
+                },
+                "Create link",
+              ],
+              [
+                "review",
+                {
+                  campaign: c.id,
+                  lock: ["campaign"],
+                  title: "Review " + c.name,
+                },
+                "Record review",
+              ],
+            ],
+          })),
+        empty: "No campaigns yet. Start one from a template.",
+      },
+      {
+        type: "bars",
+        half: true,
+        group: groups[2],
+        title: "People by channel",
+        rows: measured
+          .slice(0, 8)
+          .map((c) => [
+            c.name,
+            c.people,
+            c.rate === null ? "" : (c.rate * 100).toFixed(1) + "% converted",
+          ]),
+        unit: "n",
+        empty: "No analytics report is saved for this month.",
+      },
+      {
+        type: "bars",
+        half: true,
+        group: groups[2],
+        title: "Conversions by channel",
+        rows: channels
+          .filter((c) => c.conversions !== null)
+          .toSorted((a, b) => b.conversions - a.conversions)
+          .slice(0, 8)
+          .map((c) => [
+            c.name,
+            c.conversions,
+            c.cpa ? usdText(c.cpa) + " each" : "",
+          ]),
+        unit: "n",
+        empty: "No channel has reported conversions this month.",
+      },
+      {
+        type: "list",
+        group: groups[3],
+        title: "Tracked links",
+        note: "Prism does not count clicks on these. Your analytics source reports the visits.",
+        items: links.slice(0, 50).map((l) => ({
+          name: l.name + " · " + l.source,
+          detail: l.url,
+          actions: [["copy", l.url, "Copy link"]],
+        })),
+        empty: options.length
+          ? "No tracked links yet."
+          : "Create a campaign first. Its links then carry the campaign name.",
+      },
+    ].filter(Boolean),
     cards: [
       ["Marketing cost", r.marketing, "usd", "All marketing expenses"],
       [
@@ -86,9 +323,21 @@ export function marketingView(db, { month, product }) {
         "usd",
         "All marketing cost, paid and unpaid sources",
       ],
+      ["Conversions", conversions, "n", "Across campaigns with a source"],
+      [
+        "Return on ad spend",
+        ratio(attributed, r.spend),
+        "x",
+        r.direct !== null && r.estimated !== null
+          ? "Confirmed and estimated revenue"
+          : r.direct !== null
+            ? "Confirmed revenue only"
+            : "Estimated revenue",
+      ],
     ],
     tables: [
       {
+        group: groups[1],
         title: "Campaign performance",
         columns: [
           ["Campaign"],
@@ -124,6 +373,7 @@ export function marketingView(db, { month, product }) {
         ]),
       },
       {
+        group: groups[2],
         title: "Channel comparison",
         columns: [
           ["Channel"],
@@ -145,6 +395,7 @@ export function marketingView(db, { month, product }) {
         ]),
       },
       {
+        group: groups[2],
         title: "Advertising delivery",
         columns: [
           ["Campaign"],
@@ -166,6 +417,7 @@ export function marketingView(db, { month, product }) {
           ]),
       },
       {
+        group: groups[3],
         title: "Tracked links",
         columns: [
           ["Campaign"],
@@ -185,11 +437,13 @@ export function marketingView(db, { month, product }) {
         ]),
       },
       r.unknown.length && {
+        group: groups[2],
         title: "Traffic with unrecognized identifiers",
         columns: [["Identifier"], ["People", "n"], ["Conversions", "n"]],
         rows: r.unknown.map(([name, c]) => [name, c.people, c.conversions]),
       },
       {
+        group: groups[1],
         title: "Campaign reviews",
         columns: [["Date"], ["Campaign"], ["Result"], ["Next step"]],
         rows: reviews.map((v) => [
@@ -202,6 +456,8 @@ export function marketingView(db, { month, product }) {
     ],
     forms: [
       {
+        group: groups[1],
+        primary: true,
         action: "campaign-template",
         title: "Start a campaign from a template",
         submit: "Create draft campaign",
@@ -214,6 +470,12 @@ export function marketingView(db, { month, product }) {
         ],
       },
       options.length && {
+        key: "link",
+        group: groups[3],
+        primary: true,
+        identifiers: Object.fromEntries(
+          r.rows.map((c) => [c.id, c.utm ?? "campaign"]),
+        ),
         action: "campaign-link",
         title: "Create a tracked link",
         submit: "Save tracked link",
@@ -233,6 +495,8 @@ export function marketingView(db, { month, product }) {
         ],
       },
       options.length && {
+        group: groups[2],
+        primary: true,
         action: "ads-import",
         import: "ads-import",
         columns: ["date", "campaign", "spend"],
@@ -246,9 +510,11 @@ export function marketingView(db, { month, product }) {
           }),
           file("Report CSV"),
         ],
-        note: "The campaign is its name or identifier. Other currencies need a saved exchange rate. Each day's cost is kept once in Finance, and a later report for the same day corrects it.",
+        note: "Prism is not connected to any advertising account, so costs come from reports you export. The campaign is its name or identifier. Other currencies need a saved exchange rate. Each day's cost is kept once in Finance, and a later report for the same day corrects it.",
       },
       options.length && {
+        key: "review",
+        row: true,
         action: "campaign-review",
         title: "Record campaign review",
         submit: "Save campaign review",
@@ -262,6 +528,7 @@ export function marketingView(db, { month, product }) {
           }),
         ],
       },
+      ...sourceForms(month),
     ].filter(Boolean),
     notes: [
       r.source

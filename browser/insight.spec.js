@@ -95,19 +95,30 @@ test("product intelligence explains missing sources and saves event names", asyn
   await expect(
     panel.getByText(/No analytics source is assigned/),
   ).toBeVisible();
-  await panel.getByText("Set event names").click();
-  await panel.getByLabel(/Funnel steps/).fill("Sign up = signed_up");
-  await panel.getByRole("button", { name: "Save event names" }).click();
-  await expect(panel.getByRole("alert")).toHaveText(
+  await panel.getByRole("button", { name: "Funnel and features" }).click();
+  await panel.getByRole("button", { name: "Set event names" }).click();
+  const events = page.getByRole("dialog");
+  const step = async (n, name, event) => {
+    await events.getByLabel(`Step ${n} name`).fill(name);
+    await events
+      .getByLabel("Event")
+      .nth(n - 1)
+      .fill(event);
+  };
+  await step(1, "Paid", "purchase");
+  await events.getByRole("button", { name: "Save event names" }).click();
+  await expect(events.getByRole("alert")).toHaveText(
     "A funnel needs at least two steps",
   );
-  await panel
-    .getByLabel(/Funnel steps/)
-    .fill("Sign up = signed_up\nPaid = purchase");
-  await panel.getByRole("button", { name: "Save event names" }).click();
+  await events.getByRole("button", { name: "Add step" }).click();
+  await expect(events.getByLabel("Step 2 name")).toBeFocused();
+  await step(2, "Sign up", "signed_up");
+  await events.getByRole("button", { name: "Move step 2 up" }).click();
+  await expect(events.getByLabel("Step 1 name")).toHaveValue("Sign up");
+  await events.getByRole("button", { name: "Save event names" }).click();
   await expect(
-    panel.getByRole("row", { name: /Paid purchase Funnel/ }),
-  ).toBeVisible();
+    panel.getByRole("listitem").filter({ hasText: "2. Paid" }),
+  ).toContainText("Not checked yet");
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [pageName, tab] of [

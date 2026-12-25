@@ -1,3 +1,4 @@
+import { denied, freshness } from "./freshness.js";
 import { esc } from "./ui.js";
 import { status } from "./workspace.js";
 
@@ -217,6 +218,23 @@ export function activityPanels(state, product, month, page) {
           s.resource === m.resource,
       );
       const active = schedule?.expires > Date.now();
+      // The same words as the detailed reports use.
+      const [condition, tone] = !r.available
+        ? ["Unavailable", "bad"]
+        : a.error
+          ? [denied(a.error) ? "Missing permission" : "Failed", "bad"]
+          : p?.error
+            ? p.synced
+              ? ["Partial", "warn"]
+              : [denied(p.error) ? "Missing permission" : "Failed", "bad"]
+            : !p?.synced
+              ? ["Not loaded", "neutral"]
+              : freshness({
+                  synced: p.synced,
+                  end: Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 1),
+                  schedule,
+                  now: Date.now(),
+                });
       const identity =
         field("account", a.id) +
         field("scope", m.scope) +
@@ -224,7 +242,7 @@ export function activityPanels(state, product, month, page) {
         field("revision", a.revision);
       panels.push(`<section class="panel" data-view="Analytics|Business analytics|Marketing Analytics">
  <h3>${service}${google ? "" : a.provider === "posthogEU" ? " EU" : " US"} · ${esc(r.name)}</h3>
- <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} ${zone} · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)}</p>
+ <p>${esc(owner)} · ${esc(a.label)} · ${esc(month)} ${zone} · ${stale ? "Last known counts" : "Last retrieved"} · ${when(p?.synced)} <span class="status ${tone}">${condition}</span></p>
  ${
    p?.synced
      ? `<dl class="activity-counts">${counts

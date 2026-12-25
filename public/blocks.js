@@ -9,6 +9,7 @@ import {
   waterfall,
 } from "./charts.js";
 import { act, ago, cell, missing, show } from "./format.js";
+import { campaigns, signals, sources, timeline } from "./boards.js";
 import { simulator } from "./simulator.js";
 export { act };
 
@@ -102,7 +103,7 @@ const list = (b) =>
       ? `<ul class="rows">${b.items
           .map(
             (i) =>
-              `<li${i.unread ? ' class="is-unread"' : ""}><div><strong>${esc(i.name)}</strong>${i.detail ? `<small>${esc(i.detail)}</small>` : ""}${i.error ? `<small class="bad">${esc(i.error)}</small>` : ""}</div>${i.status ? chip(...i.status) : ""}${i.at ? time(i.at) : ""}<span class="row-actions">${(i.actions ?? []).map((a) => (a[0] === "load" ? load(...a.slice(1)) : act(...a))).join("")}${i.go ? cell(i.go, "go") : ""}</span></li>`,
+              `<li${i.unread ? ' class="is-unread"' : ""}><div><strong>${esc(i.name)}</strong>${i.detail ? `<small>${esc(i.detail)}</small>` : ""}${i.text ? `<p>${esc(i.text)}</p>` : ""}${i.error ? `<small class="bad">${esc(i.error)}</small>` : ""}</div>${i.status ? chip(...i.status) : ""}${i.at ? time(i.at) : ""}<span class="row-actions">${(i.actions ?? []).map((a) => (a[0] === "load" ? load(...a.slice(1)) : a[0] === "copy" ? `<button type="button" class="quiet" data-copy="${esc(a[1])}">${esc(a[2])}</button>` : act(...a))).join("")}${i.go ? cell(i.go, "go") : ""}</span></li>`,
           )
           .join("")}</ul>${pager(b.pager, b.title)}`
       : `<p class="viz-empty">${esc(b.empty)}</p>`
@@ -150,6 +151,10 @@ const types = {
   facts: (b) => `<h4>${esc(b.title)}</h4>${facts(b.rows)}`,
   simulator,
   pairs,
+  sources,
+  signals,
+  timeline,
+  campaigns,
 };
 export const block = (b, table) =>
   `<section class="block block-${b.type}${b.half ? " half" : ""}">${types[b.type](b, table)}</section>`;

@@ -179,20 +179,24 @@ const common = new Set(
     " ",
   ),
 );
+// Two neighbouring words, whatever separates them except the end of a sentence.
+export function phrasesOf(row) {
+  const words = (row.title + " . " + row.body)
+    .toLowerCase()
+    .match(/[\p{L}\p{N}']+|[.!?;,\n]/gu);
+  const phrases = new Set();
+  for (let i = 1; i < (words?.length ?? 0); i++) {
+    const pair = [words[i - 1], words[i]];
+    if (pair.every((w) => w.length > 2 && !common.has(w)))
+      phrases.add(pair.join(" "));
+  }
+  return phrases;
+}
 // Counts each phrase once per item, so one long message cannot create a trend.
 export function recurringTerms(rows) {
   const found = new Map();
   for (const row of rows) {
-    const words = (row.title + " . " + row.body)
-      .toLowerCase()
-      .match(/[\p{L}\p{N}']+|[.!?;,\n]/gu);
-    const phrases = new Set();
-    for (let i = 1; i < (words?.length ?? 0); i++) {
-      const pair = [words[i - 1], words[i]];
-      if (pair.every((w) => w.length > 2 && !common.has(w)))
-        phrases.add(pair.join(" "));
-    }
-    for (const p of phrases) {
+    for (const p of phrasesOf(row)) {
       if (!found.has(p)) found.set(p, []);
       found.get(p).push(row);
     }
