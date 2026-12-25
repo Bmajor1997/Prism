@@ -1904,6 +1904,10 @@ dialog[open],
 .insight td {
   overflow-wrap: normal;
 }
+.insight-alert {
+  border-left: 3px solid var(--amber);
+  padding-left: 0.75rem;
+}
 .insight [data-csv] {
   margin-top: 0.75rem;
 }
@@ -1918,7 +1922,7 @@ dialog[open],
   #tools,
   #bottom,
   #status,
-  button,
+  button:not([data-product]),
   .insight-form {
     display: none !important;
   }

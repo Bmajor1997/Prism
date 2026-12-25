@@ -1,6 +1,6 @@
 // Forecasts extend a straight line through recent closed months. The range is
 // one prediction standard error, so noisy history gives a wide range.
-export function forecast(values, months = 3) {
+export function forecast(values, months = 3, signed = false) {
   const recent = [];
   for (const v of [...values].reverse()) {
     if (v === null || recent.length === 6) break;
@@ -21,7 +21,7 @@ export function forecast(values, months = 3) {
     const x = n + i;
     const expected = mean + slope * (x - mid);
     const error = residual * Math.sqrt(1 + 1 / n + (x - mid) ** 2 / spread);
-    const cents = (v) => Math.max(0, Math.round(v));
+    const cents = (v) => (signed ? Math.round(v) : Math.max(0, Math.round(v)));
     return {
       low: cents(expected - error),
       expected: cents(expected),

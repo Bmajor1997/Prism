@@ -11,9 +11,14 @@ import {
   monthEnd,
 } from "./money.js";
 const day = 86400000;
+// Card and account numbers are often written with separators.
+const mask = (text) =>
+  text.replace(/\d(?:[ ./-]?\d){7,}/g, (run) =>
+    run.replace(/\d(?=(?:[ ./-]?\d){4})/g, "•"),
+  );
 export function importBank(db, v, now = new Date()) {
   if (!required(v.account, 60)) throw Error("Name the bank account");
-  const account = v.account.trim();
+  const account = mask(v.account.trim());
   const currency = (v.currency || "USD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
   const rows = parseCSV(v.csv, ["date", "description", "amount"]);
@@ -23,10 +28,9 @@ export function importBank(db, v, now = new Date()) {
     rows.forEach((r, i) => {
       try {
         const date = csvDate(r.date),
-          cents = parseCents(r.amount, { negative: true });
+          cents = parseCents(r.amount, { negative: true, currency });
         if (r.description.length > 300) throw Error("Description too long");
-        if (/\d{9,}/.test(r.description.replace(/[ -]/g, "")))
-          r.description = r.description.replace(/\d(?=(?:[ -]?\d){4})/g, "•");
+        r.description = mask(r.description);
         const key = JSON.stringify([
           account,
           currency,
@@ -61,7 +65,7 @@ export function importBank(db, v, now = new Date()) {
     };
   });
 }
-const unmatchedPayouts = (db) =>
+export const unmatchedPayouts = (db) =>
   db
     .prepare(
       `SELECT p.*,p.rowid FROM payouts p WHERE NOT EXISTS
@@ -69,9 +73,9 @@ const unmatchedPayouts = (db) =>
     )
     .all();
 // Suggestions need the exact amount and a date within five days.
-export function suggestions(db, line) {
+export function suggestions(db, line, payouts = unmatchedPayouts(db)) {
   if (line.currency !== "USD" || line.cents <= 0) return [];
-  return unmatchedPayouts(db).filter(
+  return payouts.filter(
     (p) =>
       p.cents === line.cents &&
       Math.abs(Date.parse(p.date) - Date.parse(line.date)) <= 5 * day,
@@ -134,15 +138,21 @@ export function discrepancies(db, month, product = "", now = Date.now()) {
     .prepare("SELECT min(date) a,max(date) b FROM bank_lines")
     .get();
   for (const p of unmatchedPayouts(db).filter((p) => within(p) && mine(p)))
-    if (Date.parse(p.date) + 7 * day < now)
+    if (Date.parse(p.date) + 7 * day < now) {
+      // Deposits can arrive up to five days after the payout date.
+      const checked =
+        covered.a !== null &&
+        Date.parse(p.date) + 5 * day >= Date.parse(covered.a) &&
+        p.date <= covered.b;
       issues.push({
         product: p.product,
-        kind: covered.a ? "Payout not found in bank" : "Payout not checked",
+        kind: checked ? "Payout not found in bank" : "Payout not checked",
         detail:
           p.reference +
-          (covered.a ? "" : " · No bank statement has been imported"),
+          (checked ? "" : " · No bank statement covers this date"),
         cents: p.cents,
       });
+    }
   for (const c of financials(db, month, product).checks)
     if (c.status === "mismatch")
       issues.push({

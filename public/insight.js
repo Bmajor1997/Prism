@@ -98,7 +98,12 @@ function draw(view) {
         `<details class="insight-form"><summary>${esc(f.title)}</summary>${f.note ? `<p>${esc(f.note)}</p>` : ""}<form data-insight-form="${i}">${f.fields.map(control).join("")}<button>${esc(f.submit)}</button></form></details>`,
     )
     .join("");
-  return `${view.fresh ? `<p>Latest source record · ${esc(formats.date(view.fresh))}</p>` : ""}${cards ? `<div class="cards">${cards}</div>` : ""}${tables}${forms}${view.more ? `<p>${cell([...view.more, view.product], "go")}</p>` : ""}${view.notes.length ? `<details><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>` : ""}${view.tables.length ? "<button data-print>Print or save as PDF</button>" : ""}`;
+  // Anything that changes how the figures read stays in view.
+  const empty = !view.cards.length && !view.tables.length;
+  const said = [...(view.alerts ?? []), ...(empty ? view.notes : [])]
+    .map((n) => `<p class="insight-alert">${esc(n)}</p>`)
+    .join("");
+  return `${said}${view.fresh ? `<p>Latest source record · ${esc(formats.date(view.fresh))}</p>` : ""}${cards ? `<div class="cards">${cards}</div>` : ""}${tables}${forms}${view.more ? `<p>${cell([...view.more, view.product], "go")}</p>` : ""}${view.notes.length && !empty ? `<details><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>` : ""}${view.tables.length ? "<button data-print>Print or save as PDF</button>" : ""}`;
 }
 
 // Loads each visible report once per workspace render. A changed selection

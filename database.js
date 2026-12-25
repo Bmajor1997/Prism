@@ -162,6 +162,19 @@ CREATE TRIGGER detach_repository AFTER DELETE ON repository_bindings BEGIN
  DELETE FROM integrations WHERE product=OLD.product;
  UPDATE notifications SET active=0 WHERE key='github:'||OLD.product;
 END;`,
+    // A sale can be refunded more than once, so only sales stay unique.
+    `CREATE TABLE ledger_next(product TEXT NOT NULL REFERENCES products(id),event TEXT NOT NULL,transaction_id TEXT NOT NULL,
+kind TEXT NOT NULL CHECK(kind IN ('revenue','refund','refund_reversal')),cents INTEGER NOT NULL CHECK(cents>=0),date TEXT NOT NULL,currency TEXT NOT NULL,basis TEXT NOT NULL,
+stream TEXT CHECK(stream IN ('subscription','one_time')),item TEXT,store TEXT,country TEXT,commission INTEGER,tax INTEGER,original_currency TEXT,original_amount REAL,
+PRIMARY KEY(product,event));
+INSERT INTO ledger_next SELECT product,event,transaction_id,kind,cents,date,currency,basis,stream,item,store,country,commission,tax,original_currency,original_amount FROM provider_ledger;
+DROP TABLE provider_ledger;
+ALTER TABLE ledger_next RENAME TO provider_ledger;
+CREATE INDEX ledger_product_date ON provider_ledger(product,date);
+CREATE INDEX ledger_transaction ON provider_ledger(product,transaction_id);
+CREATE UNIQUE INDEX ledger_sale ON provider_ledger(product,transaction_id) WHERE kind='revenue';
+ALTER TABLE subscription_events ADD COLUMN grace INTEGER;
+CREATE INDEX bank_line_target ON bank_lines(target_product,target) WHERE state='payout';`,
   ];
   const applied = new Set(
     db

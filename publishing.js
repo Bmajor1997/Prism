@@ -25,10 +25,14 @@ export async function receiveVideo(db, folder, stream, now = Date.now()) {
     path = join(folder, id);
   const out = createWriteStream(path, { mode: 0o600, flags: "wx" });
   let size = 0,
-    head = Buffer.alloc(0);
+    head = Buffer.alloc(0),
+    broken;
+  // A full disk can fail between two chunks, when nothing else is listening.
+  out.on("error", (e) => (broken = e));
   try {
     await once(out, "open");
     for await (const chunk of stream) {
+      if (broken) throw broken;
       size += chunk.length;
       if (size > maxVideo) throw Error("Choose an MP4 up to 100 MiB");
       if (head.length < 12) {
@@ -41,6 +45,7 @@ export async function receiveVideo(db, folder, stream, now = Date.now()) {
     if (size < 12) throw Error("Choose an MP4 video");
     out.end();
     await once(out, "close");
+    if (broken) throw broken;
     return { file: id };
   } catch (e) {
     out.destroy();

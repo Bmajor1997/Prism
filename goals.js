@@ -233,7 +233,8 @@ export function parseValue(unit, text) {
 }
 const optional = (unit, text) => (text ? parseValue(unit, text) : null);
 const checkDates = (starts, ends, cadence) => {
-  if (!validDate(starts)) throw Error("Choose a start date");
+  if (!validDate(starts) || starts < "2000-01-01")
+    throw Error("Choose a start date after 1999");
   if (cadence === "once" && !ends) throw Error("Choose a target date");
   if (ends && (!validDate(ends) || ends <= starts))
     throw Error("The target date must be after the start date");

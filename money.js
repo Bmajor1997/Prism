@@ -15,7 +15,14 @@ export function safe(value) {
   return value;
 }
 // Decimal text to integer cents without passing through binary fractions.
-export function parseCents(value, { negative = false } = {}) {
+// A symbol must agree with the currency, or euros would be saved as dollars.
+const symbols = { "€": ["EUR"], "£": ["GBP", "EGP", "GIP", "FKP", "SHP"] };
+export function parseCents(value, { negative = false, currency = "USD" } = {}) {
+  for (const [symbol, codes] of Object.entries(symbols))
+    if (String(value ?? "").includes(symbol) && !codes.includes(currency))
+      throw Error(
+        "This amount uses " + symbol + " but the currency is " + currency,
+      );
   let text = String(value ?? "")
     .trim()
     .replace(/[$€£\s]/g, "");
@@ -77,13 +84,17 @@ export function parseCSV(text, columns, limit = 1000) {
   rows.at(-1).push(cell.replace(/\r$/, ""));
   const [header, ...body] = rows.filter((r) => r.some((c) => c.trim()));
   const names = header.map((h) => h.trim().toLowerCase());
+  if (names.length > 50) throw Error("Use at most 50 CSV columns");
   const missing = columns.filter((c) => !names.includes(c));
   if (missing.length) throw Error("Missing CSV column: " + missing.join(", "));
   if (!body.length || body.length > limit)
     throw Error("Import between 1 and " + limit + " rows");
-  return body.map((r) =>
-    Object.fromEntries(names.map((n, i) => [n, (r[i] ?? "").trim()])),
-  );
+  return body.map((r, line) => {
+    // An unquoted 1,200.00 would otherwise be read as 1.
+    if (r.slice(names.length).some((c) => c.trim()))
+      throw Error("Row " + (line + 2) + ": more values than columns");
+    return Object.fromEntries(names.map((n, i) => [n, (r[i] ?? "").trim()]));
+  });
 }
 export function csvDate(value) {
   if (validDate(value)) return value;
