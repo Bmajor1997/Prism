@@ -3,7 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -526,9 +532,10 @@ test("refused requests keep no video and owner outcomes are labelled", async (t)
   assert.equal(v.cards[0][1], 0);
   assert.match(v.cards[0][3], /1 more recorded by you/);
   assert.equal(v.tables[0].rows[0][5], "Published, recorded by you");
+  // Text can still be prepared here, for a package that is posted by hand.
   assert.deepEqual(
     v.forms.map((f) => f.action),
-    ["social-disconnect"],
+    ["publish-prepare", "publish-edit", "social-disconnect"],
   );
   db.close();
 });
@@ -763,7 +770,7 @@ test("the dialog offers only accounts that have not received the content", async
   );
   const offered = v.forms
     .find((f) => f.key === "publish-schedule")
-    .fields.filter((f) => f.name === "account")
+    .fields.filter((f) => f.name === "youtubeAccount")
     .flatMap((f) => f.options.map((o) => o[0]));
   assert.deepEqual(offered, ["second"]);
   assert.ok(!offered.includes(used.id));
@@ -837,4 +844,122 @@ test("the calendar closes a plan that was published in another month", () => {
 test("the calendar draws only a real month", () => {
   assert.match(plan([], "2026-02"), /datetime="2026-02-28"/);
   assert.equal(plan([], '2026-02"><img src=x>'), "");
+});
+
+// A second platform beside the connected one, with its own approved text.
+function second(db) {
+  db.exec(`INSERT INTO social_accounts SELECT 'ig',product,'instagram','ig1','Studio',credential,NULL,created FROM social_accounts;
+ INSERT INTO marketing_content(id,product,title,body,platform,status,updated) VALUES('c2','a','Label','For Instagram','instagram','approved','v1')`);
+  return {
+    content: undefined,
+    account: undefined,
+    privacy: undefined,
+    youtube: "c",
+    youtubeAccount: db
+      .prepare("SELECT id FROM social_accounts WHERE platform='youtube'")
+      .get().id,
+    youtubePrivacy: "private",
+    instagram: "c2",
+    instagramAccount: "ig",
+    instagramPrivacy: "public",
+  };
+}
+test("one video goes to several platforms as separate publications", async (t) => {
+  const { db, context, schedule } = await connected("youtube", t);
+  const both = second(db);
+  await schedule(both);
+  const rows = db.prepare("SELECT * FROM publications ORDER BY rowid").all();
+  assert.deepEqual(
+    rows.map((r) => [r.content, r.caption, JSON.parse(r.settings).privacy]),
+    [
+      ["c", "Caption", "private"],
+      ["c2", "For Instagram", "public"],
+    ],
+  );
+  assert.notEqual(rows[0].file, rows[1].file);
+  assert.equal(rows[0].hash, rows[1].hash);
+  // Ending one leaves the video that the other still needs.
+  await actions["publish-cancel"](
+    db,
+    { product: "a", id: rows[0].id },
+    context,
+  );
+  assert.deepEqual(readdirSync(context.folder), [rows[1].file]);
+  assert.equal(readFileSync(join(context.folder, rows[1].file)).length, 1000);
+  db.close();
+});
+test("when one platform is refused, none is scheduled and no video stays", async (t) => {
+  const { db, context, schedule } = await connected("youtube", t);
+  const both = second(db);
+  await assert.rejects(
+    schedule({ ...both, instagramPrivacy: "private" }),
+    /Instagram: Choose an audience/,
+  );
+  db.exec("UPDATE marketing_content SET status='review' WHERE id='c2'");
+  await assert.rejects(schedule(both), /Instagram: Approve this content first/);
+  db.exec("UPDATE marketing_content SET status='approved' WHERE id='c2'");
+  await assert.rejects(schedule({ ...both, confirm: "" }), /Confirm/);
+  await assert.rejects(
+    schedule({ ...both, youtube: "", instagram: "" }),
+    /at least one/,
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM publications").get().n, 0);
+  assert.equal(readdirSync(context.folder).length, 0);
+  db.close();
+});
+test("a post is prepared for each platform and approved only as it was read", async (t) => {
+  const { db, context, schedule, row } = await connected("youtube", t);
+  const run = (name, v) => actions[name](db, { product: "a", ...v }, context);
+  const post = {
+    name: "Hello",
+    body: "Shared",
+    youtube: "own",
+    youtubeTitle: "For YouTube",
+    youtubeBody: "Own words",
+    instagram: "same",
+    tiktok: "no",
+  };
+  const saved = () =>
+    db
+      .prepare(
+        "SELECT * FROM marketing_content WHERE id<>'c' ORDER BY platform DESC",
+      )
+      .all();
+  assert.throws(
+    () => run("publish-prepare", { ...post, body: "x".repeat(2300) }),
+    /Instagram: The caption is too long/,
+  );
+  assert.equal(saved().length, 0, "nothing is half saved");
+  run("publish-prepare", post);
+  assert.deepEqual(
+    saved().map((c) => [c.platform, c.title, c.body, c.status]),
+    [
+      ["youtube", "For YouTube", "Own words", "draft"],
+      ["instagram", "Hello", "Shared", "draft"],
+    ],
+  );
+  const [first] = saved();
+  const decide = (v) =>
+    run("publish-decide", { id: first.id, updated: saved()[0].updated, ...v });
+  // Review cannot be skipped, and an approval must be confirmed.
+  assert.throws(() => decide({ status: "approved", confirm: "approve" }));
+  decide({ status: "review" });
+  assert.throws(() => decide({ status: "approved" }), /Confirm the approval/);
+  assert.throws(
+    () => decide({ status: "approved", confirm: "approve", updated: "old" }),
+    /has changed/,
+  );
+  decide({ status: "approved", confirm: "approve" });
+  assert.equal(saved()[0].status, "approved");
+  // Editing approved text ends its waiting publication and the approval.
+  await schedule();
+  await run("publish-edit", { id: "c", name: "Title", body: "New words" });
+  assert.equal(row().status, "cancelled");
+  assert.equal(readdirSync(context.folder).length, 0);
+  assert.equal(
+    db.prepare("SELECT status FROM marketing_content WHERE id='c'").get()
+      .status,
+    "draft",
+  );
+  db.close();
 });

@@ -41,6 +41,7 @@ import {
 import { details, sources } from "./provider-details.js";
 import { sourceBlock, sourceForms, sourceStatus } from "./report-status.js";
 import { importActions } from "./imports.js";
+import { contactActions, contactsView } from "./contact-views.js";
 import { forecast } from "./planning.js";
 import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
 import { discrepancies, resolveLine, reconcile } from "./bank.js";
@@ -1780,6 +1781,7 @@ export const views = {
   comparison: comparisonView,
   marketing: marketingView,
   email: emailView,
+  contacts: contactsView,
   goals: goalsView,
   "goal-summary": goalSummary,
   briefings: briefingsView,
@@ -1834,6 +1836,7 @@ export const actions = {
   ...productActions,
   ...marketingActions,
   ...emailActions,
+  ...contactActions,
   ...goalActions,
   ...briefingActions,
   ...publishingActions,

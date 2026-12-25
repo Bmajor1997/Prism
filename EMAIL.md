@@ -27,6 +27,8 @@ The Email marketing tab has six parts: Campaigns, Automations, Audiences, Templa
 
 Unsubscribes, permanent bounces and complaints stop all later email for that product. New explicit consent can lift an unsubscribe, but not a bounce or complaint. A bounce or complaint also replaces an earlier unsubscribe. Removing a contact deletes the address and history and keeps only one-way digests, so unsubscribe links in earlier emails still work.
 
+Marketing → Audience lists every contact. Search by name or address, or filter by state and tag. Each person shows one state: subscribed, pending consent, unsubscribed, suppressed, permanent bounce or spam complaint. The consent history and the last email stand beside it. Contacts are added, imported and removed there.
+
 Contact CSV columns are `email` and `consent`, with optional `name` and `tags`. Rows without consent text, or whose text begins with a refusal such as "no", stay pending. Text such as "unsubscribed" records an opt-out, also for a person already on record. An import never adds consent to an existing person.
 
 ## After restoring a backup

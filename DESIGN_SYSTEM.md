@@ -56,7 +56,7 @@ Every CSV import is a form with `import`, `columns` and `optional`. It becomes a
 
 `sources`, `signals`, `timeline` and `campaigns` live in `public/boards.js`. Use `sources` wherever a report depends on a connected provider, so freshness reads the same on every page. A `list` item can copy text with `["copy", text, label]` and open filtered records with `["load", query, label]`; `part` in the query names the tab to open.
 
-`proof`, `emails`, `flow` and `queue` live in `public/outbox.js` and serve everything that waits or is sent. A `proof` is always escaped text. A form can hold a `panel`, which shows a block for the chosen value, and a `summary`, which lists the choices before the last button. A `video` field previews the file on the device.
+`proof`, `emails`, `flow`, `queue` and `people` live in `public/outbox.js` and serve everything that waits or is sent. A `proof` is always escaped text. Long stages and lists have pages, and their counts cover every page. A form can hold a `panel`, which shows a block for the chosen value, and a `summary`, which lists the choices before the last button. A `video` field previews the file on the device.
 
 ## Verification
 

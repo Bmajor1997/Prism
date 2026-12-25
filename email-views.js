@@ -2,7 +2,6 @@ import {
   approveEmail,
   audience,
   discardEmail,
-  eraseContact,
   personal,
   placeholder,
   readiness,
@@ -16,7 +15,7 @@ import {
   why,
 } from "./email.js";
 import { ratio } from "./money.js";
-import { day, field, file, nameOf, products, title } from "./view-kit.js";
+import { day, field, nameOf, products, title } from "./view-kit.js";
 const names = {
   campaign: "One-time email",
   welcome: "Welcome sequence",
@@ -104,11 +103,6 @@ export function emailView(db, { product, options, tenant, now }) {
       .map((p) => [p.id, audience(db, p.id)]),
   );
   const reach = (r) => tally(everyone.get(r.product).people, r.segment);
-  const contacts = db
-    .prepare(
-      "SELECT id,email FROM audience_contacts WHERE product=? ORDER BY email",
-    )
-    .all(product);
   const listed = [...everyone.values()].flatMap((a) => a.people);
   const total = tally(listed);
   const problems = db
@@ -281,6 +275,19 @@ export function emailView(db, { product, options, tenant, now }) {
         unit: "n",
         rows: Object.entries(states).map(([k, name]) => [name, total[k], ""]),
         empty: "No contact is saved yet.",
+      },
+      {
+        type: "list",
+        half: true,
+        group: audiences,
+        title: "Contacts",
+        items: [
+          {
+            name: "Everyone on record",
+            detail: "Search, add, import, record consent or remove",
+            go: ["Open contacts", "Marketing", "Audience", product],
+          },
+        ],
       },
       tags.length && {
         type: "bars",
@@ -749,35 +756,6 @@ export function emailView(db, { product, options, tenant, now }) {
                 "/webhooks/resend/" +
                 reference(options.vault, "webhook", tenant, product),
             },
-          {
-            group: audiences,
-            action: "contacts-import",
-            import: "contacts-import",
-            columns: ["email", "consent"],
-            optional: ["name", "tags"],
-            title: "Import contacts",
-            submit: "Import contacts",
-            fields: [hidden, file("Contacts CSV")],
-            note: "Separate tags with spaces. Consent describes when and how the person agreed. Rows without it, or that say no, stay pending and are never emailed. “Unsubscribed” or “opted out” records an opt-out. Imported people do not start a welcome sequence.",
-          },
-          contacts.length && {
-            group: audiences,
-            action: "contact-erase",
-            title: "Remove a contact",
-            submit: "Remove contact",
-            fields: [
-              hidden,
-              field("id", "Contact", "select", {
-                options: contacts.slice(0, 1000).map((c) => [c.id, c.email]),
-              }),
-              field(
-                "confirm",
-                "Permanently remove this contact and their history",
-                "checkbox",
-                { value: "erase" },
-              ),
-            ],
-          },
         ].filter(Boolean)
       : [],
     notes: [
@@ -800,5 +778,4 @@ export const emailActions = {
   "email-discard": discardEmail,
   "email-sender": saveSender,
   "email-hook": saveHook,
-  "contact-erase": eraseContact,
 };

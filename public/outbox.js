@@ -1,5 +1,5 @@
 import { esc } from "./ui.js";
-import { act, cell } from "./format.js";
+import { act, cell, pager, show } from "./format.js";
 
 // Everything that waits, is sent or is published: messages, sequences, videos.
 const chip = (text, tone) =>
@@ -39,14 +39,27 @@ const job = (i) =>
   `<li><div class="board-head"><div><h5>${esc(i.name)}</h5><p>${esc(i.detail)}</p></div>${chip(...i.status)}</div>${i.busy ? '<div class="working" aria-hidden="true"><i></i></div>' : ""}${i.problem ? `<p class="queue-problem">${esc(i.problem)}</p>` : ""}${i.advice ? `<p>${esc(i.advice)}</p>` : ""}${i.go ? `<p>${esc(i.go)}</p>` : ""}${facts(i.facts)}${buttons(i.actions)}</li>`;
 export function queue(b) {
   const filled = b.stages.filter((s) => s.items.length);
-  return `${heading(b)}<ul class="stages">${b.stages.map((s) => `<li><span>${esc(s.name)}</span><strong>${s.items.length}</strong></li>`).join("")}</ul>${
+  return `${heading(b)}<ul class="stages">${b.stages.map((s) => `<li><span>${esc(s.name)}</span><strong>${s.total}</strong></li>`).join("")}</ul>${
     filled.length
       ? filled
           .map(
             (s) =>
-              `<section class="stage is-${esc(s.tone)}"><h5>${esc(s.name)}</h5><ul class="boards">${s.items.map(job).join("")}</ul></section>`,
+              `<section class="stage is-${esc(s.tone)}"><h5>${esc(s.name)}</h5><ul class="boards">${s.items.map(job).join("")}</ul>${pager(s.pager, s.name)}</section>`,
           )
-          .join("") + (b.more ? `<p>${esc(b.more)}</p>` : "")
+          .join("")
       : `<p class="viz-empty">${esc(b.empty)}</p>`
   }`;
 }
+
+// People on record: whether they can be emailed, and the evidence for it.
+export const people = (b) =>
+  `${heading(b)}${
+    b.items.length
+      ? `<ul class="people">${b.items
+          .map(
+            (p) =>
+              `<li><div class="person"><h5>${esc(p.name)}</h5>${p.detail ? `<p>${esc(p.detail)}</p>` : ""}${p.tags.length ? `<ul class="tags" aria-label="Tags">${p.tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</div><div>${chip(...p.status)}<p>${esc(p.meaning)}</p>${p.last ? `<p>Last email: ${esc(p.last[0])} · ${esc(p.last[1])} · ${esc(show(p.last[2], "day"))}</p>` : ""}</div><details><summary>Consent: ${esc(p.evidence)}</summary>${p.history.length ? `<ol>${p.history.map(([status, source, at]) => `<li><b>${esc(status)}</b> ${esc(source)} <time datetime="${esc(at)}">${esc(show(at, "date"))}</time></li>`).join("")}</ol>` : "<p>No consent event is saved.</p>"}</details>${buttons(p.actions)}</li>`,
+          )
+          .join("")}</ul>${pager(b.pager, "Contacts")}`
+      : `<p class="viz-empty">${esc(b.empty)}</p>`
+  }`;

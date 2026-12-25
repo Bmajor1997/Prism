@@ -18,7 +18,11 @@ Platform rules, reviews and quotas change. Check each platform's current terms b
 
 ## Publishing
 
-Approve the content first, then choose the account, video, audience and time and confirm. Each publication covers one saved title, caption and video. Changing the content or withdrawing approval before the start cancels it, even if the same copy is approved again. A publication that could not start within a day of its planned time is cancelled instead of being posted late.
+In Marketing → Social media, **Prepare a video post** turns one message into a draft for YouTube, Instagram and TikTok. Each platform can use the shared title and caption or its own, and Prism checks the limits of each. An existing item can be adapted for other platforms in the same way. Each draft goes through review and approval by itself. The approval covers the text that was shown, so it is refused if the text has changed since.
+
+Publishing needs approved content. Choose an item for one or more platforms, then one video, an account and an audience for each platform, and a time. Then confirm. Every platform gets its own publication, with its own status, cancellation and result. If one platform is refused, none is scheduled. The platforms share one stored copy of the video, which is deleted when the last publication ends.
+
+Each publication covers one saved title, caption and video. Changing the content or withdrawing approval before the start cancels it, even if the same copy is approved again. A publication that could not start within a day of its planned time is cancelled instead of being posted late.
 
 Videos up to 100 MB are held in the `publish` folder of the data directory and deleted when the publication ends. Unused uploads are deleted after a day. One video uploads at a time, and uploads stop when the server is low on storage. The server needs an upload speed of about 25 Mbit/s for the largest files. Backups do not include them, so a waiting publication restored from a backup fails and asks for the video again. After a restore, compare the account with the history before scheduling again, because a video may have been posted after the backup was made.
 

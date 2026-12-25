@@ -1,15 +1,20 @@
 import {
   cancelPublication,
-  checkPublication,
+  captionLimit,
+  checkForm,
+  copyProblem,
+  decidePost,
   disconnectSocial,
+  editPost,
   ownerNote,
+  preparePosts,
   privacy,
   resolveUnknown,
   schedulePublication,
   sweepVideos,
 } from "./publishing.js";
 import { finishSocial, platforms, startSocial } from "./social-oauth.js";
-import { field, nameOf, title } from "./view-kit.js";
+import { field, nameOf, pageOf, title } from "./view-kit.js";
 const audiences = {
   private: "Private · YouTube",
   unlisted: "Unlisted · YouTube",
@@ -59,7 +64,7 @@ const review = {
   tiktok:
     "TikTok allows only private posts until it has audited the application you connected.",
 };
-export function publishingView(db, { product, publishing, base }) {
+export function publishingView(db, { product, publishing, base, query }) {
   const accounts = db
     .prepare(
       "SELECT * FROM social_accounts WHERE (?='' OR product=?) ORDER BY platform,name",
@@ -68,7 +73,7 @@ export function publishingView(db, { product, publishing, base }) {
   const live = accounts.filter((a) => a.credential),
     usable = live.filter((a) => !a.error);
   const from =
-    "SELECT p.*,a.platform,a.name account_name,a.credential,a.error account_error,c.status content_status FROM publications p JOIN social_accounts a ON a.id=p.account JOIN marketing_content c ON c.id=p.content WHERE (?='' OR p.product=?)";
+    "SELECT p.*,a.platform,a.name account_name,a.credential,a.error account_error,c.status content_status,c.campaign FROM publications p JOIN social_accounts a ON a.id=p.account JOIN marketing_content c ON c.id=p.content WHERE (?='' OR p.product=?)";
   const rows = db
     .prepare(from + " ORDER BY p.created DESC LIMIT 100")
     .all(product, product);
@@ -139,9 +144,31 @@ export function publishingView(db, { product, publishing, base }) {
       (c) => c.id === r.content && reachable(c).some((a) => a.id === r.account),
     ) && [
       "publish-schedule",
-      { content: r.content, account: r.account, title: "Publish " + r.title },
+      {
+        [r.platform]: r.content,
+        [r.platform + "Account"]: r.account,
+        title: "Publish " + r.title,
+      },
       "Publish again",
     ];
+  const plans = db
+    .prepare(
+      "SELECT id,name,product FROM campaigns WHERE (?='' OR product=?) ORDER BY name",
+    )
+    .all(product, product);
+  const planOf = (id) => plans.find((c) => c.id === id)?.name;
+  // The exact text a platform receives, with whatever would stop it.
+  const preview = (c) => ({
+    type: "proof",
+    from: platforms[c.platform].name,
+    // Only YouTube has a title of its own.
+    subject: c.platform === "youtube" ? c.title : null,
+    body: c.body,
+    footer: [],
+    social: true,
+    problem: copyProblem(c.platform, c.title, c.body),
+    note: `${nameOf(db, c.product)} · ${planOf(c.campaign) ? "Campaign: " + planOf(c.campaign) : "No campaign"}. This exact text is published. A later edit cancels the publication.`,
+  });
   const job = (r) => ({
     name: r.title,
     detail: where(r),
@@ -150,6 +177,7 @@ export function publishingView(db, { product, publishing, base }) {
     problem: r.note,
     advice: advice[r.status],
     facts: [
+      planOf(r.campaign) && ["Campaign", planOf(r.campaign)],
       r.status === "scheduled" && ["Publishes", r.due, "date"],
       ["Audience", audiences[JSON.parse(r.settings).privacy].split(" · ")[0]],
       ["Video", megabytes(r.bytes)],
@@ -180,7 +208,9 @@ export function publishingView(db, { product, publishing, base }) {
     detail: where(c),
     status: [title(c.status), c.status === "approved" ? "good" : "neutral"],
     advice: !["approved", "scheduled"].includes(c.status)
-      ? "Approve it in the content calendar before it can be published."
+      ? c.status === "draft"
+        ? "Send it for review when the text is ready."
+        : "Read it and approve it. Only approved text can be published."
       : !publishing
         ? "Direct publishing is switched off. Download its package in the content calendar."
         : !reachable(c).length
@@ -188,18 +218,69 @@ export function publishingView(db, { product, publishing, base }) {
             platforms[c.platform].name +
             " account to publish it from here."
           : "Approved. Nothing is sent until you confirm a publication.",
-    facts: [c.scheduled && ["Planned", c.scheduled, "date"]].filter(Boolean),
-    actions: offered.includes(c)
-      ? [
-          [
+    problem: copyProblem(c.platform, c.title, c.body),
+    facts: [
+      planOf(c.campaign) && ["Campaign", planOf(c.campaign)],
+      c.scheduled && ["Planned", c.scheduled, "date"],
+    ].filter(Boolean),
+    actions: !product
+      ? []
+      : [
+          offered.includes(c) && [
             "publish-schedule",
-            { content: c.id, title: "Publish " + c.title },
+            { [c.platform]: c.id, title: "Publish " + c.title },
             "Publish",
           ],
-        ]
-      : [],
+          ["draft", "review"].includes(c.status) && [
+            "publish-decide",
+            {
+              id: c.id,
+              updated: c.updated,
+              status: c.status === "draft" ? "review" : "approved",
+              submit: c.status === "draft" ? "Send for review" : "Approve text",
+              title:
+                (c.status === "draft" ? "Send for review: " : "Approve: ") +
+                c.title,
+            },
+            c.status === "draft" ? "Send for review" : "Approve",
+          ],
+          [
+            "publish-edit",
+            {
+              id: c.id,
+              name: c.title,
+              body: c.body,
+              title: "Edit the " + platforms[c.platform].name + " text",
+            },
+            "Edit text",
+          ],
+          [
+            "publish-prepare",
+            {
+              campaign: c.campaign ?? "",
+              name: c.title,
+              body: c.body,
+              [c.platform]: "no",
+              title: "Adapt for other platforms",
+            },
+            "Adapt for other platforms",
+          ],
+        ].filter(Boolean),
   });
-  const stage = (name, items, tone, empty) => ({ name, items, tone, empty });
+  // Long stages have pages, and the count above them covers every page.
+  const part = (rows, key) => {
+    const page = pageOf(query, key, rows.length, 12);
+    return [rows.slice(page.offset, page.offset + 12), page.pager];
+  };
+  const stage = (name, rows, draw, tone, key) => {
+    const [shown, pager] = part(rows, key);
+    return { name, tone, total: rows.length, pager, items: shown.map(draw) };
+  };
+  // What waits for an approval comes before unfinished drafts.
+  const pending = drafts.toSorted(
+    (a, b) => (b.status === "review") - (a.status === "review"),
+  );
+  const [waiting] = part(pending, "approval");
   const by = (status) => open.filter((r) => r.status === status);
   const byPlatform = (kind) =>
     offered.filter((c) => c.platform === kind).map((c) => c.id);
@@ -238,24 +319,23 @@ export function publishingView(db, { product, publishing, base }) {
         stages: [
           stage(
             "Needs attention",
-            [...by("unknown"), ...failed].map(job),
+            [...by("unknown"), ...failed],
+            job,
             "bad",
+            "attention",
           ),
           stage(
             "On its way",
-            [...by("uploading"), ...by("processing")].map(job),
+            [...by("uploading"), ...by("processing")],
+            job,
             "accent",
+            "moving",
           ),
-          stage("Scheduled", by("scheduled").map(job), "accent"),
-          stage("Ready to publish", unsent.map(piece), "good"),
-          stage("Drafts", drafts.slice(0, 20).map(piece), "neutral"),
+          stage("Scheduled", by("scheduled"), job, "accent", "scheduled"),
+          stage("Ready to publish", unsent, piece, "good", "ready"),
+          stage("Needs approval", pending, piece, "neutral", "approval"),
         ],
-        more:
-          drafts.length > 20
-            ? `${drafts.length - 20} more drafts are in the content calendar.`
-            : "",
-        empty:
-          "Nothing is waiting. Create YouTube, Instagram or TikTok content below, then approve it.",
+        empty: "Nothing is waiting. Prepare a video post, then approve it.",
       },
       {
         type: "sources",
@@ -403,6 +483,108 @@ export function publishingView(db, { product, publishing, base }) {
     ],
     forms: product
       ? [
+          {
+            key: "publish-prepare",
+            action: "publish-prepare",
+            title: "Prepare a video post",
+            submit: "Save drafts",
+            wide: true,
+            steps: ["Message", "Platforms"],
+            note: "Saves a draft for each platform you choose. Nothing is uploaded or published.",
+            fields: [
+              hidden,
+              field("name", "Title", "text", { maxlength: 200 }),
+              field("campaign", "Campaign", "select", {
+                required: false,
+                options: [["", "None"], ...plans.map((c) => [c.id, c.name])],
+              }),
+              field("body", "Caption", "textarea", {
+                required: false,
+                maxlength: 5000,
+                wide: true,
+              }),
+              ...Object.entries(platforms).flatMap(([kind, p]) => [
+                field(kind, p.name, "select", {
+                  in: 1,
+                  any: "Choose at least one platform",
+                  options: [
+                    ["same", "Use this title and caption"],
+                    ["own", "Write its own"],
+                    ["no", "Leave out"],
+                  ],
+                  wide: true,
+                  hint: {
+                    youtube:
+                      "Title up to 100 characters, caption up to 5,000. No < or >",
+                    instagram:
+                      "Caption up to 2,200 characters. The title is only your own label",
+                    tiktok:
+                      "Caption up to 2,200 characters. The title is only your own label",
+                  }[kind],
+                }),
+                field(kind + "Title", p.name + " title", "text", {
+                  in: 1,
+                  when: { [kind]: ["own"] },
+                  maxlength: kind === "youtube" ? 100 : 200,
+                  start: "name",
+                }),
+                field(kind + "Body", p.name + " caption", "textarea", {
+                  in: 1,
+                  when: { [kind]: ["own"] },
+                  required: false,
+                  maxlength: captionLimit[kind],
+                  start: "body",
+                }),
+              ]),
+            ],
+          },
+          pieces.length && {
+            key: "publish-edit",
+            action: "publish-edit",
+            row: true,
+            wide: true,
+            title: "Edit the text",
+            submit: "Save text",
+            note: "Saving returns this item to draft, so it needs approval again. A publication that is still waiting is cancelled.",
+            fields: [
+              hidden,
+              { name: "id", type: "hidden", value: "" },
+              field("name", "Title", "text", { maxlength: 200, wide: true }),
+              field("body", "Caption", "textarea", {
+                required: false,
+                maxlength: 5000,
+                wide: true,
+              }),
+            ],
+          },
+          waiting.length && {
+            key: "publish-decide",
+            action: "publish-decide",
+            row: true,
+            wide: true,
+            title: "Review the text",
+            submit: "Continue",
+            fields: [
+              hidden,
+              { name: "id", type: "hidden", value: "" },
+              { name: "updated", type: "hidden", value: "" },
+              { name: "status", type: "hidden", value: "" },
+              {
+                name: "copy",
+                type: "panel",
+                by: "id",
+                panels: Object.fromEntries(
+                  waiting.map((c) => [c.id, preview(c)]),
+                ),
+              },
+              field(
+                "confirm",
+                "I have read this text and approve it",
+                "checkbox",
+                { value: "approve", when: { status: ["approved"] } },
+              ),
+            ],
+          },
           offered.length && {
             key: "publish-schedule",
             action: "publish-schedule",
@@ -411,68 +593,69 @@ export function publishingView(db, { product, publishing, base }) {
             submit: "Schedule publication",
             primary: true,
             wide: true,
-            steps: ["Content", "Video", "Account and audience", "Review"],
+            steps: ["Content", "Video", "Accounts and audience", "Review"],
             fields: [
               hidden,
-              field("content", "Approved content", "select", {
-                options: offered.map((c) => [
-                  c.id,
-                  c.title + " · " + platforms[c.platform].name,
-                ]),
-              }),
-              {
-                name: "copy",
-                type: "panel",
-                by: "content",
-                in: 0,
-                panels: Object.fromEntries(
-                  offered.map((c) => [
-                    c.id,
-                    {
-                      type: "proof",
-                      from: platforms[c.platform].name,
-                      // Only YouTube has a title of its own.
-                      subject: c.platform === "youtube" ? c.title : null,
-                      body: c.body,
-                      footer: [],
-                      social: true,
-                      note: "This exact text is published. A later edit cancels the publication.",
-                    },
-                  ]),
-                ),
-              },
+              ...kinds.flatMap((kind) => [
+                field(kind, platforms[kind].name, "select", {
+                  required: false,
+                  any: "Choose at least one approved item",
+                  wide: true,
+                  options: [
+                    ["", "Do not publish here"],
+                    ...offered
+                      .filter((c) => c.platform === kind)
+                      .map((c) => [c.id, c.title]),
+                  ],
+                }),
+                {
+                  name: kind + "Copy",
+                  type: "panel",
+                  by: kind,
+                  panels: Object.fromEntries(
+                    offered
+                      .filter((c) => c.platform === kind)
+                      .map((c) => [c.id, preview(c)]),
+                  ),
+                },
+              ]),
               field("file", "MP4 video", "video", {
                 in: 1,
-                hint: "Up to 100 MB. Held on this server until publishing ends",
+                hint: "Up to 100 MB. Every platform you chose receives this same file. Held on this server until publishing ends",
               }),
               ...kinds.flatMap((kind) => [
                 // Only accounts that have not received this content yet.
                 ...choicesOf(kind).map(([accounts, ids]) =>
                   field(
-                    "account",
+                    kind + "Account",
                     platforms[kind].name + " account",
                     "select",
                     {
                       in: 2,
-                      when: { content: ids },
+                      when: { [kind]: ids },
                       options: accounts.map((a) => [a.id, a.name]),
                     },
                   ),
                 ),
-                field("privacy", platforms[kind].name + " audience", "select", {
-                  in: 2,
-                  when: { content: byPlatform(kind) },
-                  options: privacy[kind].map((k) => [
-                    k,
-                    audiences[k].split(" · ")[0],
-                  ]),
-                  hint: review[kind],
-                }),
+                field(
+                  kind + "Privacy",
+                  platforms[kind].name + " audience",
+                  "select",
+                  {
+                    in: 2,
+                    when: { [kind]: byPlatform(kind) },
+                    options: privacy[kind].map((k) => [
+                      k,
+                      audiences[k].split(" · ")[0],
+                    ]),
+                    hint: review[kind],
+                  },
+                ),
               ]),
               byPlatform("youtube").length &&
-                field("kids", "Made for children", "select", {
+                field("kids", "Made for children, for YouTube", "select", {
                   in: 2,
-                  when: { content: byPlatform("youtube") },
+                  when: { youtube: byPlatform("youtube") },
                   options: [
                     ["", "Choose an answer"],
                     ["no", "No"],
@@ -482,7 +665,7 @@ export function publishingView(db, { product, publishing, base }) {
               field("starts", "Publish time (UTC)", "datetime-local", {
                 in: 2,
                 required: false,
-                hint: "Leave empty to publish now",
+                hint: "Leave empty to publish now. Every platform uses this time",
                 none: "Right away",
               }),
               {
@@ -493,7 +676,7 @@ export function publishingView(db, { product, publishing, base }) {
               },
               field(
                 "confirm",
-                "Publish this video to the chosen account",
+                "Publish this video to every account listed here",
                 "checkbox",
                 { value: "publish", in: 3 },
               ),
@@ -592,9 +775,11 @@ export const publishingActions = {
   "social-start": startSocial,
   "social-finish": finishSocial,
   "social-disconnect": swept(disconnectSocial),
-  "publish-check": (db, v, c) => {
-    checkPublication(db, v, c);
-  },
+  "publish-prepare": preparePosts,
+  // Editing withdraws the approval, which can leave a video without a use.
+  "publish-edit": swept(editPost),
+  "publish-decide": decidePost,
+  "publish-check": checkForm,
   "publish-schedule": schedulePublication,
   "publish-cancel": swept(cancelPublication),
   "publish-resolve": resolveUnknown,

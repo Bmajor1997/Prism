@@ -10,6 +10,8 @@ function control(f) {
     .filter((k) => f[k] !== undefined)
     .map((k) => `${k}="${esc(f[k])}"`)
     .concat(f.required ? "required" : [])
+    .concat(f.any ? `data-any="${esc(f.any)}"` : [])
+    .concat(f.start ? `data-start="${esc(f.start)}"` : [])
     .join(" ");
   if (f.type === "hidden")
     return `<input type="hidden" ${attributes} value="${esc(f.value)}">`;
@@ -243,6 +245,14 @@ export function bindForm(form) {
       label.hidden = !fits;
       label.querySelector("input,select,textarea").disabled = !fits;
     }
+    // A field of its own starts from the shared text, until someone changes it.
+    for (const own of form.querySelectorAll("[data-start]"))
+      if (own.disabled) own.value = form.elements[own.dataset.start].value;
+    // At least one of these has to be used.
+    const any = [...form.querySelectorAll("[data-any]")];
+    any[0]?.setCustomValidity(
+      any.every((c) => ["", "no"].includes(c.value)) ? any[0].dataset.any : "",
+    );
     for (const about of form.querySelectorAll("[data-about]"))
       about.textContent =
         JSON.parse(about.dataset.about)[

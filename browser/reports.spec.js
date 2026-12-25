@@ -203,6 +203,8 @@ const screens = [
   ["Marketing", "Marketing Analytics", "votic"],
   ["Marketing", "Email marketing", ""],
   ["Marketing", "Email marketing", "votic"],
+  ["Marketing", "Audience", ""],
+  ["Marketing", "Audience", "votic"],
   ["Marketing", "Social media", ""],
   ["Marketing", "Social media", "votic"],
 ];
@@ -435,13 +437,7 @@ test("a video is checked, uploaded and scheduled, then cancelled", async ({
     .click();
   const dialog = page.getByRole("dialog");
   const next = dialog.getByRole("button", { name: "Next" });
-  const content = dialog.getByLabel("Approved content");
-  await content.selectOption({
-    label: await content
-      .locator("option", { hasText: "Instagram" })
-      .first()
-      .textContent(),
-  });
+  await dialog.locator("[name=instagram]").selectOption({ index: 1 });
   await next.click();
   // A header is enough for the server. This browser cannot play it.
   await dialog.getByLabel("MP4 video").setInputFiles({
@@ -546,6 +542,12 @@ test("closing the dialog before the upload sends no video", async ({
     .click();
   const dialog = page.getByRole("dialog");
   const next = dialog.getByRole("button", { name: "Next" });
+  // One approved item is needed before the next step.
+  await next.click();
+  await expect(dialog.getByLabel("MP4 video")).toBeHidden();
+  await dialog.locator("[name=youtube]").selectOption({ index: 1 });
+  await dialog.locator("[name=instagram]").selectOption({ index: 1 });
+  await expect(dialog.locator(".proof:visible")).toHaveCount(2);
   await next.click();
   await dialog.getByLabel("MP4 video").setInputFiles({
     name: "clip.mp4",
@@ -575,4 +577,117 @@ test("closing the dialog before the upload sends no video", async ({
   // The new attempt works like any other.
   await dialog.getByRole("button", { name: "Schedule publication" }).click();
   await expect.poll(() => uploads).toBe(1);
+});
+
+test("contacts are found by name, address and state across pages", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const rows = panel.locator(".people > li");
+  await expect(rows).toHaveCount(25);
+  await panel.getByRole("button", { name: "Next" }).first().click();
+  await expect(panel.getByText("Page 2 of").first()).toBeVisible();
+  // A search starts again at the first page and keeps its field focused.
+  const search = panel.getByLabel("Search name or address");
+  await search.fill("PERSON 24");
+  await search.press("Enter");
+  await expect(rows).toHaveCount(7);
+  await expect(search).toBeFocused();
+  await search.fill("");
+  await panel.getByLabel("State").selectOption("blocked");
+  await expect(rows).not.toHaveCount(7);
+  await expect(rows.first()).toContainText(
+    /Spam complaint|Permanent bounce|Suppressed/,
+  );
+  await expect(panel.locator(".people")).not.toContainText("Can be emailed");
+  await search.fill("nobody-here");
+  await search.press("Enter");
+  await expect(panel.getByText("Nobody matches these filters.")).toBeVisible();
+});
+
+test("one message becomes a draft for each platform and is approved as read", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Social+media&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByRole("button", { name: "Prepare a video post" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title", { exact: true }).fill("Winter update");
+  await dialog.getByLabel("Caption", { exact: true }).fill("Shared words");
+  await dialog.getByLabel("Campaign").selectOption("Spring launch");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  for (const name of ["youtube", "instagram", "tiktok"])
+    await dialog.locator(`[name=${name}]`).selectOption("no");
+  const save = dialog.getByRole("button", { name: "Save drafts" });
+  await save.click();
+  await expect(dialog).toBeVisible();
+  await dialog.locator("[name=youtube]").selectOption("own");
+  await expect(dialog.getByLabel("YouTube title")).toHaveValue("Winter update");
+  await dialog.getByLabel("YouTube caption").fill("Words for YouTube");
+  await dialog.locator("[name=instagram]").selectOption("same");
+  await save.click();
+  const items = panel.locator(".stage li").filter({ hasText: "Winter update" });
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("Spring launch");
+  const item = items.filter({ hasText: "YouTube" });
+  await item.getByRole("button", { name: "Send for review" }).click();
+  await dialog.getByRole("button", { name: "Send for review" }).click();
+  await item.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog.locator(".proof-body")).toHaveText("Words for YouTube");
+  await dialog.getByLabel(/I have read/).check();
+  await dialog.getByRole("button", { name: "Approve text" }).click();
+  await expect(item).toContainText("Approved");
+  await expect(item.getByRole("button", { name: "Publish" })).toBeVisible();
+});
+
+test("campaign trends keep each measure and campaign apart", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Marketing+Analytics&product=votic");
+  const panel = page.locator("[data-insight]:visible").last();
+  await expect(panel.getByText("Conversions over time")).toBeVisible();
+  await panel.getByRole("button", { name: "Campaigns", exact: true }).click();
+  await panel.getByLabel("Measure over time").selectOption("estimated");
+  await expect(
+    panel
+      .getByRole("heading", { name: "Estimated revenue by campaign" })
+      .first(),
+  ).toBeVisible();
+  await expect(panel.getByText("does not prove").first()).toBeVisible();
+  await panel
+    .locator("[data-filters] [name=campaign]")
+    .selectOption({ index: 1 });
+  await expect(panel.locator(".block-trend:visible .legend")).toHaveCount(0);
+});
+
+test("thousands of items stay quick, and their forms open on demand", async ({
+  page,
+}) => {
+  await page.route("**/api/state", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const state = await response.json();
+    const [item] = state.content;
+    state.content = Array.from({ length: 2000 }, (_, i) => ({
+      ...item,
+      id: "many" + i,
+      title: "Item " + i,
+      status: "draft",
+      scheduled: null,
+    }));
+    await route.fulfill({ response, json: state });
+  });
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  await page.getByRole("button", { name: "Content calendar" }).click();
+  await expect(page.locator(".content-item")).toHaveCount(2000);
+  const forms = page.locator('.content-item form[data-form="content-status"]');
+  await expect(forms).toHaveCount(40);
+  const last = page.locator("#content-many1999");
+  await last.getByRole("button", { name: "Edit or schedule" }).click();
+  await expect(last.getByText("Edit content and revisions")).toBeFocused();
+  const sent = page.waitForRequest("**/api/content-status");
+  await page.route("**/api/content-status", (route) => route.abort());
+  await last.getByRole("button", { name: "Update content" }).click();
+  expect((await sent).postDataJSON().id).toBe("many1999");
 });

@@ -722,24 +722,27 @@ test("email preparation records consent and creates a template-based draft witho
   await expect(page.locator("#status")).toContainText("Local records loaded");
   await page.getByRole("button", { name: "Marketing", exact: true }).click();
   await tab(page, "Audience");
-  await page.getByRole("button", { name: "New contact", exact: true }).click();
-  await page.getByLabel("Contact email").fill("browser@example.com");
-  await page.getByLabel("Audience tags").fill("beta");
-  await page.getByRole("button", { name: "Add audience contact" }).click();
-  const contact = page
-    .locator(".audience-contact")
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByRole("button", { name: "Add a contact" }).click();
+  const add = page.getByRole("dialog");
+  await add.getByLabel("Email address").fill("browser@example.com");
+  await add.getByLabel("Tags").fill("beta");
+  await add.getByRole("button", { name: "Add contact" }).click();
+  const contact = panel
+    .locator(".people > li")
     .filter({ hasText: "browser@example.com" });
-  await expect(contact).toBeVisible();
-  await contact
-    .getByLabel("New consent status", { exact: true })
-    .selectOption("subscribed");
-  await contact.getByLabel("New consent source").fill("Test permission form");
-  const consent = page.waitForResponse((r) =>
-    r.url().endsWith("/api/audience/consent"),
-  );
-  await contact.getByRole("button", { name: "Record consent change" }).click();
-  expect((await consent).ok()).toBeTruthy();
-  await expect(contact.locator("p").first()).toContainText("subscribed");
+  await expect(contact).toContainText("Pending consent");
+  await contact.getByRole("button", { name: "Record consent" }).click();
+  const change = page.getByRole("dialog", { name: /browser@example.com/ });
+  await change.getByLabel("New consent").selectOption("subscribed");
+  // Subscribed needs evidence, and the reason appears in the dialog.
+  await change.getByRole("button", { name: "Record consent" }).click();
+  await expect(change.getByRole("alert")).toBeVisible();
+  await change.getByLabel("Where it is recorded").fill("Test permission form");
+  await change.getByRole("button", { name: "Record consent" }).click();
+  await expect(contact).toContainText("Can be emailed");
+  await contact.getByText("Consent: Test permission form").click();
+  await expect(contact.locator("ol li")).toHaveCount(2);
   await tab(page, "Email marketing");
   await page.getByRole("button", { name: "New template", exact: true }).click();
   await page.getByLabel("Email template name").fill("Browser welcome template");

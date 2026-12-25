@@ -383,6 +383,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         const spec = {
           ...view.forms[i],
           title: preset.title ?? view.forms[i].title,
+          submit: preset.submit ?? view.forms[i].submit,
           fields: view.forms[i].fields.map((f) =>
             Object.hasOwn(preset, f.name)
               ? {

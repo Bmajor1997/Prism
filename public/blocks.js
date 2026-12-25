@@ -1,4 +1,4 @@
-import { badge, esc } from "./ui.js";
+import { badge, esc, icon } from "./ui.js";
 import {
   bars,
   funnel,
@@ -8,21 +8,15 @@ import {
   trend,
   waterfall,
 } from "./charts.js";
-import { act, ago, cell, missing, show } from "./format.js";
+import { act, ago, cell, load, missing, pager, show } from "./format.js";
 import { campaigns, signals, sources, timeline } from "./boards.js";
-import { emails, flow, proof, queue } from "./outbox.js";
+import { emails, flow, people, proof, queue } from "./outbox.js";
 import { simulator } from "./simulator.js";
-export { act };
+export { act, load, pager };
 
 // Everything a report can show besides metrics and tables.
 export const chip = (text, tone = "neutral") =>
   `<span class="status ${esc(tone)}">${esc(text)}</span>`;
-export const load = (query, text, style = "quiet", attributes = "") =>
-  `<button type="button" class="${style}" data-load="${esc(JSON.stringify(query))}"${attributes}>${esc(text)}</button>`;
-export const pager = (p, title) =>
-  p
-    ? `<nav class="pager" aria-label="${esc(title)} pages">${[-1, 1].map((step) => load({ ...p.with, [p.name]: p.page + step }, step < 0 ? "Previous" : "Next", "quiet", p.page + step < 1 || p.page + step > p.pages ? " disabled" : "")).join(`<span>Page ${p.page} of ${p.pages}</span>`)}</nav>`
-    : "";
 const time = (at) =>
   `<time datetime="${new Date(at).toISOString()}" title="${esc(show(at, "date"))}">${esc(ago(at))}</time>`;
 const facts = (rows) =>
@@ -110,9 +104,25 @@ const list = (b) =>
       : `<p class="viz-empty">${esc(b.empty)}</p>`
   }`;
 
+// The picture names the area a finding belongs to, as its link does in words.
+const areas = [
+  [/subscriptions|revenuecat/i, "Subscriptions"],
+  [/goal/i, "Goals"],
+  [/health|errors|performance/i, "Health"],
+  [/feedback/i, "Notifications"],
+  [/marketing|audience|social|campaign/i, "Marketing"],
+  [/behavior|analytics/i, "Intelligence"],
+];
+const area = ([, page, section]) =>
+  areas.find(([words]) => words.test(section))?.[1] ??
+  (["Finance", "Integrations", "Marketing"].includes(page)
+    ? page
+    : /profit|expense|record|cost/i.test(section)
+      ? "Finance"
+      : "Products");
 const findings = (title, tone, rows) =>
   rows.length
-    ? `<section class="findings ${tone && "is-" + tone}"><h5>${esc(title)}</h5><ul>${rows.map(([text, evidence, go]) => `<li><strong>${esc(text)}</strong><span>${esc(evidence)}</span>${cell([`Open ${go[0]}`, ...go.slice(1)], "go")}</li>`).join("")}</ul></section>`
+    ? `<section class="findings ${tone && "is-" + tone}"><h5>${esc(title)}</h5><ul>${rows.map(([text, evidence, go]) => `<li>${icon(area(go))}<strong>${esc(text)}</strong><span>${esc(evidence)}</span>${cell([`Open ${go[0]}`, ...go.slice(1)], "go")}</li>`).join("")}</ul></section>`
     : "";
 // A saved briefing, laid out to be read from top to bottom.
 const article = (b, table) =>
@@ -159,6 +169,7 @@ const types = {
   campaigns,
   emails,
   flow,
+  people,
   proof,
   queue,
 };

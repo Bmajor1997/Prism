@@ -22,6 +22,10 @@ const paths = {
   Rail: "M3 4h18v16H3ZM9 4v16",
   Lock: "M5 10h14v11H5ZM8 10V7a4 4 0 018 0v3",
   More: "M3 6h18M3 12h18M3 18h18",
+  Goals: "M21 12a9 9 0 11-18 0a9 9 0 0118 0M16 12a4 4 0 11-8 0a4 4 0 018 0",
+  Subscriptions:
+    "M4 9a8 8 0 0114-3l2 2M20 3v5h-5M20 15a8 8 0 01-14 3l-2-2M4 21v-5h5",
+  Health: "M3 12h4l3-8 4 16 3-8h4",
 };
 export const icon = (name) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}" /></svg>`;

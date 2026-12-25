@@ -1,13 +1,30 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rm, stat, statfs } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  mkdir,
+  open,
+  readdir,
+  rm,
+  stat,
+  statfs,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { once } from "node:events";
 import { seal, unseal } from "./security.js";
 import { configured } from "./directory.js";
 import { boundedJSON } from "./provider-response.js";
 import { required, transaction } from "./money.js";
-import { call, refusal, socialAccess, SocialFailure } from "./social-oauth.js";
+import { createContent, transitionContent } from "./marketing.js";
+import { editContent } from "./creative-workflow.js";
+import {
+  call,
+  platforms,
+  refusal,
+  socialAccess,
+  SocialFailure,
+} from "./social-oauth.js";
 const minute = 60000;
 const day = 86400000;
 export const maxVideo = 100 * 1024 ** 2;
@@ -31,7 +48,11 @@ export async function receiveVideo(db, folder, stream, now = Date.now()) {
 async function storeVideo(db, folder, stream, now) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await sweepVideos(db, folder, now);
-  if ((await readdir(folder)).length >= 5)
+  // One video for several platforms has several names but takes its place once.
+  const waiting = await Promise.all(
+    (await readdir(folder)).map((n) => stat(join(folder, n)).catch(() => null)),
+  );
+  if (new Set(waiting.filter(Boolean).map((f) => f.ino)).size >= 5)
     throw Error("Five videos are already waiting. Finish or cancel one first");
   // The workspace databases share this disk and must always have room.
   const disk = await statfs(folder);
@@ -100,6 +121,61 @@ export async function sweepVideos(db, folder, now = Date.now()) {
   }
 }
 
+// ---- Preparing content
+// One message becomes one draft for each platform, in that platform's words.
+// Every draft needs an approval of its own before it can be published.
+export function preparePosts(db, v) {
+  const posts = Object.keys(privacy)
+    .filter((k) => ["same", "own"].includes(v[k]))
+    .map((platform) => ({
+      product: v.product,
+      campaign: v.campaign,
+      platform,
+      title: v[platform] === "own" ? v[platform + "Title"] : v.name,
+      body: v[platform] === "own" ? v[platform + "Body"] : v.body,
+    }));
+  if (!posts.length) throw Error("Choose at least one platform");
+  for (const p of posts) {
+    const said = platforms[p.platform].name + ": ";
+    if (typeof p.title !== "string" || !p.title.trim())
+      throw Error(said + "enter a title");
+    if (typeof p.body !== "string") throw Error(said + "enter a caption");
+    const problem = copyProblem(p.platform, p.title.trim(), p.body);
+    if (problem) throw Error(said + problem);
+  }
+  transaction(db, () => posts.forEach((p) => createContent(db, p)));
+  return {
+    message:
+      posts.length === 1
+        ? "Draft saved. It needs approval before it can be published"
+        : posts.length +
+          " drafts saved. Each needs approval before it can be published",
+  };
+}
+export function editPost(db, v) {
+  editContent(db, { ...v, title: v.name });
+  return { message: "Text saved. It needs approval again" };
+}
+// An approval belongs to the text that was on screen, not to a later version.
+export function decidePost(db, v) {
+  const row = db
+    .prepare("SELECT updated FROM marketing_content WHERE id=? AND product=?")
+    .get(v.id, v.product);
+  if (!row || row.updated !== v.updated)
+    throw Error("This text has changed. Close this window and read it again");
+  if (!["review", "approved"].includes(v.status))
+    throw Error("Choose what happens next");
+  if (v.status === "approved" && v.confirm !== "approve")
+    throw Error("Confirm the approval");
+  transitionContent(db, v);
+  return {
+    message:
+      v.status === "approved"
+        ? "Approved. Nothing is published until you confirm a publication"
+        : "Sent for review",
+  };
+}
+
 // ---- Owner decisions
 export const privacy = {
   youtube: ["private", "unlisted", "public"],
@@ -111,9 +187,24 @@ export const privacy = {
     "PUBLIC_TO_EVERYONE",
   ],
 };
-const captionLimit = { youtube: 5000, instagram: 2200, tiktok: 2200 };
+export const captionLimit = { youtube: 5000, instagram: 2200, tiktok: 2200 };
+// Limits of each platform on the text itself. Null when it fits.
+export function copyProblem(platform, title, body) {
+  // YouTube counts bytes, the others count characters.
+  if (
+    (platform === "youtube" ? Buffer.byteLength(body) : body.length) >
+    captionLimit[platform]
+  )
+    return "The caption is too long for this platform";
+  if (
+    platform === "youtube" &&
+    (title.length > 100 || /[<>]/.test(title + body))
+  )
+    return "YouTube needs a title up to 100 characters without < or >";
+  return null;
+}
 // Everything except the video, so a mistake is found before a long upload.
-export function checkPublication(db, v, context, now = Date.now()) {
+function check(db, v, context, now = Date.now()) {
   const { vault, publishing } = context;
   if (!publishing) throw Error("Publishing is switched off on this server");
   if (!configured(vault)) throw Error("Provider storage is not configured");
@@ -132,22 +223,10 @@ export function checkPublication(db, v, context, now = Date.now()) {
     throw Error("Approve this content first");
   if (!privacy[account.platform].includes(v.privacy))
     throw Error("Choose an audience this platform supports");
-  // YouTube counts bytes, the others count characters.
-  if (
-    (account.platform === "youtube"
-      ? Buffer.byteLength(content.body)
-      : content.body.length) > captionLimit[account.platform]
-  )
-    throw Error("The caption is too long for this platform");
-  if (
-    account.platform === "youtube" &&
-    (content.title.length > 100 ||
-      /[<>]/.test(content.title + content.body) ||
-      !["yes", "no"].includes(v.kids))
-  )
-    throw Error(
-      "YouTube needs a title up to 100 characters without < or >, and a children's content choice",
-    );
+  const problem = copyProblem(account.platform, content.title, content.body);
+  if (problem) throw Error(problem);
+  if (account.platform === "youtube" && !["yes", "no"].includes(v.kids))
+    throw Error("YouTube needs a children's content choice");
   let due = now;
   if (v.starts) {
     due = Date.parse(v.starts + (/Z$/.test(v.starts) ? "" : "Z"));
@@ -164,52 +243,107 @@ export function checkPublication(db, v, context, now = Date.now()) {
     throw Error("This content is already scheduled or published here");
   return { account, content, due };
 }
-export async function schedulePublication(db, v, context, now = Date.now()) {
-  if (!idPattern.test(v.file)) throw Error("Choose an MP4 video");
-  const path = join(context.folder, v.file);
-  try {
-    return await savePublication(db, v, context, path, now);
-  } catch (e) {
-    // A refused request must not leave its video counting towards the limit.
-    if (!db.prepare("SELECT 1 FROM publications WHERE file=?").get(v.file))
-      await rm(path, { force: true });
-    throw e;
-  }
+// One form can send one video to several platforms. Each platform has its own
+// approved content, account and audience, and becomes its own publication.
+function publicationTargets(v) {
+  if (v.content) return [v];
+  const targets = Object.keys(privacy)
+    .filter((k) => v[k])
+    .map((k) => ({
+      product: v.product,
+      content: v[k],
+      account: v[k + "Account"],
+      privacy: v[k + "Privacy"],
+      kids: v.kids,
+      starts: v.starts,
+      confirm: v.confirm,
+    }));
+  if (!targets.length) throw Error("Choose at least one approved item");
+  return targets;
 }
-async function savePublication(db, v, context, path, now) {
-  checkPublication(db, v, context, now);
-  const info = await stat(path).catch(() => null);
-  if (!info) throw Error("Choose the video again");
-  const hash = await fileDigest(path);
-  return transaction(db, () => {
-    const { account, content, due } = checkPublication(db, v, context, now);
-    if (db.prepare("SELECT 1 FROM publications WHERE file=?").get(v.file))
-      throw Error("Choose the video again");
-    db.prepare(
-      `INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,due,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ).run(
-      randomUUID(),
-      v.product,
-      account.id,
-      content.id,
-      content.title,
-      content.body,
-      JSON.stringify({
-        privacy: v.privacy,
-        kids: v.kids === "yes",
-        planned: due,
-      }),
-      v.file,
-      info.size,
-      hash,
-      due,
-      now,
-    );
+function checkPublications(db, targets, context, now) {
+  return targets.map((v) => {
+    try {
+      return { v, ...check(db, v, context, now) };
+    } catch (e) {
+      // With several platforms the owner must know which one was refused.
+      if (targets.length === 1 || e.constructor !== Error) throw e;
+      const platform = db
+        .prepare("SELECT platform FROM marketing_content WHERE id=?")
+        .get(v.content)?.platform;
+      throw Error((platforms[platform]?.name ?? "Content") + ": " + e.message, {
+        cause: e,
+      });
+    }
+  });
+}
+// The first check of a form, before its video is uploaded.
+export const checkForm = (db, v, context) => {
+  checkPublications(db, publicationTargets(v), context);
+};
+// Every platform is scheduled, or none is.
+export async function schedulePublication(db, v, context, now = Date.now()) {
+  const { file } = v;
+  if (!idPattern.test(file)) throw Error("Choose an MP4 video");
+  const path = (name) => join(context.folder, name);
+  const files = [file];
+  const used = (name) =>
+    db.prepare("SELECT 1 FROM publications WHERE file=?").get(name);
+  try {
+    const targets = publicationTargets(v);
+    checkPublications(db, targets, context, now);
+    const info = await stat(path(file)).catch(() => null);
+    if (!info || used(file)) throw Error("Choose the video again");
+    const hash = await fileDigest(path(file));
+    // Each publication removes its own video when it ends, so each has a name
+    // of its own. The names share one copy of the bytes where the disk can.
+    while (files.length < targets.length) {
+      const name = randomUUID();
+      files.push(name);
+      await link(path(file), path(name)).catch(() =>
+        copyFile(path(file), path(name)),
+      );
+    }
+    transaction(db, () => {
+      const checked = checkPublications(db, targets, context, now);
+      if (used(file)) throw Error("Choose the video again");
+      const insert = db.prepare(
+        `INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,due,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      );
+      checked.forEach(({ v, account, content, due }, i) =>
+        insert.run(
+          randomUUID(),
+          v.product,
+          account.id,
+          content.id,
+          content.title,
+          content.body,
+          JSON.stringify({
+            privacy: v.privacy,
+            kids: v.kids === "yes",
+            planned: due,
+          }),
+          files[i],
+          info.size,
+          hash,
+          due,
+          now,
+        ),
+      );
+    });
     return {
       message:
-        "Publication scheduled. It is not published until the platform confirms it",
+        targets.length === 1
+          ? "Publication scheduled. It is not published until the platform confirms it"
+          : targets.length +
+            " publications scheduled. None is published until its platform confirms it",
     };
-  });
+  } catch (e) {
+    // A refused request must not leave its video counting towards the limit.
+    for (const name of files)
+      if (!used(name)) await rm(path(name), { force: true });
+    throw e;
+  }
 }
 async function fileDigest(path) {
   const hash = createHash("sha256");

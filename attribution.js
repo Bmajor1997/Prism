@@ -310,16 +310,26 @@ function observed(db, product, month) {
   }
   return { ...found, rows: out };
 }
-export function campaignResults(db, product, month) {
+// The same results for each month of a profit history. What every month needs
+// is read once.
+export function campaignHistory(db, product, history) {
+  const people = timelines(loadEvents(db, product));
+  return history.map((total) => ({
+    month: total.month,
+    ...campaignResults(db, product, total.month, { total, people }),
+  }));
+}
+export function campaignResults(db, product, month, known = {}) {
   const campaigns = db
     .prepare(
       "SELECT c.*,t.utm FROM campaigns c LEFT JOIN campaign_tracking t ON t.campaign=c.id WHERE c.product=? ORDER BY c.name",
     )
     .all(product);
-  const total = profitAndLoss(db, month, product);
+  const total = known.total ?? profitAndLoss(db, month, product);
+  const people = known.people ?? timelines(loadEvents(db, product));
   const seen = observed(db, product, month);
   // First payments this month value a conversion. It is an estimate.
-  const first = timelines(loadEvents(db, product))
+  const first = people
     .filter(
       (s) =>
         s.observedStart &&
@@ -338,24 +348,38 @@ export function campaignResults(db, product, month) {
   // payments that happened and can never claim more than those.
   const value = (n) =>
     Math.round(n * each * Math.min(1, first.length / converted));
-  const money = db.prepare(
-    "SELECT sum(e.cents) n FROM entries e JOIN entry_details d ON d.entry=e.id WHERE d.campaign=? AND e.kind=? AND (e.kind='revenue' OR d.category=?) AND e.date LIKE ?",
+  // One query for all campaigns, because a business can have hundreds.
+  const money = new Map(
+    db
+      .prepare(
+        "SELECT d.campaign,CASE e.kind WHEN 'revenue' THEN 'revenue' ELSE d.category END part,sum(e.cents) n FROM entries e JOIN entry_details d ON d.entry=e.id JOIN campaigns c ON c.id=d.campaign WHERE c.product=? AND e.date LIKE ? GROUP BY 1,2",
+      )
+      .all(product, month + "%")
+      .map((r) => [r.campaign + " " + r.part, r.n]),
   );
-  const ads = db.prepare(
-    "SELECT sum(impressions) impressions,sum(clicks) clicks,sum(conversions) conversions,sum(CASE WHEN clicks IS NOT NULL THEN cents END) cents FROM ad_reports WHERE campaign=? AND date LIKE ?",
+  const ads = new Map(
+    db
+      .prepare(
+        "SELECT a.campaign,sum(a.impressions) impressions,sum(a.clicks) clicks,sum(a.conversions) conversions,sum(CASE WHEN a.clicks IS NOT NULL THEN a.cents END) cents FROM ad_reports a JOIN campaigns c ON c.id=a.campaign WHERE c.product=? AND a.date LIKE ? GROUP BY 1",
+      )
+      .all(product, month + "%")
+      .map((r) => [r.campaign, r]),
   );
+  const none = {
+    impressions: null,
+    clicks: null,
+    conversions: null,
+    cents: null,
+  };
   const rows = campaigns.map((c) => {
-    const costs = (category) =>
-      money.get(c.id, "expense", category, month + "%").n ?? 0;
+    const costs = (category) => money.get(c.id + " " + category) ?? 0;
     const spend = costs("marketing");
     // Only manual revenue names its campaign. Provider sales never do.
     const gross =
-      total.basis === "manual"
-        ? money.get(c.id, "revenue", "", month + "%").n
-        : null;
+      total.basis === "manual" ? (money.get(c.id + " revenue") ?? null) : null;
     const direct = gross === null ? null : gross - costs("refunds");
     const visits = c.utm ? seen.rows.get(c.utm) : undefined;
-    const ad = ads.get(c.id, month + "%");
+    const ad = ads.get(c.id) ?? none;
     const conversions = seen.converts
       ? (visits?.conversions ?? null)
       : ad.conversions;
