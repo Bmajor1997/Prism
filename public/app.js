@@ -246,8 +246,10 @@ const reports = {
     Development: "releases",
     "Product health": "health",
     Feedback: "feedback",
+    Marketing: "marketing",
     Profitability: "finance-profit",
   },
+  Marketing: { "Marketing Analytics": "marketing" },
   Intelligence: {
     "User behavior": "behavior",
     "Product comparison": "comparison",
@@ -269,6 +271,7 @@ const reportNames = {
   "finance-records": "Records, budgets and imports",
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
+  marketing: "Campaign performance and attribution",
   behavior: "User behavior and acquisition",
   releases: "Releases and blockers",
   health: "Observed health signals",

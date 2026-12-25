@@ -114,6 +114,8 @@ test("product intelligence explains missing sources and saves event names", asyn
       ["Products", "Development"],
       ["Products", "Analytics"],
       ["Products", "Feedback"],
+      ["Products", "Marketing"],
+      ["Marketing", "Marketing Analytics"],
     ]) {
       await page.evaluate(
         (h) => (location.hash = h),

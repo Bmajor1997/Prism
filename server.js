@@ -612,7 +612,7 @@ const server = http.createServer(async (req, res) => {
               ? 2900000
               : url.pathname === "/api/studio/timeline"
                 ? 32000
-                : /^\/api\/action\/(records|bank|reviews)-import$/.test(
+                : /^\/api\/action\/(records|bank|reviews|ads)-import$/.test(
                       url.pathname,
                     )
                   ? 300000
