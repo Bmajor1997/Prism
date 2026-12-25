@@ -1,3 +1,24 @@
+import {
+  choices,
+  day,
+  field,
+  file,
+  nameOf,
+  productField,
+  products,
+  title,
+} from "./view-kit.js";
+import {
+  behaviorView,
+  connectionForms,
+  connectionTables,
+  feedbackView,
+  sectionTables,
+  healthView,
+  releasesView,
+  comparisonView,
+  productActions,
+} from "./product-views.js";
 import { categories, costSummary, setBudget } from "./costs.js";
 import {
   categoryTotals,
@@ -24,34 +45,6 @@ import {
   subscriptionMetrics,
 } from "./subscription-metrics.js";
 import { parseCents, ratio, shiftMonth, validMonth } from "./money.js";
-
-// A view is data only: cards, tables, forms and notes. The browser renders
-// every view the same way. Column units: usd (cents), pct, n, date or text.
-const title = (s) =>
-  s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
-const field = (name, label, type = "text", extra = {}) => ({
-  name,
-  label,
-  type,
-  required: true,
-  ...extra,
-});
-const choices = (rows) =>
-  rows.map((r) => (Array.isArray(r) ? r : [r, title(r)]));
-const products = (db) =>
-  db.prepare("SELECT id,name FROM products ORDER BY name").all();
-const productField = (db, product, extra = {}) =>
-  product
-    ? { name: "product", type: "hidden", value: product }
-    : field("product", "Product", "select", {
-        options: products(db).map((p) => [p.id, p.name]),
-        ...extra,
-      });
-const nameOf = (db, id) =>
-  products(db).find((p) => p.id === id)?.name ?? "Business";
-const file = (label) =>
-  field("csv", label, "file", { hint: "Up to 1,000 rows and 250 KB" });
-const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 function profitView(db, { month, product }) {
   const p = profitAndLoss(db, month, product);
@@ -729,7 +722,7 @@ function bankView(db, { month, product, now }) {
   };
 }
 
-function subscriptionsView(db, { month, product, now }) {
+function observedSubscriptions(db, { month, product, now }) {
   const events = loadEvents(db, product);
   const m = subscriptionMetrics(events, month, now);
   if (!m)
@@ -907,12 +900,42 @@ function subscriptionsView(db, { month, product, now }) {
   };
 }
 
+// Observed events and RevenueCat's own charts are separate accounts of the same
+// subscriptions, so they are shown side by side and never combined.
+function subscriptionsView(db, context) {
+  const { month, product } = context;
+  const view = observedSubscriptions(db, context);
+  const provider = ["revenuecat"];
+  const { mapped, tables, fresh } = sectionTables(db, product, month, provider);
+  return {
+    ...view,
+    fresh: view.fresh ?? fresh,
+    tables: [
+      ...view.tables,
+      ...tables.map((t) => ({ ...t, title: "RevenueCat · " + t.title })),
+      ...(mapped.length ? connectionTables(db, product) : []),
+    ],
+    forms: [...view.forms, ...connectionForms(db, product, month, provider)],
+    notes: [
+      ...view.notes,
+      mapped.length
+        ? "RevenueCat tables are charts calculated by RevenueCat, including history from before the webhook. Snapshot charts such as MRR are measured at the start of each month."
+        : "To load earlier history, connect a RevenueCat API key under Integrations with chart and overview read access, then assign the project to this product.",
+    ],
+  };
+}
+
 export const views = {
   "finance-profit": profitView,
   "finance-planning": planningView,
   "finance-records": recordsView,
   "finance-bank": bankView,
   subscriptions: subscriptionsView,
+  behavior: behaviorView,
+  feedback: feedbackView,
+  health: healthView,
+  releases: releasesView,
+  comparison: comparisonView,
 };
 export function readView(db, query, now = Date.now()) {
   const name = query.get("name"),
@@ -951,4 +974,5 @@ export const actions = {
     }),
   "bank-import": importBank,
   "bank-resolve": resolveLine,
+  ...productActions,
 };

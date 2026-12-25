@@ -89,7 +89,7 @@ function productMonth(db, product, month, shared) {
     }
   } else {
     const sales = entries.filter((e) => e.kind === "revenue");
-    if (sales.length) {
+    if (sales.length || costs.some(refund)) {
       revenue = sum(sales);
       refunds = sum(costs.filter(refund));
       streams = { subscription: 0, one_time: 0, other: 0 };

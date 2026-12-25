@@ -11,6 +11,10 @@ const formats = {
   money: ([currency, cents]) => usd(cents, currency),
   date: (v) => new Date(v).toLocaleString(),
 };
+const cell = (value, unit) =>
+  unit === "link" && /^https:\/\//.test(value)
+    ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
+    : esc(show(value, unit));
 const show = (value, unit) =>
   value === null || value === undefined
     ? "Unavailable"
@@ -74,7 +78,7 @@ function draw(view) {
             ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table><thead><tr>${t.columns.map(([n]) => `<th scope="col">${esc(n)}</th>`).join("")}</tr></thead><tbody>${t.rows
                 .map(
                   (r) =>
-                    `<tr>${r.map((v, c) => (c ? `<td>${esc(show(v, t.columns[c][1]))}</td>` : `<th scope="row">${esc(show(v, t.columns[0][1]))}</th>`)).join("")}</tr>`,
+                    `<tr>${r.map((v, c) => (c ? `<td>${cell(v, t.columns[c][1])}</td>` : `<th scope="row">${esc(show(v, t.columns[0][1]))}</th>`)).join("")}</tr>`,
                 )
                 .join(
                   "",
@@ -155,6 +159,9 @@ export function mount(root, { api, product, month, reload, status }) {
             else {
               const saved = await api("action/" + spec.action, data);
               await reload();
+              // Queued work finishes in the background, so check back for it.
+              if (saved.message?.startsWith("Refresh queued"))
+                setTimeout(() => output.isConnected && open(), 45000);
               status(saved.message || "Changes saved");
             }
           } catch (e) {

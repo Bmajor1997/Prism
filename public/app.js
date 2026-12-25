@@ -224,6 +224,9 @@ const sections = {
     "Development",
     "Research & competitors",
     "Growth experiments",
+    "User behavior",
+    "Product comparison",
+    "Customer feedback",
   ],
   Studio: [
     "Creative projects",
@@ -237,7 +240,21 @@ const sections = {
 };
 // Server-calculated reports by workspace tab.
 const reports = {
-  Products: { Profitability: "finance-profit", Subscriptions: "subscriptions" },
+  Products: {
+    Analytics: "behavior",
+    Subscriptions: "subscriptions",
+    Development: "releases",
+    "Product health": "health",
+    Feedback: "feedback",
+    Profitability: "finance-profit",
+  },
+  Intelligence: {
+    "User behavior": "behavior",
+    "Product comparison": "comparison",
+    "Application health": "health",
+    Development: "releases",
+    "Customer feedback": "feedback",
+  },
   Finance: {
     Subscriptions: "subscriptions",
     Profitability: "finance-profit",
@@ -252,6 +269,11 @@ const reportNames = {
   "finance-records": "Records, budgets and imports",
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
+  behavior: "User behavior and acquisition",
+  releases: "Releases and blockers",
+  health: "Observed health signals",
+  feedback: "Feedback trends",
+  comparison: "Product comparison",
 };
 function reportPanels(product) {
   if (page === "Products" && !product) return "";

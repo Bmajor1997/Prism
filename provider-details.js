@@ -1,0 +1,366 @@
+import { randomUUID } from "node:crypto";
+import { googleAccess } from "./google.js";
+import { boundedJSON } from "./provider-response.js";
+import { unseal } from "./security.js";
+import { configured } from "./directory.js";
+import { endpoint, hostOf, range, sections } from "./detail-sections.js";
+import {
+  monthStart,
+  required,
+  shiftMonth,
+  transaction,
+  validMonth,
+} from "./money.js";
+const day = 86400000;
+
+export function eventMap(db, product) {
+  const rows = db
+    .prepare(
+      "SELECT * FROM event_mappings WHERE product=? ORDER BY role,position",
+    )
+    .all(product);
+  const pick = (role) => rows.filter((r) => r.role === role);
+  return {
+    funnel: pick("funnel").map((r) => r.event),
+    features: pick("feature").map((r) => r.event),
+    labels: Object.fromEntries(rows.map((r) => [r.event, r.label])),
+  };
+}
+// One mapping per line: "Label = event_name". A bare name is its own label.
+export function saveEventMap(db, v) {
+  const parse = (text, max) => {
+    const rows = String(text ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const at = line.indexOf("=");
+        const event = line.slice(at + 1).trim();
+        const label = at < 0 ? event : line.slice(0, at).trim();
+        if (!required(event, 200) || !required(label, 80))
+          throw Error("Check the line: " + line.slice(0, 80));
+        return { event, label };
+      });
+    if (rows.length > max) throw Error("Use up to " + max + " events");
+    if (new Set(rows.map((r) => r.event)).size !== rows.length)
+      throw Error("List each event once");
+    return rows;
+  };
+  const funnel = parse(v.funnel, 8),
+    features = parse(v.features, 40);
+  if (funnel.length === 1) throw Error("A funnel needs at least two steps");
+  transaction(db, () => {
+    db.prepare("DELETE FROM event_mappings WHERE product=?").run(v.product);
+    const add = db.prepare("INSERT INTO event_mappings VALUES (?,?,?,?,?)");
+    funnel.forEach((r, i) => add.run(v.product, "funnel", i, r.event, r.label));
+    features.forEach((r, i) =>
+      add.run(v.product, "feature", i, r.event, r.label),
+    );
+  });
+  return { message: "Event names saved. They apply to the next refresh" };
+}
+
+export function sources(db, scope) {
+  return db
+    .prepare(
+      `SELECT a.id account,a.provider,a.label,a.error account_error,m.scope,m.resource,r.name,r.available
+ FROM provider_accounts a JOIN provider_mappings m ON m.account=a.id JOIN provider_resources r USING(account,resource) WHERE m.scope=? ORDER BY a.provider,r.name`,
+    )
+    .all(scope)
+    .filter((r) => Object.hasOwn(sections, r.provider));
+}
+const keyOf = (value) => {
+  const parts = JSON.parse(value);
+  if (!Array.isArray(parts) || parts.length !== 3)
+    throw Error("Choose a source");
+  return parts.map(String);
+};
+export const sourceKey = (r) =>
+  JSON.stringify([r.account, r.scope, r.resource]);
+function mapped(db, v) {
+  const [account, scope, resource] = keyOf(v.source);
+  const row = sources(db, scope).find(
+    (r) => r.account === account && r.resource === resource,
+  );
+  if (!row?.available || row.account_error)
+    throw Error("Check this connection under Integrations");
+  return row;
+}
+function enqueue(db, row, month, now) {
+  const open = db
+    .prepare(
+      "SELECT 1 FROM detail_jobs WHERE account=? AND scope=? AND resource=? AND finished IS NULL",
+    )
+    .get(row.account, row.scope, row.resource);
+  if (open) return false;
+  const map = eventMap(db, row.scope);
+  const pending = Object.entries(sections[row.provider])
+    .filter(([, s]) => !s.needs || s.needs({ map }))
+    .map(([kind]) => kind);
+  db.prepare(
+    "INSERT INTO detail_jobs(id,account,scope,resource,month,pending,created) VALUES(?,?,?,?,?,?,?)",
+  ).run(
+    randomUUID(),
+    row.account,
+    row.scope,
+    row.resource,
+    month,
+    JSON.stringify(pending),
+    now,
+  );
+  return true;
+}
+export function requestDetails(db, v, { vault } = {}, now = Date.now()) {
+  if (!configured(vault)) throw Error("Provider storage is not configured");
+  if (v.confirm !== "aggregate") throw Error("Confirm the request");
+  if (!validMonth(v.month) || monthStart(v.month) > now)
+    throw Error("Choose a past or current month");
+  return transaction(db, () => {
+    if (!enqueue(db, mapped(db, v), v.month, now))
+      throw Error("A refresh is already in progress");
+    return {
+      message: "Refresh queued. Results appear here as each section finishes",
+    };
+  });
+}
+export function scheduleDetails(db, v, _context, now = Date.now()) {
+  return transaction(db, () => {
+    const row = mapped(db, v);
+    if (v.interval === "stop") {
+      db.prepare(
+        "DELETE FROM detail_schedules WHERE account=? AND scope=? AND resource=?",
+      ).run(row.account, row.scope, row.resource);
+      return { message: "Automatic refresh stopped" };
+    }
+    if (!["1", "7"].includes(v.interval) || v.confirm !== "authorize-30-days")
+      throw Error("Confirm automatic refresh for 30 days");
+    db.prepare(
+      `INSERT INTO detail_schedules VALUES(?,?,?,?,?,?) ON CONFLICT(account,scope,resource) DO UPDATE SET days=excluded.days,due=excluded.due,expires=excluded.expires`,
+    ).run(
+      row.account,
+      row.scope,
+      row.resource,
+      Number(v.interval),
+      now,
+      now + 30 * day,
+    );
+    return { message: "Automatic refresh authorized for 30 days" };
+  });
+}
+
+const limited = Symbol("limited");
+async function fetchSection(db, key, job, row, kind, request, now, signal) {
+  const def = sections[row.provider][kind];
+  const c = {
+    ...range(job.month, now),
+    map: eventMap(db, job.scope),
+    resource: row.resource,
+    host: hostOf(row.provider),
+  };
+  if (def.needs && !def.needs(c)) return;
+  const credential = row.provider.startsWith("google")
+    ? await googleAccess(db, key, row, request, signal)
+    : unseal(row.credential, key, row.id + ":" + row.provider);
+  const send = async (spec) => {
+    const response = await request(endpoint(row, spec), {
+      method: spec.body ? "POST" : "GET",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+      headers: {
+        Authorization: "Bearer " + credential,
+        ...(spec.body && { "Content-Type": "application/json" }),
+      },
+      ...(spec.body && { body: JSON.stringify(spec.body) }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      const error = Error(
+        [401, 403].includes(response.status)
+          ? "Permission denied. Check this key's read permissions."
+          : "Provider unavailable",
+      );
+      if (response.status === 429) {
+        const header = response.headers.get("retry-after") || "";
+        error[limited] = Math.min(
+          now + day,
+          /^\d+$/.test(header)
+            ? now + Number(header) * 1000
+            : Date.parse(header) || now + 15 * 60000,
+        );
+      }
+      error.shown = true;
+      throw error;
+    }
+    return boundedJSON(response);
+  };
+  if (def.chart) {
+    // Resolution identifiers are defined by the provider for each chart.
+    const options = await send({ path: `/charts/${def.chart}/options` });
+    c.resolution = options.resolutions?.find((r) =>
+      /^month/i.test(r.display_name),
+    )?.id;
+    if (typeof c.resolution !== "string") throw Error("No monthly data");
+  }
+  const spec = def.request(c);
+  const result = def.parse(await send(spec), c);
+  if (def.required && !def.required(result.rows)) {
+    const error = Error("No activity returned for this period.");
+    error.shown = true;
+    throw error;
+  }
+  return def.steps ? { ...result, steps: c.map.funnel } : result;
+}
+
+// Runs one job until the signal's budget is close. Each section leaves the
+// queue before its request, so a restart never repeats a billable query.
+export async function syncDueDetails(
+  db,
+  key,
+  signal,
+  request = fetch,
+  now = Date.now(),
+  budget = 20000,
+) {
+  if (signal.aborted || !configured(key)) return false;
+  const ready = `JOIN provider_accounts a ON a.id=j.account JOIN provider_resources r ON r.account=j.account AND r.resource=j.resource
+ WHERE a.query_after<=? AND a.blocked_until<=? AND a.claim IS NULL AND a.error IS NULL AND r.available=1`;
+  transaction(db, () => {
+    db.prepare(
+      "UPDATE detail_jobs SET finished=?,note='Stopped after 24 hours without access' WHERE finished IS NULL AND created<?",
+    ).run(now, now - day);
+    const due = db
+      .prepare(
+        `SELECT j.*,a.provider FROM detail_schedules j ${ready} AND j.due<=? AND j.expires>? ORDER BY j.due LIMIT 1`,
+      )
+      .get(now, now, now, now);
+    if (!due) return;
+    db.prepare(
+      "UPDATE detail_schedules SET due=? WHERE account=? AND scope=? AND resource=?",
+    ).run(now + due.days * day, due.account, due.scope, due.resource);
+    const current = new Date(now).toISOString().slice(0, 7);
+    // The first three days close the previous month after late data arrives.
+    enqueue(
+      db,
+      due,
+      now < monthStart(current) + 3 * day ? shiftMonth(current, -1) : current,
+      now,
+    );
+  });
+  const job = db
+    .prepare(
+      `SELECT j.*,a.revision FROM detail_jobs j ${ready} AND j.finished IS NULL ORDER BY j.created,j.id LIMIT 1`,
+    )
+    .get(now, now);
+  if (!job) return false;
+  const began = Date.now();
+  const open = () =>
+    db
+      .prepare(
+        `SELECT a.*,r.resource,r.name,j.pending FROM detail_jobs j JOIN provider_accounts a ON a.id=j.account
+ JOIN provider_resources r ON r.account=j.account AND r.resource=j.resource WHERE j.id=? AND j.finished IS NULL AND a.revision=? AND r.available=1`,
+      )
+      .get(job.id, job.revision);
+  for (;;) {
+    const row = open();
+    if (!row || signal.aborted || Date.now() - began > budget) return true;
+    const [kind, ...rest] = JSON.parse(row.pending);
+    if (!kind) {
+      db.prepare("UPDATE detail_jobs SET finished=? WHERE id=?").run(
+        now,
+        job.id,
+      );
+      return true;
+    }
+    db.prepare("UPDATE detail_jobs SET pending=? WHERE id=?").run(
+      JSON.stringify(rest),
+      job.id,
+    );
+    let result,
+      failure = null;
+    try {
+      result = await fetchSection(
+        db,
+        key,
+        job,
+        row,
+        kind,
+        request,
+        now,
+        signal,
+      );
+      if (!result) continue;
+    } catch (e) {
+      if (e[limited]) {
+        // A refused request was not run, so this section can wait its turn.
+        db.prepare("UPDATE detail_jobs SET pending=? WHERE id=?").run(
+          JSON.stringify([kind, ...rest]),
+          job.id,
+        );
+        db.prepare(
+          "UPDATE provider_accounts SET query_after=MAX(query_after,?) WHERE id=?",
+        ).run(e[limited], job.account);
+        return true;
+      }
+      failure = e.shown ? e.message : "The provider returned no usable report.";
+    }
+    if (!open()) return true;
+    saveSection(db, job, kind, result, failure, now);
+  }
+}
+function saveSection(db, job, kind, result, failure, now) {
+  const def =
+    sections[
+      db
+        .prepare("SELECT provider FROM provider_accounts WHERE id=?")
+        .get(job.account).provider
+    ][kind];
+  const key = [job.account, job.scope, job.resource, kind, job.month];
+  transaction(db, () => {
+    const before = db
+      .prepare(
+        "SELECT data FROM provider_details WHERE account=? AND scope=? AND resource=? AND kind=? AND month=?",
+      )
+      .get(...key);
+    if (
+      result &&
+      !result.rows.length &&
+      !def.mayEmpty &&
+      before?.data &&
+      JSON.parse(before.data).rows.length
+    ) {
+      failure = "The provider returned nothing. The previous report is kept.";
+      result = undefined;
+    }
+    db.prepare(
+      `INSERT INTO provider_details VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(account,scope,resource,kind,month) DO UPDATE SET
+ attempt=excluded.attempt,error=excluded.error,synced=COALESCE(excluded.synced,synced),data=COALESCE(excluded.data,data)`,
+    ).run(
+      ...key,
+      now,
+      result ? now : null,
+      failure,
+      result ? JSON.stringify(result) : null,
+    );
+    db.prepare(
+      `UPDATE detail_jobs SET ${result ? "saved=saved+1" : "failed=failed+1"} WHERE id=?`,
+    ).run(job.id);
+  });
+}
+export function details(db, source, month) {
+  const rows = db
+    .prepare(
+      "SELECT * FROM provider_details WHERE account=? AND scope=? AND resource=? AND month=?",
+    )
+    .all(source.account, source.scope, source.resource, month);
+  return Object.fromEntries(
+    rows.map((r) => [r.kind, { ...r, data: r.data && JSON.parse(r.data) }]),
+  );
+}
+export const detailHistory = (db, scope) =>
+  db
+    .prepare(
+      `SELECT j.*,a.provider,r.name FROM detail_jobs j JOIN provider_accounts a ON a.id=j.account JOIN provider_resources r ON r.account=j.account AND r.resource=j.resource WHERE j.scope=? ORDER BY j.created DESC LIMIT 20`,
+    )
+    .all(scope);
+export const detailSchedules = (db, scope) =>
+  db.prepare("SELECT * FROM detail_schedules WHERE scope=?").all(scope);

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { csvDate, parseCSV, transaction } from "./money.js";
 import { notify } from "./notifications.js";
 const text = (v, max) => typeof v === "string" && v.length <= max;
 function alert(db, row) {
@@ -124,4 +125,84 @@ export function addFeedbackNote(db, v) {
     v.body,
     new Date().toISOString(),
   );
+}
+
+// Reviewer names are not requested and extra columns are never read.
+export function importReviews(db, v) {
+  const rows = parseCSV(v.csv, ["id", "date", "rating", "title", "body"]);
+  if (!text(v.source, 64) || !v.source.trim()) throw Error("Name the source");
+  const source = v.source.trim();
+  let added = 0;
+  transaction(db, () => {
+    rows.forEach((r, i) => {
+      try {
+        const rating = Number(r.rating);
+        if (!r.id || r.id.length > 160) throw Error("Missing review id");
+        if (![1, 2, 3, 4, 5].includes(rating))
+          throw Error("Rating must be 1 to 5");
+        const created = csvDate(r.date) + "T00:00:00.000Z";
+        const key = JSON.stringify([v.product, source, r.id]);
+        const id = "import-" + createHash("sha256").update(key).digest("hex");
+        if (db.prepare("SELECT 1 FROM feedback WHERE id=?").get(id)) return;
+        insertFeedback(
+          db,
+          {
+            product: v.product,
+            type: "review",
+            title: (r.title || r.body).slice(0, 200),
+            body: r.body || r.title,
+            priority: "normal",
+            source: source + " · " + r.id,
+          },
+          id,
+        );
+        db.prepare("UPDATE feedback SET created=? WHERE id=?").run(created, id);
+        db.prepare("INSERT INTO feedback_details VALUES (?,?,?)").run(
+          id,
+          rating,
+          (r.version || "").slice(0, 60) || null,
+        );
+        added++;
+      } catch (e) {
+        throw Error("Row " + (i + 2) + ": " + e.message, { cause: e });
+      }
+    });
+  });
+  return {
+    message: added + " imported · " + (rows.length - added) + " already saved",
+  };
+}
+const common = new Set(
+  "a an and are as at be but by can could do does for from get had has have i if in is it its just like me my no not of on or so that the then there they this to too very was we when will with would you your app".split(
+    " ",
+  ),
+);
+// Counts each phrase once per item, so one long message cannot create a trend.
+export function recurringTerms(rows) {
+  const found = new Map();
+  for (const row of rows) {
+    const words = (row.title + " . " + row.body)
+      .toLowerCase()
+      .match(/[\p{L}\p{N}']+|[.!?;,\n]/gu);
+    const phrases = new Set();
+    for (let i = 1; i < (words?.length ?? 0); i++) {
+      const pair = [words[i - 1], words[i]];
+      if (pair.every((w) => w.length > 2 && !common.has(w)))
+        phrases.add(pair.join(" "));
+    }
+    for (const p of phrases) {
+      if (!found.has(p)) found.set(p, []);
+      found.get(p).push(row);
+    }
+  }
+  return [...found]
+    .filter(([, items]) => items.length >= 3)
+    .sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1))
+    .slice(0, 20)
+    .map(([phrase, items]) => [
+      phrase,
+      items.length,
+      items.filter((r) => r.status !== "resolved").length,
+      items[0].title,
+    ]);
 }

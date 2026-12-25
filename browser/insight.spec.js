@@ -80,3 +80,56 @@ test("owner records, imports, reviews and exports financial results", async ({
   }
   expect(errors).toEqual([]);
 });
+
+test("product intelligence explains missing sources and saves event names", async ({
+  page,
+}) => {
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.goto("/#page=Intelligence&section=User+behavior&product=votic");
+  await page.click("#login");
+  const panel = page.locator("[data-insight]:visible");
+  await panel.getByText("How this is calculated").click();
+  await expect(
+    panel.getByText(/No analytics source is assigned/),
+  ).toBeVisible();
+  await panel.getByText("Set event names").click();
+  await panel.getByLabel(/Funnel steps/).fill("Sign up = signed_up");
+  await panel.getByRole("button", { name: "Save event names" }).click();
+  await expect(panel.getByRole("alert")).toHaveText(
+    "A funnel needs at least two steps",
+  );
+  await panel
+    .getByLabel(/Funnel steps/)
+    .fill("Sign up = signed_up\nPaid = purchase");
+  await panel.getByRole("button", { name: "Save event names" }).click();
+  await expect(
+    panel.getByRole("row", { name: /Paid purchase Funnel/ }),
+  ).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [pageName, tab] of [
+      ["Intelligence", "Product comparison"],
+      ["Intelligence", "Application health"],
+      ["Intelligence", "Customer feedback"],
+      ["Products", "Development"],
+      ["Products", "Analytics"],
+      ["Products", "Feedback"],
+    ]) {
+      await page.evaluate(
+        (h) => (location.hash = h),
+        "page=" + pageName + "&section=" + tab + "&product=votic",
+      );
+      await expect(panel.getByText("How this is calculated")).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        tab + width,
+      ).toBeTruthy();
+      const { violations } = await new AxeBuilder({ page })
+        .include("[data-insight]:not([hidden])")
+        .analyze();
+      expect(violations.map((v) => [tab, v.id, v.nodes[0].target])).toEqual([]);
+    }
+  }
+});
