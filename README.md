@@ -266,3 +266,7 @@ See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) 
 ## Product intelligence
 
 [Product intelligence](PRODUCT.md) covers detailed provider reports, event names, releases, health signals and review imports.
+
+## Marketing measurement
+
+[Marketing measurement](MARKETING.md) defines tracked links, campaign costs and attributed, estimated and unattributed revenue.

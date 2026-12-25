@@ -8,6 +8,7 @@ import {
   products,
   title,
 } from "./view-kit.js";
+import { marketingActions, marketingView } from "./marketing-views.js";
 import {
   behaviorView,
   connectionForms,
@@ -936,6 +937,7 @@ export const views = {
   health: healthView,
   releases: releasesView,
   comparison: comparisonView,
+  marketing: marketingView,
 };
 export function readView(db, query, now = Date.now()) {
   const name = query.get("name"),
@@ -975,4 +977,5 @@ export const actions = {
   "bank-import": importBank,
   "bank-resolve": resolveLine,
   ...productActions,
+  ...marketingActions,
 };

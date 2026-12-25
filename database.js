@@ -123,6 +123,10 @@ CREATE TABLE detail_jobs(id TEXT PRIMARY KEY,account TEXT NOT NULL,scope TEXT NO
 CREATE UNIQUE INDEX detail_job_open ON detail_jobs(account,scope,resource) WHERE finished IS NULL;
 CREATE TABLE detail_schedules(account TEXT NOT NULL,scope TEXT NOT NULL,resource TEXT NOT NULL,days INTEGER NOT NULL CHECK(days IN (1,7)),due INTEGER NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(account,scope,resource),FOREIGN KEY(account,scope,resource) REFERENCES provider_mappings(account,scope,resource) ON DELETE CASCADE);
 CREATE TABLE feedback_details(feedback TEXT PRIMARY KEY REFERENCES feedback(id) ON DELETE CASCADE,rating INTEGER CHECK(rating BETWEEN 1 AND 5),version TEXT);`,
+    `CREATE TABLE campaign_tracking(campaign TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,product TEXT NOT NULL REFERENCES products(id),utm TEXT NOT NULL,UNIQUE(product,utm));
+CREATE TABLE campaign_links(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,url TEXT NOT NULL,source TEXT NOT NULL,medium TEXT NOT NULL,content TEXT,created TEXT NOT NULL);
+CREATE TABLE ad_reports(campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,channel TEXT NOT NULL,date TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents>=0),impressions INTEGER,clicks INTEGER,conversions INTEGER,PRIMARY KEY(campaign,channel,date));
+CREATE TABLE campaign_reviews(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,result TEXT NOT NULL,next TEXT NOT NULL,created TEXT NOT NULL);`,
   ];
   migrations.forEach((sql, i) => {
     if (
