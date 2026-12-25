@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
-import { createFeedback } from "../feedback.js";
+import { sectionBlocks } from "../behavior-blocks.js";
+import { createFeedback, phrasesOf, recurringTerms } from "../feedback.js";
 import { sourceStatus } from "../report-status.js";
 import { trackedLink } from "../public/links.js";
 import { readView } from "../views.js";
@@ -168,4 +169,65 @@ test("health lists every area and never calls missing data healthy", () => {
       a.name,
     );
   db.close();
+});
+
+test("lists without history do not keep a finished month open", () => {
+  const db = setup();
+  save(db, "usage", { m: "2026-02", synced: Date.parse("2026-03-05") });
+  save(db, "flags", { m: "2026-02", synced: Date.parse("2026-02-20") });
+  // The funnel was removed, so its old section is never read again.
+  save(db, "funnel", { m: "2026-02", synced: Date.parse("2026-02-20") });
+  assert.equal(status(db, "2026-02"), "Final");
+  db.close();
+});
+test("daily charts are in date order and leave gaps", () => {
+  const table = { columns: [], rows: [] };
+  const [people] = sectionBlocks(
+    "googleAnalytics",
+    "daily",
+    {
+      data: {
+        rows: [
+          ["2026-03-04", 7, 1, 9, 1],
+          ["2026-03-01", 5, 1, 6, 1],
+        ],
+      },
+    },
+    table,
+    "",
+    { funnel: [] },
+  );
+  assert.deepEqual(people.labels, [
+    "2026-03-01",
+    "2026-03-02",
+    "2026-03-03",
+    "2026-03-04",
+  ]);
+  assert.deepEqual(people.series[0].values, [5, null, null, 7]);
+});
+test("acquisition names the referrer and drops conversions for another goal", () => {
+  const rows = [
+    ["Not provided", "Not provided", "Not provided", "www.google.com", 10, 4],
+    ["Not provided", "Not provided", "Not provided", "Not provided", 5, 1],
+  ];
+  const read = (goal) =>
+    sectionBlocks("posthog", "acquisition", { data: { rows, goal } }, {}, "", {
+      funnel: ["start", "paid"],
+    })[0].rows;
+  assert.deepEqual(read("paid"), [
+    ["www.google.com", 10, "4 converted · 40.0%"],
+    ["Direct or unknown", 5, "1 converted · 20.0%"],
+  ]);
+  assert.equal(read("start")[0][2], "");
+});
+test("a topic finds the items it counted, however the words were joined", () => {
+  const rows = ["Dark-mode please", "dark  mode", "Dark mode!"].map(
+    (title) => ({
+      title,
+      body: "",
+      status: "open",
+    }),
+  );
+  assert.equal(recurringTerms(rows)[0][1], 3);
+  assert.ok(rows.every((r) => phrasesOf(r).has("dark mode")));
 });

@@ -1,5 +1,7 @@
 import { monthEnd } from "./money.js";
-import { details, sourceKey, sources } from "./provider-details.js";
+import { denied, freshness } from "./public/freshness.js";
+import { sections } from "./detail-sections.js";
+import { details, eventMap, sourceKey, sources } from "./provider-details.js";
 import { day, field } from "./view-kit.js";
 
 const length = 86400000;
@@ -10,17 +12,22 @@ export const providerNames = {
   googleSearch: "Search Console",
   revenuecat: "RevenueCat",
 };
-const denied = /permission|access|reconnect|denied|expired/i;
 
 // One status for each connected source, taken only from saved records. The
 // first rule that applies is the most useful thing to know.
-function statusOf({ source, account, job, schedule, saved, month, now }) {
-  const rows = Object.values(saved);
+function statusOf({ source, account, job, schedule, saved, map, month, now }) {
+  const end = monthEnd(month);
+  // Lists without history are read only while the month runs, and sections
+  // nobody asks for any more are never read again.
+  const rows = Object.entries(saved)
+    .filter(([kind]) => {
+      const { current, needs } = sections[source.provider][kind];
+      return !(current && now >= end) && (!needs || needs({ map }));
+    })
+    .map(([, r]) => r);
   const good = rows.filter((r) => r.data),
     failed = rows.filter((r) => r.error);
   const synced = Math.max(0, ...good.map((r) => r.synced ?? 0)) || null;
-  // Late data arrives for about three days after a month ends.
-  const settled = monthEnd(month) + 3 * length;
   const oldest = Math.min(...good.map((r) => r.synced ?? 0));
   const kept = good.length ? " The last good report is still shown." : "";
   const is = (text, tone, reason, action) => ({
@@ -38,7 +45,7 @@ function statusOf({ source, account, job, schedule, saved, month, now }) {
     );
   if (source.account_error)
     return is(
-      denied.test(source.account_error) ? "Missing permission" : "Failed",
+      denied(source.account_error) ? "Missing permission" : "Failed",
       "bad",
       source.account_error + kept,
       "integrations",
@@ -55,19 +62,17 @@ function statusOf({ source, account, job, schedule, saved, month, now }) {
     );
   if (failed.length && !good.length)
     return is(
-      failed.every((r) => denied.test(r.error))
-        ? "Missing permission"
-        : "Failed",
+      failed.every((r) => denied(r.error)) ? "Missing permission" : "Failed",
       "bad",
       failed[0].error,
-      failed.every((r) => denied.test(r.error)) ? "integrations" : "refresh",
+      failed.every((r) => denied(r.error)) ? "integrations" : "refresh",
     );
   if (failed.length)
     return is(
       "Partial",
       "warn",
       `${failed.length} of ${rows.length} reports could not be read.${kept}`,
-      failed.some((r) => denied.test(r.error)) ? "integrations" : "refresh",
+      failed.some((r) => denied(r.error)) ? "integrations" : "refresh",
     );
   if (!good.length)
     return is(
@@ -76,37 +81,7 @@ function statusOf({ source, account, job, schedule, saved, month, now }) {
       "Nothing is saved for this month yet.",
       "refresh",
     );
-  if (oldest >= settled)
-    return is("Final", "good", "Read after the month's data was complete.");
-  if (now >= settled)
-    return is(
-      "Not final",
-      "warn",
-      "Read before the month's last data arrived.",
-      "refresh",
-    );
-  if (schedule && schedule.expires <= now)
-    return is(
-      "Approval expired",
-      "warn",
-      "Automatic refresh stopped when its 30 days ended.",
-      "schedule",
-    );
-  if (schedule && schedule.due < now - length)
-    return is(
-      "Delayed",
-      "warn",
-      "The automatic refresh is more than a day late.",
-      "refresh",
-    );
-  if (!schedule && synced < now - 7 * length)
-    return is(
-      "Out of date",
-      "warn",
-      "Last read more than a week ago, and no automatic refresh is set.",
-      "schedule",
-    );
-  return is("Up to date", "good", "");
+  return is(...freshness({ synced: oldest, end, schedule, now }));
 }
 export function sourceStatus(db, product, month, providers, now) {
   return sources(db, product)
@@ -132,6 +107,7 @@ export function sourceStatus(db, product, month, providers, now) {
         job,
         schedule,
         saved,
+        map: eventMap(db, product),
         month,
         now,
       });

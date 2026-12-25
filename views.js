@@ -1688,41 +1688,44 @@ function observedSubscriptions(db, { month, product, now }) {
 
 // RevenueCat's own chart values, drawn as it reports them.
 function providerCharts(db, product, month) {
-  const source = sources(db, product).find((s) => s.provider === "revenuecat");
-  if (!source) return [];
-  const saved = details(db, source, month);
-  return Object.entries(saved).flatMap(([kind, row]) => {
-    const rows = row.data?.rows;
-    if (kind === "overview" || !rows?.length) return [];
-    const labels = [...new Set(rows.map((r) => r[0]))].sort();
-    // One axis holds one unit, so each measure is its own chart.
-    return [...new Set(rows.map((r) => r[1]))].slice(0, 2).map((name) => {
-      const own = rows.filter((r) => r[1] === name);
-      const money = own[0][3] === "$",
-        rate = own[0][3] === "%";
-      return {
-        type: "trend",
-        half: true,
-        title: "RevenueCat · " + name,
-        note:
-          "Calculated by RevenueCat." +
-          (own.some((r) => r[4] === "Incomplete")
-            ? " The last month is not complete."
-            : ""),
-        labels,
-        series: [
-          {
-            name,
-            values: labels.map((m) => {
-              const v = own.find((r) => r[0] === m)?.[2] ?? null;
-              return v === null ? null : money ? v * 100 : rate ? v / 100 : v;
-            }),
-          },
-        ],
-        unit: money ? "usd" : rate ? "pct" : "n",
-      };
-    });
-  });
+  const projects = sources(db, product).filter(
+    (s) => s.provider === "revenuecat",
+  );
+  return projects.flatMap((source) =>
+    Object.entries(details(db, source, month)).flatMap(([kind, row]) => {
+      const rows = row.data?.rows;
+      if (kind === "overview" || !rows?.length) return [];
+      const labels = [...new Set(rows.map((r) => r[0]))].sort();
+      // One axis holds one unit, so each measure is its own chart.
+      return [...new Set(rows.map((r) => r[1]))].map((name) => {
+        const own = rows.filter((r) => r[1] === name);
+        const money = own[0][3] === "$",
+          rate = own[0][3] === "%";
+        return {
+          type: "trend",
+          half: true,
+          title:
+            (projects.length > 1 ? source.name : "RevenueCat") + " · " + name,
+          note:
+            "Calculated by RevenueCat." +
+            (own.some((r) => r[4] === "Incomplete")
+              ? " The last month is not complete."
+              : ""),
+          labels,
+          series: [
+            {
+              name,
+              values: labels.map((m) => {
+                const v = own.find((r) => r[0] === m)?.[2] ?? null;
+                return v === null ? null : money ? v * 100 : rate ? v / 100 : v;
+              }),
+            },
+          ],
+          unit: money ? "usd" : rate ? "pct" : "n",
+        };
+      });
+    }),
+  );
 }
 // Observed events and RevenueCat's own charts are separate accounts of the same
 // subscriptions, so they are shown side by side and never combined.

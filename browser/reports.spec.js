@@ -362,7 +362,7 @@ test("a topic opens the feedback behind it", async ({ page }) => {
     .first();
   const count = (await topic.textContent()).match(/(\d+) items/)[1];
   await topic.getByRole("button", { name: "Show items" }).click();
-  await expect(panel.getByLabel("Search feedback")).not.toHaveValue("");
+  await expect(panel.locator('select[name="topic"]')).not.toHaveValue("");
   const found = Number(
     (
       await panel.getByRole("heading", { name: / items?$/ }).textContent()

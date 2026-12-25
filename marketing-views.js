@@ -12,18 +12,31 @@ import { sourceBlock, sourceForms, sourceStatus } from "./report-status.js";
 import { field, file, nameOf, products, title, usdText } from "./view-kit.js";
 
 // Three kinds of evidence that must never read as one.
-const evidence = (r) => ({
-  type: "split",
-  half: true,
-  title: "What is known about revenue",
-  parts: [
+const evidence = (r) => {
+  const parts = [
     ["Confirmed by records", r.direct, "Entries that name a campaign", "done"],
     ["Estimated", r.estimated, "A share of first payments, not proof", "s1"],
     ["No campaign evidence", r.unattributed, "", "rest"],
-  ],
-  unit: "usd",
-  empty: "No revenue is recorded for this month.",
-});
+  ];
+  const known = parts.filter((p) => p[1] !== null);
+  const base = {
+    half: true,
+    title: "What is known about revenue",
+    unit: "usd",
+    empty: "No revenue is recorded for this month.",
+  };
+  // Refunds can take a campaign below zero, and a share of a whole cannot be.
+  return known.some((p) => p[1] < 0) ||
+    (known.some((p) => p[0] === "Confirmed by records") &&
+      known.every((p) => !p[1]))
+    ? {
+        ...base,
+        type: "bars",
+        note: "Refunds that name a campaign are subtracted.",
+        rows: parts.map(([name, n, note]) => [name, n, note]),
+      }
+    : { ...base, type: "split", parts };
+};
 const providers = ["posthog", "posthogEU", "googleAnalytics"];
 const groups = ["Overview", "Campaigns", "Channels", "Tracked links"];
 export function marketingView(db, { month, product, now }) {
@@ -151,6 +164,15 @@ export function marketingView(db, { month, product, now }) {
     Estimated: ["Estimated", "warn"],
     Unavailable: ["No evidence yet", "neutral"],
   };
+  // A budget covers the whole campaign, so its cost must as well.
+  const lifetime = new Map(
+    db
+      .prepare(
+        "SELECT d.campaign,sum(e.cents) cents FROM entries e JOIN entry_details d ON d.entry=e.id WHERE e.product=? AND e.kind='expense' AND d.category='marketing' AND d.campaign IS NOT NULL GROUP BY 1",
+      )
+      .all(product)
+      .map((x) => [x.campaign, x.cents]),
+  );
   const measured = channels.filter((c) => c.people !== null);
   return {
     groups,
@@ -191,10 +213,11 @@ export function marketingView(db, { month, product, now }) {
             basis: basis[c.basis],
             cost: c.spend || null,
             revenue: c.revenue,
-            budget: c.spend ? c.budget : null,
+            spent: lifetime.get(c.id) ?? 0,
+            budget: c.budget,
             budgetText:
               c.budget &&
-              `${usdText(c.spend)} spent of a ${usdText(c.budget)} budget`,
+              `${usdText(lifetime.get(c.id) ?? 0)} spent in total of a ${usdText(c.budget)} budget`,
             facts: [
               ["People", c.people, "n"],
               [

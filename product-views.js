@@ -15,7 +15,7 @@ import {
   sourceForms,
   sourceStatus,
 } from "./report-status.js";
-import { noText, recurringTerms } from "./feedback.js";
+import { noText, phrasesOf, recurringTerms } from "./feedback.js";
 import {
   earliest,
   latest,
@@ -287,7 +287,10 @@ export function behaviorView(db, { month, product, now }) {
       note: "The share of monthly active people who used each feature.",
       rows: features.toSorted((a, b) => (b[1] ?? -1) - (a[1] ?? -1)),
       unit: "pct",
-      empty: "None of these events were observed this month.",
+      empty:
+        events && u
+          ? "None of these events were observed this month."
+          : "Refresh the analytics source to see how many people use each feature.",
     },
     product && {
       type: "list",
@@ -855,11 +858,17 @@ export function feedbackView(db, { month, product, query, now }) {
     version = pick("version", versions),
     type = pick("type", ["bug", "feature", "support", "review"]),
     state = pick("state", ["open", "resolved"]);
+  const topics = recurringTerms(recent.filter((r) => r.body !== noText));
+  const topic = pick(
+    "topic",
+    topics.map(([phrase]) => phrase),
+  );
   const matching = rows
     .filter(
       (r) =>
         (!q ||
           (r.title + "\n" + r.body).toLowerCase().includes(q.toLowerCase())) &&
+        (!topic || phrasesOf(r).has(topic)) &&
         (!stars ||
           (stars === "none" ? !r.rating : r.rating === Number(stars))) &&
         (!version || (r.rating && (r.version || "Not provided") === version)) &&
@@ -868,7 +877,6 @@ export function feedbackView(db, { month, product, query, now }) {
     )
     .sort((a, b) => (a.created < b.created ? 1 : -1));
   const page = pageOf(query, "items", matching.length, 20);
-  const topics = recurringTerms(recent.filter((r) => r.body !== noText));
   const year = Array.from({ length: 12 }, (_, i) => shiftMonth(month, i - 11));
   const first = rows.map((r) => r.created.slice(0, 7)).sort()[0];
   const perMonth = (match) =>
@@ -894,6 +902,14 @@ export function feedbackView(db, { month, product, query, now }) {
           maxlength: 100,
           value: q,
         }),
+        topics.length &&
+          field("topic", "Topic", "select", {
+            options: [
+              any("All topics"),
+              ...topics.map(([phrase]) => [phrase, title(phrase)]),
+            ],
+            value: topic,
+          }),
         field("type", "Type", "select", {
           options: [
             any("All types"),
@@ -924,7 +940,7 @@ export function feedbackView(db, { month, product, query, now }) {
           ],
           value: state,
         }),
-      ],
+      ].filter(Boolean),
     },
     visuals: [
       {
@@ -991,7 +1007,20 @@ export function feedbackView(db, { month, product, query, now }) {
           name: title(phrase),
           detail: `${n} items, ${open} open. For example: ${example}`,
           actions: [
-            ["load", { q: phrase, items: 1, part: list }, "Show items"],
+            [
+              "load",
+              {
+                topic: phrase,
+                q: "",
+                type: "",
+                rating: "",
+                version: "",
+                state: "",
+                items: 1,
+                part: list,
+              },
+              "Show items",
+            ],
           ],
         })),
         empty:
@@ -1127,22 +1156,26 @@ function comparison(db, { month, query, now }) {
   const chosen = Object.hasOwn(metrics, query.get("metric") ?? "")
     ? query.get("metric")
     : "monthly_revenue";
+  // Part of a month always looks like a fall beside a whole one.
+  const running = now < monthEnd(month);
   const read = (id, p, m) => measure(db, id, p.id, m, now).value;
   const compare = (id) => ({
     type: "bars",
     half: true,
     title: metrics[id].name,
     rows: all.map((p) => {
-      const now = read(id, p, month),
+      const value = read(id, p, month),
         then = read(id, p, previous);
       return [
         p.name,
-        now,
-        now === null
+        value,
+        value === null
           ? "No records for this month"
-          : then
-            ? `${now >= then ? "Up" : "Down"} ${Math.abs(((now - then) / then) * 100).toFixed(1)}% from the month before`
-            : "No prior comparison",
+          : running && (metrics[id].flow || metrics[id].closes)
+            ? "Month so far"
+            : then
+              ? `${value >= then ? "Up" : "Down"} ${Math.abs(((value - then) / then) * 100).toFixed(1)}% from the month before`
+              : "No prior comparison",
       ];
     }),
     unit: metrics[id].unit,

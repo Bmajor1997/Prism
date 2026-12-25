@@ -45,7 +45,7 @@ export const campaigns = (b) =>
       ? `<ul class="boards">${b.items
           .map(
             (c) =>
-              `<li><div class="board-head"><div><h5>${esc(c.name)}</h5><p>${esc(c.detail)}</p></div>${chip(...c.status)}</div><div class="board-money"><div><small>Cost</small><strong>${esc(show(c.cost, "usd"))}</strong></div><div><small>Revenue</small><strong class="${c.revenue === null ? "na" : ""}">${esc(show(c.revenue, "usd"))}</strong></div>${chip(...c.basis)}</div>${c.budget ? `<div class="goal-bar" role="img" aria-label="${esc(c.budgetText)}">${progress({ kind: "limit", value: ["usd", c.cost], target: ["usd", c.budget] })}</div><small>${esc(c.budgetText)}</small>` : ""}${facts(c.facts)}${buttons(c.actions)}</li>`,
+              `<li><div class="board-head"><div><h5>${esc(c.name)}</h5><p>${esc(c.detail)}</p></div>${chip(...c.status)}</div><div class="board-money"><div><small>Cost</small><strong>${esc(show(c.cost, "usd"))}</strong></div><div><small>Revenue</small><strong class="${c.revenue === null ? "na" : ""}">${esc(show(c.revenue, "usd"))}</strong></div>${chip(...c.basis)}</div>${c.budget ? `<div class="goal-bar" role="img" aria-label="${esc(c.budgetText)}">${progress({ kind: "limit", value: ["usd", c.spent], target: ["usd", c.budget] })}</div><small>${esc(c.budgetText)}</small>` : ""}${facts(c.facts)}${buttons(c.actions)}</li>`,
           )
           .join("")}</ul>`
       : none(b)

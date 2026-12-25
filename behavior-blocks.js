@@ -26,11 +26,12 @@ const plural = (n, word) => n.toLocaleString("en-US") + " " + word;
 function ranked(rows, name, value, note, unknown = "Direct or unknown") {
   const out = new Map();
   for (const r of rows) {
-    const key = r[name] === "Not provided" ? unknown : r[name];
-    const row = out.get(key) ?? { n: 0, rows: [] };
+    const key = typeof name === "function" ? name(r) : r[name];
+    const shown = key === "Not provided" ? unknown : key;
+    const row = out.get(shown) ?? { n: 0, rows: [] };
     row.n += r[value];
     row.rows.push(r);
-    out.set(key, row);
+    out.set(shown, row);
   }
   return [...out]
     .sort((a, b) => b[1].n - a[1].n)
@@ -88,11 +89,26 @@ export function sectionBlocks(provider, kind, row, table, suffix, map) {
         : at(sections[provider][kind].columns[1][0]);
     const other = provider === "googleSearch" ? 2 : at("Sessions");
     const names = sections[provider][kind].columns;
+    const found = new Map(rows.map((r) => [r[0], r]));
+    const dates = [...found.keys()].sort();
+    // Providers do not promise an order, and a day without rows is a gap.
+    const labels = [];
+    for (
+      let at = Date.parse(dates[0]);
+      at <= Date.parse(dates.at(-1));
+      at += 86400000
+    )
+      labels.push(new Date(at).toISOString().slice(0, 10));
     const draw = (i, title) => ({
       ...base(title),
       type: "trend",
-      labels: rows.map((r) => r[0]),
-      series: [{ name: names[i][0], values: rows.map((r) => r[i]) }],
+      labels,
+      series: [
+        {
+          name: names[i][0],
+          values: labels.map((d) => found.get(d)?.[i] ?? null),
+        },
+      ],
       unit: "n",
     });
     return provider === "googleSearch"
@@ -130,23 +146,22 @@ export function sectionBlocks(provider, kind, row, table, suffix, map) {
       ? ""
       : `${plural(c, label === "Key events" ? "key events" : "converted")}${label === "Key events" ? "" : " · " + share(c, n)}`;
   };
+  // Conversions counted for another last step say nothing about this one.
+  const reached =
+    row.data.goal === undefined || row.data.goal === (map.funnel.at(-1) ?? null)
+      ? converted("Converted people")
+      : null;
   if (kind === "acquisition")
     return [
       list(
         "Where people first came from",
-        0,
+        // A visit without a campaign tag is named by the site it came from.
+        (r) => (r[0] === "Not provided" ? r[3] : r[0]),
         4,
-        converted("Converted people"),
+        reached,
         "Each person counts once, for the first visit PostHog recorded.",
       ),
-      list(
-        "First-visit campaigns",
-        2,
-        4,
-        converted("Converted people"),
-        "",
-        "No campaign named",
-      ),
+      list("First-visit campaigns", 2, 4, reached, "", "No campaign named"),
     ];
   if (kind === "channels")
     return [list("Channels", 0, 1, converted("Key events"))];
