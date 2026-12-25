@@ -213,24 +213,14 @@ export function publishingView(db, { product, publishing, base }) {
     return [...groups.values()];
   };
   const kinds = Object.keys(platforms).filter((k) => byPlatform(k).length);
-  // The mark stays until the platform confirms a post that more people can see,
-  // or until access is given again, perhaps with an approved application.
-  const restricted = ({ id, created }) => {
-    for (const p of db
+  // A fact with its date. Prism cannot read what a platform allows today.
+  const limited = (account) => {
+    const last = db
       .prepare(
-        "SELECT status,note,settings FROM publications WHERE account=? AND finished>=? AND status IN ('published','failed') ORDER BY finished DESC",
+        "SELECT max(finished) at FROM publications WHERE account=? AND (note LIKE 'YouTube set this video%' OR note LIKE 'TikTok does not allow%')",
       )
-      .all(id, Date.parse(created))) {
-      if (/^(YouTube set this video|TikTok does not allow)/.test(p.note))
-        return p.note;
-      if (
-        p.status === "published" &&
-        p.note !== ownerNote &&
-        !["private", "SELF_ONLY"].includes(JSON.parse(p.settings).privacy)
-      )
-        return null;
-    }
-    return null;
+      .get(account).at;
+    return last ? new Date(last).toISOString() : null;
   };
   return {
     groups: [queue, history, places],
@@ -308,16 +298,13 @@ export function publishingView(db, { product, publishing, base }) {
             ].join(" · "),
             status: a.error
               ? ["Reconnect needed", "bad"]
-              : restricted(a)
-                ? ["Private only", "warn"]
-                : ["Connected", "good"],
-            reason: a.error
-              ? a.error
-              : restricted(a)
-                ? restricted(a)
-                : review[kind],
+              : ["Connected", "good"],
+            reason: a.error ? a.error : review[kind],
             facts: [
               ["Access given", a.created, "date"],
+              ...(limited(a.id)
+                ? [["Last held to private", limited(a.id), "date"]]
+                : []),
               ["Application approval", "Check on the platform"],
               ...shared,
             ],

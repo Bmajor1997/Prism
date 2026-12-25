@@ -565,9 +565,14 @@ test("closing the dialog before the upload sends no video", async ({
     .getByRole("button", { name: "Publish an approved video" })
     .click();
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator("form")).not.toHaveAttribute("aria-busy");
   const answered = page.waitForResponse("**/api/action/publish-check");
   release();
   await answered;
   await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
   expect(uploads).toBe(0);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  // The new attempt works like any other.
+  await dialog.getByRole("button", { name: "Schedule publication" }).click();
+  await expect.poll(() => uploads).toBe(1);
 });

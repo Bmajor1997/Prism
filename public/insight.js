@@ -446,9 +446,16 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           // Closing ends this attempt, even if the form is opened again.
           const dialog = form.closest("dialog"),
             attempt = new AbortController();
-          dialog.addEventListener("close", () => attempt.abort(), {
-            signal: attempt.signal,
-          });
+          dialog.addEventListener(
+            "close",
+            () => {
+              // What was already sent cannot be taken back.
+              if (form.dataset.sent) return;
+              attempt.abort();
+              form.removeAttribute("aria-busy");
+            },
+            { signal: attempt.signal },
+          );
           const stopped = () => attempt.signal.aborted || !dialog.open;
           try {
             // An import saves exactly what was checked.
@@ -489,16 +496,20 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               status(saved.message || "Changes saved");
             }
           } catch (e) {
+            if (attempt.signal.aborted) return;
             const alert = document.createElement("p");
             alert.setAttribute("role", "alert");
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
           } finally {
-            attempt.abort();
-            delete form.dataset.sent;
-            form.querySelector("[data-close]").disabled = false;
-            form.removeAttribute("aria-busy");
+            // A newer attempt may already be using the form.
+            if (!attempt.signal.aborted) {
+              attempt.abort();
+              delete form.dataset.sent;
+              form.querySelector("[data-close]").disabled = false;
+              form.removeAttribute("aria-busy");
+            }
           }
         };
       };

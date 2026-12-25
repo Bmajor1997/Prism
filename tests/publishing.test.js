@@ -769,10 +769,10 @@ test("the dialog offers only accounts that have not received the content", async
   assert.ok(!offered.includes(used.id));
   db.close();
 });
-test("a private-only mark follows the newest result of each account", async (t) => {
+test("a limit a platform reported is shown with its date, not as today's state", async (t) => {
   const { db, schedule } = await connected("youtube", t);
   await schedule();
-  const status = () =>
+  const account = () =>
     readView(
       db,
       new URLSearchParams({
@@ -784,29 +784,15 @@ test("a private-only mark follows the newest result of each account", async (t) 
       { publishing: true, base: "x" },
     )
       .visuals.find((b) => b.type === "sources")
-      .items.find((i) => i.facts[0][0] === "Access given").status[0];
-  db.exec(
-    "UPDATE publications SET status='published',finished=1,note='YouTube set this video to private.';UPDATE social_accounts SET created='1970-01-01T00:00:00.000Z'",
-  );
-  assert.equal(status(), "Private only");
-  const add = (id, at, privacy, note = null) =>
-    db
-      .prepare(
-        "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished,note) SELECT ?1,product,account,content,title,caption,?2,?1,bytes,hash,'published',due,?3,?3,?4 FROM publications LIMIT 1",
-      )
-      .run(id, JSON.stringify({ privacy }), at, note);
-  // A private post and the owner's own record say nothing about the limit.
-  add("private", 2, "private");
-  add("recorded", 3, "public", "Outcome recorded by the owner");
-  assert.equal(status(), "Private only");
-  // Access given again could come with an approved application.
-  const [{ created }] = db.prepare("SELECT created FROM social_accounts").all();
-  db.exec("UPDATE social_accounts SET created='2100-01-01T00:00:00.000Z'");
-  assert.equal(status(), "Connected");
-  db.prepare("UPDATE social_accounts SET created=?").run(created);
-  assert.equal(status(), "Private only");
-  add("public", 4, "public");
-  assert.equal(status(), "Connected");
+      .items.find((i) => i.facts[0][0] === "Access given");
+  const limit = () =>
+    account().facts.find((f) => f[0] === "Last held to private");
+  assert.equal(limit(), undefined);
+  db.prepare(
+    "UPDATE publications SET status='published',finished=?,note='YouTube set this video to private.'",
+  ).run(Date.parse("2026-03-05"));
+  assert.equal(limit()[1], "2026-03-05T00:00:00.000Z");
+  assert.equal(account().status[0], "Connected");
   db.close();
 });
 test("the calendar closes a plan that was published in another month", () => {
