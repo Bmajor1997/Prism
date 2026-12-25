@@ -718,6 +718,9 @@ test("briefings report goals for their own period and one source of fees", () =>
     zone: "UTC",
     include: ["goals"],
   };
+  // The server records goals before it writes briefings.
+  db.exec("UPDATE goals SET checked=0");
+  recordGoals(db, now);
   const { findings, tables } = compose(db, february, now);
   assert.deepEqual(findings.map((f) => f[0]).sort(), [
     "Goal achieved · Each",

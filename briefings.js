@@ -363,9 +363,10 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
             target: saved?.target ?? g.target,
             status: closed && saved ? saved.outcome : e.status,
             value: closed && saved ? saved.value : e.value,
-            news: closed
-              ? span.end <= stop && !(saved?.reached < start)
-              : e.status !== "achieved" || !(saved?.reached < start),
+            // Reached before this period means an earlier briefing said so.
+            news:
+              (!closed || span.end <= stop) &&
+              !(saved?.reached && saved.reached < start),
           },
         ],
       ];

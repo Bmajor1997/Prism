@@ -380,9 +380,10 @@ export function changeGoal(db, v, _context, now = Date.now()) {
       target !== goal.target &&
       now < periodAt(goal, now).end
     )
-      db.prepare("DELETE FROM goal_results WHERE goal=? AND ends=?").run(
+      db.prepare("DELETE FROM goal_results WHERE goal=? AND ends IN (?,?)").run(
         goal.id,
         iso(periodAt(goal, now).end - day),
+        goal.ends,
       );
     db.prepare(
       "UPDATE goals SET name=?,target=?,baseline=?,ends=?,updated=?,checked=0 WHERE id=?",
