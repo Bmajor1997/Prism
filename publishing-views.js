@@ -12,6 +12,7 @@ import {
   resolveUnknown,
   schedulePublication,
   sweepVideos,
+  textMark,
 } from "./publishing.js";
 import { finishSocial, platforms, startSocial } from "./social-oauth.js";
 import { field, nameOf, pageOf, title } from "./view-kit.js";
@@ -248,7 +249,7 @@ export function publishingView(db, { product, publishing, base, query }) {
             "publish-edit",
             {
               id: c.id,
-              updated: c.updated,
+              mark: textMark(c),
               name: c.title,
               body: c.body,
               title: "Edit the " + platforms[c.platform].name + " text",
@@ -550,7 +551,7 @@ export function publishingView(db, { product, publishing, base, query }) {
             fields: [
               hidden,
               { name: "id", type: "hidden", value: "" },
-              { name: "updated", type: "hidden", value: "" },
+              { name: "mark", type: "hidden", value: "" },
               field("name", "Title", "text", { maxlength: 200, wide: true }),
               field("body", "Caption", "textarea", {
                 required: false,

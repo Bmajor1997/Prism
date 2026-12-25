@@ -317,13 +317,16 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const filters = output.querySelector("[data-filters]");
       if (filters) {
         // A new filter starts again at the first page.
-        const apply = () =>
-          // A redraw since then already read this form.
-          filters.isConnected &&
-          open({
-            ...view.filters.reset,
-            ...Object.fromEntries(new FormData(filters)),
-          });
+        let sent = "";
+        const apply = () => {
+          const values = Object.fromEntries(new FormData(filters));
+          sent = JSON.stringify(values);
+          return open({ ...view.filters.reset, ...values });
+        };
+        // Leaving a field comes late, so another filter may have sent its text.
+        const leave = () =>
+          sent !== JSON.stringify(Object.fromEntries(new FormData(filters))) &&
+          apply();
         filters.onsubmit = (e) => {
           e.preventDefault();
           apply();
@@ -340,10 +343,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           if (!typed(e) || e.target.value === e.target.defaultValue) return;
           // A press that ends the search must still reach its button.
           if (pressed)
-            addEventListener("pointerup", () => setTimeout(apply), {
+            addEventListener("pointerup", () => setTimeout(leave), {
               once: true,
             });
-          else setTimeout(apply);
+          else setTimeout(leave);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))
@@ -537,13 +540,15 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
-            // A refused row may be out of date, so closing brings the latest.
+            // The row is out of date, so closing brings the latest.
             const again = { key: panel.dataset.insight, ...used, params };
-            if (!dialog.dataset.plain)
+            if (!dialog.dataset.plain && /has changed/.test(e.message))
               dialog.onclose = () => {
                 if (!output.isConnected) return;
                 returning = again;
-                open();
+                open().finally(() => {
+                  if (returning === again) returning = null;
+                });
               };
           } finally {
             // A newer attempt may already be using the form.

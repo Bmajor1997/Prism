@@ -22,6 +22,7 @@ import {
   resolveUnknown,
   schedulePublication,
   videoFolder,
+  textMark,
 } from "../publishing.js";
 import { finishSocial, startSocial } from "../social-oauth.js";
 import { transitionContent } from "../marketing.js";
@@ -955,12 +956,17 @@ test("a post is prepared for each platform and approved only as it was read", as
   await schedule();
   await assert.rejects(
     async () =>
-      run("publish-edit", { id: "c", name: "Late", body: "", updated: "old" }),
+      run("publish-edit", { id: "c", name: "Late", body: "", mark: "old" }),
     /has changed/,
   );
+  // A change of status alone does not get in the way of an edit.
+  const mark = textMark(
+    db.prepare("SELECT * FROM marketing_content WHERE id='c'").get(),
+  );
+  db.exec("UPDATE marketing_content SET updated='later' WHERE id='c'");
   const same = await run("publish-edit", {
     id: "c",
-    updated: "v1",
+    mark,
     name: "Title",
     body: "Caption",
   });
@@ -968,7 +974,7 @@ test("a post is prepared for each platform and approved only as it was read", as
   assert.equal(row().status, "scheduled");
   await run("publish-edit", {
     id: "c",
-    updated: "v1",
+    mark,
     name: "Title",
     body: "New words",
   });
