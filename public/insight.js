@@ -28,6 +28,62 @@ function download(name, text) {
 const places = new Map();
 // Saving redraws the page, so focus goes back to the button that was used.
 let returning = null;
+// Only this step can be measured: the video on its way to this server.
+function sendVideo(form, file) {
+  const box = document.createElement("div");
+  box.className = "upload";
+  box.innerHTML =
+    '<p role="status">Uploading video to this server</p><progress max="100"></progress><p></p>';
+  const [said, bar, figure] = box.children;
+  form.querySelector("[role=alert]")?.remove();
+  form.querySelector(".dialog-actions").before(box);
+  const dialog = form.closest("dialog");
+  return new Promise((done, fail) => {
+    const request = new XMLHttpRequest();
+    const stop = () => request.abort();
+    dialog.addEventListener("close", stop);
+    const mb = (n) => (n / 1024 ** 2).toFixed(1);
+    request.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      bar.value = (e.loaded / e.total) * 100;
+      figure.textContent = `${Math.floor(bar.value)}% · ${mb(e.loaded)} of ${mb(e.total)} MB. Close this window to stop.`;
+    };
+    // Every byte has left, and the server still has to check the file.
+    request.upload.onload = () => {
+      bar.removeAttribute("value");
+      said.textContent = "Checking the video";
+      figure.textContent = "";
+    };
+    const refuse = (text) => fail(Error(text));
+    request.onerror = () =>
+      refuse("The upload was interrupted. Nothing was published. Try again.");
+    request.onabort = () => refuse("Upload stopped. Nothing was published.");
+    request.onload = () => {
+      let answer = null;
+      try {
+        answer = JSON.parse(request.responseText);
+      } catch {
+        // The status decides below.
+      }
+      if (request.status === 200 && answer?.file) return done(answer);
+      refuse(
+        answer?.error ??
+          (request.status === 429
+            ? "Request limit reached. Wait before retrying."
+            : request.status === 401
+              ? "Session expired. Unlock the workspace again."
+              : "The video could not be saved on this server."),
+      );
+    };
+    request.onloadend = () => {
+      dialog.removeEventListener("close", stop);
+      box.remove();
+    };
+    request.open("POST", "/api/publish-file");
+    request.setRequestHeader("Content-Type", "video/mp4");
+    request.send(file);
+  });
+}
 const numeric = new Set(["usd", "n", "pct", "x", "money", "typed"]);
 
 const bodyRows = (t) =>
@@ -291,7 +347,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         }
       };
       // Files are read here, and a video is stored on this server first.
-      const entered = async (form, spec) => {
+      const entered = async (form, spec, stopped = () => false) => {
         const data = Object.fromEntries(new FormData(form));
         for (const [key, value] of Object.entries(data))
           if (
@@ -302,8 +358,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               throw Error("Choose an MP4 up to 100 MB");
             if (spec.check)
               await api("action/" + spec.check, { ...data, [key]: "" });
-            status("Uploading video to this server…");
-            data[key] = (await api("publish-file", value)).file;
+            // Closing the dialog during that check stops before the upload.
+            if (stopped())
+              throw Error("Upload stopped. Nothing was published.");
+            data[key] = (await sendVideo(form, value)).file;
           } else if (value instanceof File) {
             if (value.size > 250000) throw Error("Choose a file up to 250 KB");
             data[key] = await value.text();
@@ -369,6 +427,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             .writeText(copied.dataset.copy)
             .then(() => status("Link copied"))
             .catch(() => status("Copying is blocked here. Select the address"));
+        const size = e.target.closest("[data-size]");
+        if (size) {
+          const box = size.closest(".proof");
+          box.classList.toggle("is-narrow", size.dataset.size === "narrow");
+          for (const other of box.querySelectorAll("[data-size]"))
+            other.setAttribute("aria-pressed", String(other === size));
+        }
         const b = e.target.closest("[data-act]");
         if (b) launch(b.dataset.act, JSON.parse(b.dataset.preset));
       };
@@ -378,12 +443,27 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           if (form.getAttribute("aria-busy") === "true") return;
           form.setAttribute("aria-busy", "true");
           form.querySelector("[role=alert]")?.remove();
+          // Closing ends this attempt, even if the form is opened again.
+          const dialog = form.closest("dialog"),
+            attempt = new AbortController();
+          dialog.addEventListener(
+            "close",
+            () => {
+              // What was already sent cannot be taken back.
+              if (form.dataset.sent) return;
+              attempt.abort();
+              form.removeAttribute("aria-busy");
+            },
+            { signal: attempt.signal },
+          );
+          const stopped = () => attempt.signal.aborted || !dialog.open;
           try {
             // An import saves exactly what was checked.
             const data =
-              (checked ? checked() : null) ?? (await entered(form, spec));
+              (checked ? checked() : null) ??
+              (await entered(form, spec, stopped));
             // Closing the dialog during an upload stops before anything happens.
-            if (!form.closest("dialog").open) return;
+            if (stopped()) return;
             form.dataset.sent = "true";
             form.querySelector("[data-close]").disabled = true;
             if (spec.view) await open(data, true);
@@ -416,15 +496,20 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               status(saved.message || "Changes saved");
             }
           } catch (e) {
+            if (attempt.signal.aborted) return;
             const alert = document.createElement("p");
             alert.setAttribute("role", "alert");
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
           } finally {
-            delete form.dataset.sent;
-            form.querySelector("[data-close]").disabled = false;
-            form.removeAttribute("aria-busy");
+            // A newer attempt may already be using the form.
+            if (!attempt.signal.aborted) {
+              attempt.abort();
+              delete form.dataset.sent;
+              form.querySelector("[data-close]").disabled = false;
+              form.removeAttribute("aria-busy");
+            }
           }
         };
       };

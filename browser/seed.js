@@ -1,3 +1,4 @@
+import { suppress } from "../email.js";
 // Test-only business. Every value is synthetic, no provider is contacted, and
 // the server never imports this file. Votic has rich provider data, Relish has
 // manual records and Spectra has almost nothing, so gaps are visible too.
@@ -505,6 +506,8 @@ function marketing(db, now, month) {
     ["Behind the recording", "youtube", "scheduled"],
     ["Studio tour", "tiktok", "draft"],
     ["How sharing works", "instagram", "scheduled"],
+    ["A quieter inbox", "instagram", "approved"],
+    ["Search that listens", "youtube", "approved"],
   ].forEach(([title, platform, status], i) =>
     add.run(
       "content" + i,
@@ -757,6 +760,17 @@ function email(db, now) {
       );
     }
   });
+  // The provider's reports also stop later email to these people.
+  for (const r of db
+    .prepare(
+      "SELECT c.*,d.status final FROM audience_contacts c JOIN email_deliveries d ON d.contact=c.id WHERE d.status IN ('bounced','complained')",
+    )
+    .all()) {
+    suppress(db, r.product, r.email, r.final);
+    db.prepare(
+      "UPDATE audience_contacts SET status='unsubscribed' WHERE id=?",
+    ).run(r.id);
+  }
 }
 
 function product(db, now) {

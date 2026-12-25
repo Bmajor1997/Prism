@@ -56,6 +56,8 @@ Every CSV import is a form with `import`, `columns` and `optional`. It becomes a
 
 `sources`, `signals`, `timeline` and `campaigns` live in `public/boards.js`. Use `sources` wherever a report depends on a connected provider, so freshness reads the same on every page. A `list` item can copy text with `["copy", text, label]` and open filtered records with `["load", query, label]`; `part` in the query names the tab to open.
 
+`proof`, `emails`, `flow` and `queue` live in `public/outbox.js` and serve everything that waits or is sent. A `proof` is always escaped text. A form can hold a `panel`, which shows a block for the chosen value, and a `summary`, which lists the choices before the last button. A `video` field previews the file on the device.
+
 ## Verification
 
 Use Node 24, npm ci and npx playwright install chromium. Run npm start for local review. Run npm run test:browser for behavioral checks and the 390, 768 and 1440 px gallery. Run `PRISM_MATRIX=1 npm run test:browser -- design.spec.js` for all ten sizes. Review test-results before another Playwright run. browser/reports.spec.js opens every report in a second workspace that browser/seed.js fills with synthetic records. It checks accessibility, overflow and script errors in both themes. Browser fixtures use a fixed clock, UTC, en-US and intercepted state exclusively in tests. Compare the approved Home and product views visually before accepting new baselines. Investigate layout, font and chart changes before replacing any image. Automated accessibility checks supplement keyboard and assistive technology review.

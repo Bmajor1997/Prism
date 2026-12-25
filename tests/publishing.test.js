@@ -1,3 +1,4 @@
+import { plan, planned } from "../public/calendar.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -637,4 +638,203 @@ test("the upload route requires sign-in, the switch and the same origin", async 
   assert.equal((await post(signed, Buffer.alloc(100))).status, 400);
   const saved = await (await post(signed)).json();
   assert.deepEqual(readdirSync(join(dir, "publish", "legacy")), [saved.file]);
+});
+
+test("the queue explains each state and offers only what is safe", async (t) => {
+  const { db, schedule, row } = await connected("youtube", t);
+  const look = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    );
+  const stage = (v, name) =>
+    v.visuals[0].stages.find((s) => s.name === name).items;
+  const before = look();
+  assert.equal(stage(before, "Ready to publish").length, 1);
+  assert.ok(before.forms.some((f) => f.key === "publish-schedule"));
+  await schedule();
+  const waiting = look();
+  assert.deepEqual(
+    stage(waiting, "Scheduled")[0].actions.map((a) => a[0]),
+    ["publish-cancel"],
+  );
+  assert.equal(stage(waiting, "Ready to publish").length, 0);
+  assert.ok(!waiting.forms.some((f) => f.key === "publish-schedule"));
+  // An unknown outcome can be recorded and never sent again from here.
+  db.exec("UPDATE publications SET status='unknown',finished=1");
+  const unknown = look();
+  const [item] = stage(unknown, "Needs attention");
+  assert.deepEqual(
+    item.actions.map((a) => a[0]),
+    ["publish-resolve"],
+  );
+  assert.match(item.advice, /never sends it again/);
+  assert.equal(unknown.cards[0][1], 0);
+  db.exec("UPDATE publications SET status='failed'");
+  assert.deepEqual(
+    stage(look(), "Needs attention")[0].actions.map((a) => a[0]),
+    ["publish-schedule"],
+  );
+  assert.ok(row());
+  db.close();
+});
+test("a connected account never claims that its application is approved", async (t) => {
+  const { db } = await connected("youtube", t);
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "publishing", month: "2026-03", product: "a" }),
+    Date.now(),
+    { publishing: true, base: "x" },
+  );
+  const { items } = v.visuals.find((b) => b.type === "sources");
+  assert.deepEqual(items.map((i) => i.status[0]).sort(), [
+    "Connected",
+    "Not connected",
+    "Not connected",
+  ]);
+  const own = items.find((i) => i.status[0] === "Connected");
+  assert.deepEqual(own.facts[1], [
+    "Application approval",
+    "Check on the platform",
+  ]);
+  db.close();
+});
+
+test("a failure is offered again only on its own account, and stays listed", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  db.exec(`UPDATE publications SET status='failed',finished=1,created=1;
+ INSERT INTO social_accounts SELECT 'second',product,platform,'other','Second',credential,NULL,created FROM social_accounts;
+ UPDATE social_accounts SET error='Reconnect this account' WHERE id<>'second'`);
+  const look = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    );
+  const failed = () =>
+    look().visuals[0].stages.find((s) => s.name === "Needs attention").items;
+  // The other account could take it, but that is not what failed.
+  assert.ok(look().forms.some((f) => f.key === "publish-schedule"));
+  assert.deepEqual(failed()[0].actions, []);
+  db.exec("UPDATE social_accounts SET error=NULL");
+  assert.equal(failed()[0].actions.length, 1);
+  // Many newer publications of other content do not push it out.
+  const [p] = db.prepare("SELECT * FROM publications").all();
+  for (let i = 0; i < 101; i++) {
+    db.prepare(
+      "INSERT INTO marketing_content SELECT 'c'||?,product,campaign,title,body,platform,status,scheduled,updated FROM marketing_content WHERE id=?",
+    ).run(i, p.content);
+    db.prepare(
+      "INSERT INTO publications(id,product,account,content,title,caption,settings,file,bytes,hash,status,due,created,finished) SELECT 'p'||?1,product,account,'c'||?1,title,caption,settings,'f'||?1,bytes,hash,'cancelled',due,99,99 FROM publications WHERE id=?2",
+    ).run(i, p.id);
+  }
+  assert.equal(failed().length, 1);
+  // Content that was withdrawn leaves nothing to decide.
+  db.prepare("UPDATE marketing_content SET status='draft' WHERE id=?").run(
+    p.content,
+  );
+  assert.equal(failed().length, 0);
+  db.close();
+});
+test("the dialog offers only accounts that have not received the content", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  const [used] = db.prepare("SELECT id FROM social_accounts").all();
+  db.exec(
+    "INSERT INTO social_accounts SELECT 'second',product,platform,'other','Second',credential,NULL,created FROM social_accounts",
+  );
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "publishing", month: "2026-03", product: "a" }),
+    Date.now(),
+    { publishing: true, base: "x" },
+  );
+  const offered = v.forms
+    .find((f) => f.key === "publish-schedule")
+    .fields.filter((f) => f.name === "account")
+    .flatMap((f) => f.options.map((o) => o[0]));
+  assert.deepEqual(offered, ["second"]);
+  assert.ok(!offered.includes(used.id));
+  db.close();
+});
+test("a limit a platform reported is shown with its date, not as today's state", async (t) => {
+  const { db, schedule } = await connected("youtube", t);
+  await schedule();
+  const account = () =>
+    readView(
+      db,
+      new URLSearchParams({
+        name: "publishing",
+        month: "2026-03",
+        product: "a",
+      }),
+      Date.now(),
+      { publishing: true, base: "x" },
+    )
+      .visuals.find((b) => b.type === "sources")
+      .items.find((i) => i.facts[0][0] === "First connected");
+  const limit = () =>
+    account().facts.find((f) => f[0] === "Last held to private");
+  assert.equal(limit(), undefined);
+  db.prepare(
+    "UPDATE publications SET status='published',finished=?,note='YouTube set this video to private.'",
+  ).run(Date.parse("2026-03-05"));
+  assert.equal(limit()[1], "2026-03-05T00:00:00.000Z");
+  assert.equal(account().status[0], "Connected");
+  db.exec("UPDATE publications SET note='YouTube set this video to public.'");
+  assert.equal(limit(), undefined);
+  db.exec(
+    "UPDATE publications SET status='failed',note='TikTok does not allow this audience for the account'",
+  );
+  assert.equal(limit(), undefined);
+  assert.ok(account().facts.some((f) => f[0] === "Last audience refused"));
+  db.close();
+});
+test("the calendar closes a plan that was published in another month", () => {
+  const content = [
+    {
+      id: "c",
+      scheduled: "2026-03-31T10:00:00Z",
+      status: "scheduled",
+      updated: "2026-03-01T00:00:00Z",
+    },
+  ];
+  const publication = (status) => [
+    {
+      content: "c",
+      status,
+      due: 0,
+      created: Date.parse("2026-03-02"),
+      finished: Date.parse("2026-04-01"),
+    },
+  ];
+  assert.equal(planned(content, publication("published"), "2026-03").length, 0);
+  assert.equal(planned(content, publication("published"), "2026-04").length, 1);
+  assert.equal(planned(content, publication("failed"), "2026-03").length, 1);
+  assert.equal(planned(content, publication("cancelled"), "2026-03").length, 1);
+  // Setting the date after confirming does not make a second entry.
+  content[0].updated = "2026-03-03T00:00:00Z";
+  for (const status of ["waiting", "processing", "unknown", "published"])
+    assert.equal(planned(content, publication(status), "2026-03").length, 0);
+  // Changed and planned again after it was published.
+  content[0].updated = "2026-04-02T00:00:00Z";
+  content[0].scheduled = "2026-04-20T10:00:00Z";
+  assert.equal(planned(content, publication("published"), "2026-04").length, 2);
+});
+
+test("the calendar draws only a real month", () => {
+  assert.match(plan([], "2026-02"), /datetime="2026-02-28"/);
+  assert.equal(plan([], '2026-02"><img src=x>'), "");
 });

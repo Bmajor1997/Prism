@@ -17,10 +17,13 @@ import {
 } from "../audience.js";
 import {
   approveEmail,
+  audience,
+  blockers,
   compose,
   discardEmail,
   eligible,
   eraseContact,
+  readiness,
   receiveEvent,
   reference,
   resolveReference,
@@ -29,6 +32,8 @@ import {
   saveSender,
   sendDueEmail,
   stopEmail,
+  suppress,
+  tally,
   unsubscribe,
 } from "../email.js";
 import { readView } from "../views.js";
@@ -772,4 +777,67 @@ test("the public unsubscribe route needs a signature and a submitted form", asyn
     await once(child, "exit");
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the page groups every person by the reason they can or cannot be emailed", () => {
+  const { db } = setup({ people: 3 });
+  const people = db.prepare("SELECT * FROM audience_contacts").all();
+  suppress(db, "a", people[0].email, "bounced");
+  suppress(db, "a", people[1].email, "unsubscribed");
+  suppress(db, "a", "gone@example.com", "complained");
+  const found = audience(db, "a");
+  const counts = tally(found.people, "");
+  assert.deepEqual(
+    [counts.subscribed, counts.bounced, counts.suppressed, found.kept],
+    [1, 1, 1, 1],
+  );
+  assert.equal(counts.subscribed, eligible(db, "a", "").length);
+  assert.equal(tally(found.people, "nobody").subscribed, 0);
+  db.close();
+});
+test("requirements name what is missing without calling the unknown ready", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.exec("INSERT INTO products VALUES('a','App')");
+  const checks = readiness(db, "a", {});
+  const by = Object.fromEntries(checks.map((c) => [c.name, c]));
+  assert.ok(by["Sender and postal address"].problem);
+  assert.equal(by["Verified sending domain"].problem, null);
+  assert.equal(by["Verified sending domain"].waiting, true);
+  assert.deepEqual(
+    blockers(db, "a", {}),
+    checks.map((c) => c.problem).filter(Boolean),
+  );
+  db.close();
+});
+test("approval still needs the exact number, and only for a one-time email", () => {
+  const { db, draft } = setup({ people: 2 });
+  const once = draft(),
+    welcome = draft({ kind: "welcome" });
+  const v = readView(
+    db,
+    new URLSearchParams({ name: "email", month: "2026-03", product: "a" }),
+    Date.now(),
+    { options, tenant: null },
+  );
+  const form = v.forms.find((f) => f.key === "email-approve");
+  const count = form.fields.find((f) => f.name === "count");
+  const { panels } = form.fields.find((f) => f.name === "audience");
+  assert.match(panels[welcome].note, /None of these people receive it now/);
+  assert.match(panels[once].note, /Every eligible person/);
+  // The number is never filled in for the owner.
+  assert.equal(count.value, undefined);
+  assert.equal(count.required, true);
+  assert.deepEqual(count.when.id, [once]);
+  assert.ok(!count.when.id.includes(welcome));
+  assert.equal(
+    form.fields.find((f) => f.name === "confirm").checked,
+    undefined,
+  );
+  assert.throws(
+    () =>
+      approveEmail(db, { product: "a", id: once, confirm: "send" }, options),
+    /current number of recipients: 2/,
+  );
+  db.close();
 });

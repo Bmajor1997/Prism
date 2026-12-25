@@ -201,6 +201,10 @@ const screens = [
   ["Products", "Development", "votic"],
   ["Marketing", "Marketing Analytics", ""],
   ["Marketing", "Marketing Analytics", "votic"],
+  ["Marketing", "Email marketing", ""],
+  ["Marketing", "Email marketing", "votic"],
+  ["Marketing", "Social media", ""],
+  ["Marketing", "Social media", "votic"],
 ];
 for (const [theme, width] of ["dark", "light"].flatMap((t) =>
   [1440, 768, 390].map((w) => [t, w]),
@@ -370,4 +374,205 @@ test("a topic opens the feedback behind it", async ({ page }) => {
   );
   // The topic covers 90 days and the list covers every date.
   expect(found).toBeGreaterThanOrEqual(Number(count));
+});
+
+test("an email is reviewed in steps and refused while setup is open", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Email+marketing&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  await expect(
+    panel.getByText(/cannot be sent for this product/),
+  ).toBeVisible();
+  const card = panel.getByRole("listitem").filter({ hasText: "Summer update" });
+  await card.getByRole("button", { name: "Review and approve" }).click();
+  const dialog = page.getByRole("dialog", { name: "Review Summer update" });
+  await expect(dialog).toContainText("Hello there,");
+  await dialog.getByRole("button", { name: "Phone" }).click();
+  const preview = dialog.getByRole("region", { name: "Preview" });
+  expect((await preview.boundingBox()).width).toBeLessThanOrEqual(341);
+  await dialog.getByRole("button", { name: "Next" }).click();
+  const eligible = await dialog
+    .locator(".facts div")
+    .filter({ hasText: "Eligible" })
+    .locator("dd")
+    .textContent();
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await expect(dialog).toContainText("No. Finish the steps under Sender first");
+  await dialog.getByRole("button", { name: "Next" }).click();
+  const count = dialog.getByLabel("Number of recipients");
+  await expect(count).toHaveValue("");
+  await count.fill(eligible);
+  await dialog.getByLabel(/Send to real recipients/).check();
+  await dialog.getByRole("button", { name: "Approve delivery" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("switched off");
+});
+
+test("message text is shown and never run", async ({ page }) => {
+  await page.route("**/api/view?name=email*", async (route) => {
+    const response = await route.fetch();
+    const view = await response.json();
+    const [item] = view.visuals.find((v) => v.type === "emails").items;
+    item.message.body = item.message.subject =
+      '<img src="/x" onerror="window.ran=1"><b>bold</b>';
+    await route.fulfill({ response, json: view });
+  });
+  await enter(page, "page=Marketing&section=Email+marketing&product=votic");
+  const card = page.locator("[data-insight]:visible .boards > li").first();
+  await card.getByText("Preview message").click();
+  await expect(card.locator(".proof-body")).toContainText("<b>bold</b>");
+  await expect(card.locator("img, .proof-body b")).toHaveCount(0);
+  expect(await page.evaluate(() => window.ran)).toBeUndefined();
+});
+
+test("a video is checked, uploaded and scheduled, then cancelled", async ({
+  page,
+}) => {
+  await enter(page, "page=Marketing&section=Social+media&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  await panel
+    .getByRole("button", { name: "Publish an approved video" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Next" });
+  const content = dialog.getByLabel("Approved content");
+  await content.selectOption({
+    label: await content
+      .locator("option", { hasText: "Instagram" })
+      .first()
+      .textContent(),
+  });
+  await next.click();
+  // A header is enough for the server. This browser cannot play it.
+  await dialog.getByLabel("MP4 video").setInputFiles({
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.concat([
+      Buffer.from("\0\0\0\x18ftypmp42"),
+      Buffer.alloc(3000),
+    ]),
+  });
+  await expect(dialog.getByText(/clip\.mp4/)).toContainText("cannot play");
+  await next.click();
+  // Only the fields of the chosen platform are shown.
+  await expect(dialog.getByLabel("Instagram account")).toBeVisible();
+  await expect(dialog.getByLabel("YouTube account")).toBeHidden();
+  await expect(dialog.getByLabel("Made for children")).toBeHidden();
+  await dialog.getByLabel(/Publish time/).fill("2026-11-28T09:00");
+  await next.click();
+  await expect(dialog.locator("[data-summary]")).toContainText("clip.mp4");
+  await expect(dialog.locator("[data-summary]")).toContainText(
+    "2026-11-28 09:00 UTC",
+  );
+  await dialog.getByLabel(/Publish this video/).check();
+  await dialog.getByRole("button", { name: "Schedule publication" }).click();
+  await expect(page.locator("#status")).toContainText(
+    "not published until the platform confirms it",
+  );
+  const waiting = panel
+    .locator(".stage")
+    .filter({ hasText: "Scheduled" })
+    .getByRole("listitem")
+    .filter({ hasText: "Nov 28, 2026" });
+  await waiting.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancel publication" })
+    .click();
+  await expect(page.locator("#status")).toContainText("Publication cancelled");
+});
+
+test("the content calendar shows publications and filters by platform", async ({
+  page,
+}) => {
+  await page.goto("/#page=Marketing&section=Content+calendar");
+  await page.click("#login");
+  const plan = page.locator("#plan");
+  await expect(plan.getByRole("status")).toContainText("have a date");
+  const entries = plan.locator(".plan-entry");
+  const all = await entries.count();
+  await expect(plan.getByText("Published", { exact: true })).not.toHaveCount(0);
+  await plan.getByLabel("Platform").selectOption("youtube");
+  const some = await entries.count();
+  expect(some).toBeGreaterThan(0);
+  expect(some).toBeLessThan(all);
+  await expect(
+    page.locator('.content-item:not([data-platform="youtube"]):visible'),
+  ).toHaveCount(0);
+  // The filter belongs to the calendar and ends when another tab opens.
+  await page.getByRole("button", { name: "Social media" }).click();
+  await expect(
+    page.locator('.content-item[data-platform="instagram"]:visible'),
+  ).not.toHaveCount(0);
+  await expect(
+    page.locator('form[data-form="content"] option:disabled', {
+      hasText: "email",
+    }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Content calendar" }).click();
+  await expect(plan.getByLabel("Platform")).toHaveValue("");
+  await expect(plan.getByLabel("Platform")).toBeEnabled();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  expect(
+    (await new AxeBuilder({ page }).include("#plan").analyze()).violations,
+  ).toEqual([]);
+});
+
+test("closing the dialog before the upload sends no video", async ({
+  page,
+}) => {
+  let uploads = 0,
+    release;
+  const held = new Promise((done) => (release = done));
+  await page.route("**/api/publish-file", (route) => {
+    uploads++;
+    return route.abort();
+  });
+  await page.route("**/api/action/publish-check", async (route) => {
+    await held;
+    await route.fulfill({ json: {} });
+  });
+  await enter(page, "page=Marketing&section=Social+media&product=votic");
+  await page
+    .locator("[data-insight]:visible")
+    .getByRole("button", { name: "Publish an approved video" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const next = dialog.getByRole("button", { name: "Next" });
+  await next.click();
+  await dialog.getByLabel("MP4 video").setInputFiles({
+    name: "clip.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.alloc(2000),
+  });
+  await next.click();
+  await next.click();
+  await dialog.getByLabel(/Publish this video/).check();
+  const checked = page.waitForRequest("**/api/action/publish-check");
+  await dialog.getByRole("button", { name: "Schedule publication" }).click();
+  await checked;
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // Opening the form again does not revive the attempt that was cancelled.
+  await page
+    .locator("[data-insight]:visible")
+    .getByRole("button", { name: "Publish an approved video" })
+    .click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("form")).not.toHaveAttribute("aria-busy");
+  const answered = page.waitForResponse("**/api/action/publish-check");
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  expect(uploads).toBe(0);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  // The new attempt works like any other.
+  await dialog.getByRole("button", { name: "Schedule publication" }).click();
+  await expect.poll(() => uploads).toBe(1);
 });

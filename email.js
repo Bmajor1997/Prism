@@ -42,27 +42,56 @@ export const delivery = (env) => ({
   origin: env.PRISM_ORIGIN,
   vault: env.PRISM_VAULT_KEY,
 });
-export function blockers(db, product, options) {
+// Every requirement by name, with what is missing or nothing when it is met.
+export function readiness(db, product, options) {
   const sender = db
     .prepare("SELECT * FROM email_senders WHERE product=?")
     .get(product);
   return [
-    !options.enabled &&
-      "Email delivery is switched off on this server. The operator must set PRISM_EMAIL_DELIVERY=enabled.",
-    !publicOrigin(options.origin) &&
-      "A public HTTPS address is required so recipients can unsubscribe. PRISM_ORIGIN must have no path or trailing slash.",
-    !configured(options.vault) && "Provider storage is not configured.",
-    !sender && "Save a sender for this product.",
-    sender &&
-      !senderAccount(db, sender) &&
-      (senderAccount(db, sender, true)
-        ? "Resend has not verified the sender's domain. Finish verification in Resend, then refresh the account."
-        : "Connect a Resend account and assign the sender's domain to this product."),
-    sender &&
-      !db.prepare("SELECT 1 FROM email_hooks WHERE product=?").get(product) &&
-      "Save the Resend webhook secret so bounces and complaints are recorded.",
-  ].filter(Boolean);
+    [
+      "Delivery switched on",
+      !options.enabled &&
+        "Email delivery is switched off on this server. The operator must set PRISM_EMAIL_DELIVERY=enabled.",
+    ],
+    [
+      "Public address for unsubscribing",
+      !publicOrigin(options.origin) &&
+        "A public HTTPS address is required so recipients can unsubscribe. PRISM_ORIGIN must have no path or trailing slash.",
+    ],
+    [
+      "Credential storage",
+      !configured(options.vault) && "Provider storage is not configured.",
+    ],
+    ["Sender and postal address", !sender && "Save a sender for this product."],
+    [
+      "Verified sending domain",
+      sender
+        ? !senderAccount(db, sender) &&
+          (senderAccount(db, sender, true)
+            ? "Resend has not verified the sender's domain. Finish verification in Resend, then refresh the account."
+            : "Connect a Resend account and assign the sender's domain to this product.")
+        : null,
+    ],
+    [
+      "Delivery events",
+      sender
+        ? !db
+            .prepare("SELECT 1 FROM email_hooks WHERE product=?")
+            .get(product) &&
+          "Save the Resend webhook secret so bounces and complaints are recorded."
+        : null,
+    ],
+  ].map(([name, problem]) => ({
+    name,
+    // Without a sender these two cannot be checked yet.
+    waiting: problem === null,
+    problem: problem || null,
+  }));
 }
+export const blockers = (db, product, options) =>
+  readiness(db, product, options)
+    .map((r) => r.problem)
+    .filter(Boolean);
 function publicOrigin(text) {
   try {
     const url = new URL(text);
@@ -193,6 +222,50 @@ export function eligible(db, product, segment) {
         !suppressed(db, product, c.email),
     );
 }
+// Why each person can or cannot be emailed. The first group is exactly the
+// people that eligible() returns.
+export const states = {
+  subscribed: "Subscribed",
+  pending: "Pending consent",
+  unsubscribed: "Unsubscribed",
+  suppressed: "Suppressed",
+  bounced: "Permanent bounce",
+  complained: "Spam complaint",
+};
+export function audience(db, product) {
+  const blocked = new Map(
+    db
+      .prepare("SELECT key,reason FROM email_suppressions WHERE product=?")
+      .all(product)
+      .map((r) => [r.key, r.reason]),
+  );
+  const people = db
+    .prepare(
+      "SELECT id,email,tags,status FROM audience_contacts WHERE product=?",
+    )
+    .all(product)
+    .map((c) => {
+      const key = suppressionKey(product, c.email),
+        reason = blocked.get(key);
+      blocked.delete(key);
+      return {
+        tags: c.tags.split(",").filter(Boolean),
+        state: ["bounced", "complained"].includes(reason)
+          ? reason
+          : c.status === "subscribed" && reason
+            ? "suppressed"
+            : c.status,
+      };
+    });
+  // Addresses kept only as digests after their contact was removed.
+  return { people, kept: blocked.size };
+}
+export const tally = (people, segment) => {
+  const counts = Object.fromEntries(Object.keys(states).map((k) => [k, 0]));
+  for (const p of people)
+    if (!segment || p.tags.includes(segment)) counts[p.state]++;
+  return counts;
+};
 export function discardEmail(db, v) {
   if (
     !db
@@ -202,8 +275,8 @@ export function discardEmail(db, v) {
     throw Error("Only a draft can be discarded");
   return { message: "Draft discarded" };
 }
-const placeholder = /\{\{[^{}]*\}\}/g;
-const personal = (text, name) =>
+export const placeholder = /\{\{[^{}]*\}\}/g;
+export const personal = (text, name) =>
   text.replaceAll(
     "{{name}}",
     () => name.replace(/\s+/g, " ").trim() || "there",
@@ -442,6 +515,7 @@ const linked = (text) =>
       i % 2 ? `<a href="${escape(part)}">${escape(part)}</a>` : escape(part),
     )
     .join("");
+export const why = "You receive this because you subscribed.";
 export function compose(db, row, tenant, options) {
   const sender = db
     .prepare("SELECT * FROM email_senders WHERE product=?")
@@ -450,7 +524,6 @@ export function compose(db, row, tenant, options) {
     options.origin +
     "/email/unsubscribe/" +
     reference(options.vault, "unsubscribe", tenant, row.contact);
-  const reason = "You receive this because you subscribed.";
   const body = personal(row.body, row.person ?? "");
   // Commas and similar characters would otherwise split the address.
   const name = /[^\p{L}\p{N} !#$%&'*+/=?^_`{|}~-]/u.test(sender.name)
@@ -462,8 +535,8 @@ export function compose(db, row, tenant, options) {
     tags: [{ name: "prism", value: row.delivery }],
     to: [row.recipient],
     subject: personal(row.subject, row.person ?? ""),
-    text: `${body}\n\n--\n${reason}\nUnsubscribe: ${link}\n${sender.postal}`,
-    html: `<!doctype html><html><body><div style="white-space:pre-wrap">${linked(body)}</div><hr><p>${reason} <a href="${escape(link)}">Unsubscribe</a></p><p>${escape(sender.postal)}</p></body></html>`,
+    text: `${body}\n\n--\n${why}\nUnsubscribe: ${link}\n${sender.postal}`,
+    html: `<!doctype html><html><body><div style="white-space:pre-wrap">${linked(body)}</div><hr><p>${why} <a href="${escape(link)}">Unsubscribe</a></p><p>${escape(sender.postal)}</p></body></html>`,
     headers: {
       "List-Unsubscribe": `<${link}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

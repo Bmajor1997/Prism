@@ -148,7 +148,7 @@ test("unlock, create application and campaign, scope products and record financi
   await content.getByLabel("Schedule (UTC)").fill("2099-12-01T12:00");
   await content.getByRole("button", { name: "Update content" }).click();
   await page.getByLabel("Reporting month").fill("2099-12");
-  await expect(content).toContainText("2099-12-01T12:00:00Z");
+  await expect(content).toContainText("2099-12-01 12:00 UTC");
   await page.getByLabel("Reporting month").fill("2026-12");
   await page.getByRole("button", { name: "Finance", exact: true }).click();
   await tab(page, "Revenue");
