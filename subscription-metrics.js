@@ -164,7 +164,6 @@ function build(events) {
       customer: rows.findLast((e) => e.customer)?.customer ?? null,
       country: rows.findLast((e) => e.country)?.country ?? null,
       // Without its first purchase a subscription began before coverage.
-      entitlements: rows.findLast((e) => e.entitlements)?.entitlements ?? null,
       observedStart: rows.some((e) => e.type === "INITIAL_PURCHASE"),
       trial: trial && {
         start: trial.purchased ?? trial.at,
@@ -286,8 +285,12 @@ export function subscriptionRange(events, start, close, now = Date.now()) {
     })),
     entitlements: tally(
       active.flatMap((s) => {
-        if (s.entitlements === null) return [["Not reported"]];
-        const ids = JSON.parse(s.entitlements);
+        // Access can change later, so an earlier month shows what applied then.
+        const then =
+          s.rows.findLast((e) => e.entitlements && e.at <= at)?.entitlements ??
+          null;
+        if (then === null) return [["Not reported"]];
+        const ids = JSON.parse(then);
         return ids.length ? ids.map((id) => [id]) : [["No entitlement"]];
       }),
     ),

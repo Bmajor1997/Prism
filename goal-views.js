@@ -10,14 +10,19 @@ import {
   statuses,
   units,
 } from "./goals.js";
-import { metrics } from "./metrics.js";
+import { metrics, shared } from "./metrics.js";
 import { day, field, products } from "./view-kit.js";
 const label = (goal, db) => goal.name + " · " + scopeName(db, goal.product);
 // One column can hold dollars, counts and percentages.
 export const typed = (value, unit) => (value === null ? null : [unit, value]);
-export function goalsView(db, { product, now }) {
+export const goalsView = (db, context) => shared(() => goalPage(db, context));
+export const goalSummary = (db, context) => shared(() => summary(db, context));
+function goalPage(db, { product, now }) {
   const goals = activeGoals(db, product);
-  const rows = goals.map((g) => [g, evaluate(db, g, now)]);
+  const rows = goals.map((g) => [
+    g,
+    evaluate(db, g, now, undefined, { previous: true }),
+  ]);
   const archived = db
     .prepare(
       "SELECT * FROM goals WHERE archived IS NOT NULL AND (?='' OR product=?) ORDER BY archived DESC",
@@ -173,7 +178,7 @@ export function goalsView(db, { product, now }) {
           }),
           field("baseline", "Baseline", "text", {
             required: false,
-            hint: "Leave empty to use the month before the start",
+            hint: "Leave empty to use the month before each period",
           }),
           field("name", "Name", "text", {
             required: false,
@@ -237,19 +242,20 @@ export function goalsView(db, { product, now }) {
       },
     ].filter(Boolean),
     notes: [
-      "Actual values come from the same records as the other reports and use whole calendar months in UTC. A goal that starts within a month counts that whole month.",
-      "Totals such as revenue add up through the period. Levels such as recurring revenue move from the baseline to the target. Limits such as costs show how much is used.",
+      "Actual values come from the same records as the other reports and use whole calendar months in UTC. A total that starts or ends within a month counts that whole month.",
+      "Totals such as revenue add up through the period. Levels such as recurring revenue move from the baseline to the target. Limits such as costs show how much is used. Limits and rates are judged when the period ends.",
       "On track means progress is at least the share of time passed. The forecast repeats the average pace so far and needs 14 days. It is an estimate, not a promise.",
       "More subscriptions needed divides the remaining recurring revenue by the current average per subscription.",
       "Results can change for 35 days after a period ends because sales and costs arrive late. After that they stay fixed.",
     ],
   };
 }
-export function goalSummary(db, { product, now }) {
+function summary(db, { product, now }) {
   const order = [
     "behind",
     "missed",
     "on_track",
+    "open",
     "achieved",
     "unavailable",
     "upcoming",

@@ -6,6 +6,13 @@ export function notify(db, key, product, title, severity = "warning") {
     `INSERT INTO notifications(key,product,severity,title,created,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET title=excluded.title,severity=excluded.severity,updated=excluded.updated,read=CASE WHEN notifications.active=0 OR (excluded.severity='critical' AND notifications.severity!='critical') THEN 0 ELSE notifications.read END,dismissed=CASE WHEN notifications.active=0 OR (excluded.severity='critical' AND notifications.severity!='critical') THEN 0 ELSE notifications.dismissed END,active=1`,
   ).run(key, product, severity, title, now, now);
 }
+// Notices must not push an unresolved alert out of the list.
+export const recentNotifications = (db) =>
+  db
+    .prepare(
+      "SELECT * FROM (SELECT * FROM notifications ORDER BY active=1 AND dismissed=0 AND severity<>'info' DESC,updated DESC LIMIT 100) ORDER BY updated DESC",
+    )
+    .all();
 export function refreshHealth(db) {
   db.exec(
     "UPDATE notifications SET active=0 WHERE active=1 AND (key GLOB 'github:build:*' OR key GLOB 'github:release:*') AND NOT EXISTS (SELECT 1 FROM integrations WHERE integrations.product=notifications.product)",

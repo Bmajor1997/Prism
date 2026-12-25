@@ -8,7 +8,14 @@ import {
   sections,
 } from "./briefings.js";
 import { scopeName } from "./goals.js";
-import { choices, field, products, title } from "./view-kit.js";
+import {
+  choices,
+  field,
+  pageOf,
+  pageSize,
+  products,
+  title,
+} from "./view-kit.js";
 const weekdays = [
   "Sunday",
   "Monday",
@@ -20,14 +27,23 @@ const weekdays = [
 ];
 const clock = (hour) => String(hour).padStart(2, "0") + ":00";
 export function briefingsView(db, { product, query }) {
+  const page = pageOf(
+    query,
+    "briefings",
+    db
+      .prepare("SELECT count(*) n FROM briefings WHERE (?='' OR product=?)")
+      .get(product, product).n,
+  );
   const rows = db
     .prepare(
-      "SELECT id,product,cadence,starts,ends,created,read,schedule FROM briefings WHERE (?='' OR product=?) ORDER BY created DESC,rowid DESC LIMIT 100",
+      `SELECT id,product,cadence,starts,ends,created,read,schedule FROM briefings WHERE (?='' OR product=?) ORDER BY created DESC,rowid DESC LIMIT ${pageSize} OFFSET ?`,
     )
-    .all(product, product);
-  const chosen = rows.find((r) => r.id === query.get("id")) ?? rows[0];
-  const full =
-    chosen && db.prepare("SELECT * FROM briefings WHERE id=?").get(chosen.id);
+    .all(product, product, page.offset);
+  const full = db
+    .prepare(
+      "SELECT * FROM briefings WHERE (?='' OR product=?) ORDER BY id=? DESC,created DESC,rowid DESC LIMIT 1",
+    )
+    .get(product, product, query.get("id") ?? "");
   const body = full && JSON.parse(full.body);
   const schedules = db
     .prepare(
@@ -47,22 +63,36 @@ export function briefingsView(db, { product, query }) {
           ...products(db).map((p) => [p.id, p.name]),
         ],
       });
-  const include = Object.entries(sections).map(([k, n]) =>
-    field("include_" + k, n, "checkbox", {
-      value: "yes",
-      required: false,
-      checked: true,
-    }),
-  );
+  const included = (chosen) =>
+    Object.entries(sections).map(([k, n]) =>
+      field("include_" + k, n, "checkbox", {
+        value: "yes",
+        required: false,
+        checked: !chosen || chosen.includes(k),
+      }),
+    );
+  const include = included();
   const frequency = field("cadence", "Period", "select", {
     options: choices(cadences),
     value: "weekly",
   });
   const zoneField = field("zone", "Time zone", "text", {
     value: zone,
-    zone: true,
+    // Only a zone nobody chose yet is filled in from this device.
+    zone: !schedules.length && !full,
     hint: "For example Europe/London",
   });
+  const delivery = (s) => [
+    field("hour", "Delivery hour", "select", {
+      options: Array.from({ length: 24 }, (_, h) => [String(h), clock(h)]),
+      value: String(s?.hour ?? 8),
+    }),
+    field("weekday", "Weekday for weekly briefings", "select", {
+      options: weekdays.map((d, i) => [String(i), d]),
+      value: String(s?.weekday ?? 1),
+    }),
+    s ? { ...zoneField, value: s.zone, zone: false } : zoneField,
+  ];
   const list = rows.map((r) => [r.id, name(r) + (r.read ? "" : " · unread")]);
   return {
     cards: [],
@@ -75,7 +105,7 @@ export function briefingsView(db, { product, query }) {
       },
       ...(body?.tables ?? []),
       {
-        title: "Briefing history",
+        title: "Briefing history" + page.label,
         columns: [["Briefing"], ["Origin"], ["Generated", "date"], ["State"]],
         rows: rows.map((r) => [
           name(r),
@@ -114,10 +144,11 @@ export function briefingsView(db, { product, query }) {
         fields: [
           field("id", "Briefing", "select", {
             options: list,
-            value: chosen.id,
+            value: full.id,
           }),
         ],
       },
+      page.form(true, "Show older briefings"),
       full && {
         action: "briefing-mark",
         title: full.read
@@ -145,25 +176,21 @@ export function briefingsView(db, { product, query }) {
         action: "briefing-schedule",
         title: "Schedule briefings",
         submit: "Save schedule",
-        fields: [
-          scope,
-          frequency,
-          field("hour", "Delivery hour", "select", {
-            options: Array.from({ length: 24 }, (_, h) => [
-              String(h),
-              clock(h),
-            ]),
-            value: "8",
-          }),
-          field("weekday", "Weekday for weekly briefings", "select", {
-            options: weekdays.map((d, i) => [String(i), d]),
-            value: "1",
-          }),
-          zoneField,
-          ...include,
-        ],
-        note: "Saving the same scope and period again updates that schedule. Monthly, quarterly and annual briefings arrive on the first day after the period.",
+        fields: [scope, frequency, ...delivery(), ...include],
+        note: "Saving the same scope and period again replaces that schedule. Monthly, quarterly and annual briefings arrive on the first day after the period.",
       },
+      ...schedules.map((s) => ({
+        action: "briefing-schedule",
+        title:
+          "Change " + s.cadence + " schedule · " + scopeName(db, s.product),
+        submit: "Update schedule",
+        fields: [
+          { name: "product", type: "hidden", value: s.product ?? "" },
+          { name: "cadence", type: "hidden", value: s.cadence },
+          ...delivery(s),
+          ...included(JSON.parse(s.include)),
+        ],
+      })),
       schedules.length && {
         action: "briefing-unschedule",
         title: "Remove a briefing schedule",
@@ -194,6 +221,7 @@ export function briefingsView(db, { product, query }) {
       "Findings compare recorded figures. They do not claim what caused a change.",
       "A saved briefing keeps the figures known when it was generated. Generate it again to include later records.",
       "Campaign and usage figures cover the whole calendar month named in their title, because providers report them by month.",
+      "Subscriptions and releases follow the briefing's time zone. Money uses the date on each record, and providers date sales in UTC.",
       "Daily and weekly costs appear on the day they were recorded, so a monthly bill can make one day look expensive.",
       "Briefings arrive in Prism and its notifications only. They are not emailed. If the server was off, the latest finished period is written when it starts.",
     ],

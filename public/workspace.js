@@ -79,7 +79,7 @@ export function headquarters(state, product, expenses, scope) {
   const issues = scope(state.feedback).filter((f) => f.status !== "resolved");
   const campaigns = scope(state.campaigns);
   const alerts = scope(state.notifications).filter(
-    (n) => n.active && !n.dismissed,
+    (n) => n.active && !n.dismissed && n.severity !== "info",
   );
   const connected = [
     state.integrations,

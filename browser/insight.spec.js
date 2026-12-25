@@ -151,6 +151,11 @@ test("owner sets a goal and reads a briefing from the overview", async ({
   await goal.locator("[name=metric]").selectOption("custom");
   await goal.locator("[name=target]").fill("40");
   await goal.locator("[name=cadence]").selectOption("monthly");
+  // The monthly briefing covers last month, so the goal starts there.
+  const last = new Date();
+  last.setUTCDate(0);
+  const lastDay = last.toISOString().slice(0, 10);
+  await goal.locator("[name=starts]").fill(lastDay.slice(0, 7) + "-01");
   await goal.getByRole("button", { name: "Save goal" }).click();
   await expect(goal.getByRole("alert")).toContainText("Name a custom goal");
   await goal.locator("[name=name]").fill("Store reviews");
@@ -169,6 +174,12 @@ test("owner sets a goal and reads a briefing from the overview", async ({
       name: /Store reviews Whole business Achieved 45 40/,
     }),
   ).toBeVisible();
+  await panel.getByText("Record a custom value").click();
+  const record = panel.locator("form", { hasText: "Record value" });
+  await record.locator("[name=date]").fill(lastDay);
+  await record.getByLabel("Value so far").fill("41");
+  await record.getByRole("button", { name: "Record value" }).click();
+  await expect(record.getByLabel("Value so far")).toBeHidden();
 
   const open = (hash) => page.evaluate((h) => (location.hash = h), hash);
   await open("page=Intelligence&section=Briefings");
@@ -182,11 +193,12 @@ test("owner sets a goal and reads a briefing from the overview", async ({
   await panel.getByRole("link", { name: "Goals", exact: true }).click();
   await expect(panel.getByText("Business goals")).toBeVisible();
   await open("page=Intelligence&section=Briefings");
-  await panel.getByText("Schedule briefings").click();
+  await panel.getByText("Schedule briefings", { exact: true }).click();
   await panel.getByRole("button", { name: "Save schedule" }).click();
   await expect(
     panel.getByRole("heading", { name: "Briefing schedules" }),
   ).toBeVisible();
+  await expect(panel.getByText("Change weekly schedule")).toBeVisible();
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
