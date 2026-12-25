@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -339,6 +341,7 @@ test("TikTok checks the allowed audience and trusts only its status", async (t) 
   ]);
   await run(request);
   assert.equal(row().status, "processing");
+  assert.equal(chunks.length, 2, "no part is sent again");
   state = { status: "PUBLISH_COMPLETE" };
   await run(request);
   assert.equal(row().status, "published");
@@ -387,4 +390,48 @@ test("expired access renews once and disconnecting keeps history without keys", 
         for (const r of table.rows)
           assert.equal(r.length, table.columns.length);
   db.close();
+});
+
+test("the upload route requires sign-in, the switch and the same origin", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "prism-upload-"));
+  const child = spawn(
+    process.execPath,
+    ["--no-warnings", "tests/server-child.js"],
+    {
+      env: {
+        ...process.env,
+        PORT: "14379",
+        PRISM_MODE: "local",
+        PRISM_TOKEN: "x".repeat(30),
+        PRISM_DATA_DIR: dir,
+        PRISM_VAULT_KEY: vault,
+        PRISM_SOCIAL_PUBLISHING: "enabled",
+      },
+      stdio: ["ignore", "pipe", "inherit", "ipc"],
+    },
+  );
+  t.after(async () => {
+    const exit = once(child, "exit");
+    child.disconnect();
+    await exit;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await once(child.stdout, "data");
+  const video = Buffer.alloc(200000);
+  video.write("ftyp", 4);
+  const post = (headers, body = video) =>
+    fetch("http://127.0.0.1:14379/api/publish-file", {
+      method: "POST",
+      headers: { "Content-Type": "video/mp4", ...headers },
+      body,
+    });
+  const signed = { Authorization: "Bearer " + "x".repeat(30) };
+  assert.equal((await post({})).status, 401);
+  assert.equal(
+    (await post({ ...signed, Origin: "https://evil.example" })).status,
+    403,
+  );
+  assert.equal((await post(signed, Buffer.alloc(100))).status, 400);
+  const saved = await (await post(signed)).json();
+  assert.deepEqual(readdirSync(join(dir, "publish", "legacy")), [saved.file]);
 });

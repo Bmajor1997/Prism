@@ -259,6 +259,11 @@ const send = (c, url, init) =>
     signal: AbortSignal.any([c.signal, AbortSignal.timeout(40000)]),
   });
 
+// TikTok accepts one part up to 64 MB, or parts of at least 5 MB where the
+// last may be larger.
+const tiktokPart = (bytes) =>
+  bytes <= 60 * 1024 ** 2 ? bytes : 30 * 1024 ** 2;
+
 const steps = {
   async youtube(c) {
     const auth = { Authorization: "Bearer " + c.access };
@@ -446,9 +451,7 @@ const steps = {
         return failed(
           "TikTok does not allow this audience for the account. Apps that have not passed TikTok's audit can only post privately.",
         );
-      const whole = c.row.bytes <= 60 * 1024 ** 2;
-      const chunk = whole ? c.row.bytes : 30 * 1024 ** 2;
-      const total = Math.floor(c.row.bytes / chunk);
+      const chunk = tiktokPart(c.row.bytes);
       const made = await post("video/init/", {
         post_info: {
           title: c.row.caption,
@@ -461,33 +464,37 @@ const steps = {
           source: "FILE_UPLOAD",
           video_size: c.row.bytes,
           chunk_size: chunk,
-          total_chunk_count: total,
+          total_chunk_count: Math.floor(c.row.bytes / chunk),
         },
       });
       if (!required(made.publish_id, 200)) throw Error("Unexpected answer");
       const target = allowed(made.upload_url, "tiktokapis.com");
-      // TikTok posts by itself once every part arrives. From here only its
-      // status can say what happened.
-      c.save("uploading", { publish: made.publish_id });
-      try {
-        for (let i = 0; i < total; i++) {
-          const start = i * chunk;
-          const length = i === total - 1 ? c.row.bytes - start : chunk;
-          const response = await send(c, target, {
-            method: "PUT",
-            headers: {
-              "Content-Type": "video/mp4",
-              "Content-Range": `bytes ${start}-${start + length - 1}/${c.row.bytes}`,
-            },
-            body: await slice(c.path, start, length),
-          });
-          await response.body?.cancel();
-          if (!response.ok) break;
-        }
-      } catch {
-        // The status check below decides the outcome.
+      c.save("uploading", { publish: made.publish_id, target, part: 0 });
+    }
+    // TikTok posts by itself once every part arrives, so a part without a
+    // clear answer is settled by its status and never by sending it again.
+    const { publish, target } = c.state;
+    if (target) {
+      const size = tiktokPart(c.row.bytes);
+      const total = Math.floor(c.row.bytes / size);
+      for (let part = c.state.part; part < total; part++) {
+        if (!c.time()) return next("uploading", undefined, 0);
+        const start = part * size;
+        const length = part === total - 1 ? c.row.bytes - start : size;
+        c.save("uploading", { target: null });
+        const response = await send(c, target, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Range": `bytes ${start}-${start + length - 1}/${c.row.bytes}`,
+          },
+          body: await slice(c.path, start, length),
+        }).catch(() => null);
+        await response?.body?.cancel();
+        if (!response?.ok) return next("processing", { publish });
+        c.save("uploading", { target, part: part + 1 });
       }
-      return next("processing", { publish: made.publish_id });
+      return next("processing", { publish });
     }
     const state = await post("status/fetch/", { publish_id: c.state.publish });
     if (state.status === "FAILED")
@@ -598,7 +605,7 @@ export async function publishDue(
         time: () => Date.now() - began < budget && !signal.aborted,
         save: (status, value) => {
           Object.assign(state, value);
-          write(status, { state: value, claimed: now });
+          write(status, { state, claimed: now });
         },
       });
     }
@@ -606,7 +613,9 @@ export async function publishDue(
     const started = !!(state.session || state.container || state.publish);
     const status = e instanceof SocialFailure ? e.status : 0;
     const permanent = status >= 400 && status < 500 && status !== 429;
-    const tired = row.attempts >= 30 || now - row.created > 32 * day;
+    const tired =
+      row.attempts >= (row.status === "processing" ? 200 : 30) ||
+      now - row.created > 32 * day;
     if (e instanceof Uncertain || (tired && started))
       result = {
         status: "unknown",

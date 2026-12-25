@@ -704,7 +704,7 @@ function render() {
       html += `<section data-view="Revenue|Expenses" class="panel"><h3>Record revenue or expense</h3>${entryForm}<div class="ledger-tools"><label>Ledger dates<select id="ledger-scope"><option>All dates</option><option>Reporting month</option></select></label></div><table id="ledger"><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows.map((r) => `<tr data-kind="${esc(r.kind)}" data-date="${esc(r.date)}"><td>${esc(r.date)}</td><td>${esc(r.kind)}</td><td>${money(r.cents)}</td></tr>`).join("")}</table></section>`;
   }
   if (page === "Marketing")
-    html += `<section data-view="Campaigns" class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local; publishing is not connected.</p><div class="campaign-grid">${state.campaigns
+    html += `<section data-view="Campaigns" class="panel"><h3>Marketing workspace</h3><p>Track campaigns from draft through active to completed. Status changes are local. Publishing is confirmed separately under Social media.</p><div class="campaign-grid">${state.campaigns
       .filter((c) => !product || c.product === product)
       .map(
         (c) =>
