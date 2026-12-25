@@ -247,9 +247,12 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
-        // The selection goes back to the report that is on screen.
-        params = shown;
-        wanted = false;
+        // The selection goes back to the report that is on screen. A refresh
+        // nobody asked for keeps a selection that is still waiting.
+        if (!gentle) {
+          params = shown;
+          wanted = false;
+        }
         if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
