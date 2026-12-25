@@ -184,7 +184,9 @@ function bindVideo(form, box) {
       said.textContent +=
         " · This browser cannot play the file. Check that it is a finished MP4 before you publish it.";
     };
-    video.src = address = URL.createObjectURL(file);
+    // The type is fixed here, so the browser never treats the file as a page.
+    address = URL.createObjectURL(new Blob([file], { type: "video/mp4" }));
+    video.src = address;
     box.append(video, said);
   });
 }

@@ -1,4 +1,4 @@
-import { planned } from "../public/calendar.js";
+import { plan, planned } from "../public/calendar.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -833,4 +833,9 @@ test("the calendar closes a plan that was published in another month", () => {
   content[0].updated = "2026-04-02T00:00:00Z";
   content[0].scheduled = "2026-04-20T10:00:00Z";
   assert.equal(planned(content, publication("published"), "2026-04").length, 2);
+});
+
+test("the calendar draws only a real month", () => {
+  assert.match(plan([], "2026-02"), /datetime="2026-02-28"/);
+  assert.equal(plan([], '2026-02"><img src=x>'), "");
 });

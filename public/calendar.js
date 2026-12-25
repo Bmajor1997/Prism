@@ -56,7 +56,11 @@ export function planned(content, publications, month) {
       .map((c) => ({ ...c, at: c.scheduled })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
-export function plan(entries, month) {
+export function plan(entries, period) {
+  // Only a real year and month reach the page.
+  const [, year, number] = /^(\d{4})-(\d{2})$/.exec(period) ?? [];
+  if (!year) return "";
+  const month = `${Number(year)}-${String(Number(number)).padStart(2, "0")}`;
   const first = new Date(month + "-01T00:00:00Z"),
     days = new Date(
       Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
