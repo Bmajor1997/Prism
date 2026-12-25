@@ -202,7 +202,8 @@ if (globalThis.document) {
     ["pointercancel", false],
   ])
     addEventListener(name, () => (pressed = down), true);
-  // Tab leaves a field by itself, whatever an earlier press did.
+  // Nobody types or tabs in the middle of a press, so an earlier one is over.
+  addEventListener("input", () => (pressed = false), true);
   addEventListener(
     "keydown",
     (e) => e.key === "Tab" && (pressed = false),
@@ -409,7 +410,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         filters.addEventListener("focusout", (e) => {
           if (redrawing || !typed(e) || !unsent(e.target)) return;
           // A press that ends the search must still reach its button.
-          const run = () => leave(e.target);
+          const asked = params[e.target.name];
+          // A newer search of the same field wins over one that waited.
+          const run = () => params[e.target.name] === asked && leave(e.target);
           if (pressed) released(run);
           else setTimeout(run);
         });

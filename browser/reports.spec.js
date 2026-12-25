@@ -843,6 +843,19 @@ test("a redraw keeps the search that is being typed", async ({ page }) => {
   await panel.getByRole("heading", { name: "1 contact" }).click();
   await page.waitForTimeout(300);
   await expect(search).toHaveValue("person5@");
+  // Neither does a search that was still waiting when a newer one was made.
+  await search.fill("person7@");
+  await page.evaluate(() => dispatchEvent(new PointerEvent("pointerdown")));
+  await search.blur();
+  await search.focus();
+  await search.fill("person8@");
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toContainText([
+    "person8@example.com",
+  ]);
+  await page.mouse.move(400, 400);
+  await page.waitForTimeout(300);
+  await expect(search).toHaveValue("person8@");
   // A long press on a button still reaches it.
   await search.fill("person6@");
   await panel.getByRole("button", { name: "Add a contact" }).hover();
