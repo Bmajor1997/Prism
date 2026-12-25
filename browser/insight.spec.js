@@ -148,8 +148,16 @@ test("owner sets a goal and reads a briefing from the overview", async ({
   const panel = page.locator("[data-insight]:visible");
   await panel.getByText("Add a goal", { exact: true }).click();
   const goal = panel.locator("form", { hasText: "Save goal" });
+  const next = goal.getByRole("button", { name: "Next" });
+  await expect(goal.locator("[name=unit]")).toBeHidden();
   await goal.locator("[name=metric]").selectOption("custom");
+  await goal.locator("[name=unit]").selectOption("n");
+  await next.click();
+  // A step is not left before its required fields are filled in.
+  await next.click();
+  await expect(goal.locator("[name=target]")).toBeFocused();
   await goal.locator("[name=target]").fill("40");
+  await next.click();
   await goal.locator("[name=cadence]").selectOption("monthly");
   // The monthly briefing covers last month, so the goal starts there.
   const last = new Date();
@@ -158,22 +166,24 @@ test("owner sets a goal and reads a briefing from the overview", async ({
   await goal.locator("[name=starts]").fill(lastDay.slice(0, 7) + "-01");
   await goal.getByRole("button", { name: "Save goal" }).click();
   await expect(goal.getByRole("alert")).toContainText("Name a custom goal");
+  await goal.getByRole("button", { name: "Back" }).click();
+  await goal.getByRole("button", { name: "Back" }).click();
   await goal.locator("[name=name]").fill("Store reviews");
-  await goal.locator("[name=unit]").selectOption("n");
+  await next.click();
+  await next.click();
   await goal.getByRole("button", { name: "Save goal" }).click();
-  await expect(
-    panel.getByRole("row", {
-      name: /Store reviews Whole business Unavailable/,
-    }),
-  ).toBeVisible();
-  await panel.getByText("Record a custom value").click();
+  const saved = panel
+    .getByRole("listitem")
+    .filter({ hasText: "Store reviews" });
+  await expect(saved).toContainText("Record a value for this period");
+  await saved.getByRole("button", { name: "Record value" }).click();
   await panel.getByLabel("Value so far").fill("45");
-  await panel.getByRole("button", { name: "Record value" }).click();
-  await expect(
-    panel.getByRole("row", {
-      name: /Store reviews Whole business Achieved 45 40/,
-    }),
-  ).toBeVisible();
+  await panel
+    .getByRole("dialog")
+    .getByRole("button", { name: "Record value" })
+    .click();
+  await expect(saved.locator(".status")).toHaveText("Achieved");
+  await expect(saved).toContainText("45target 40");
   await panel.getByText("Record a custom value").click();
   const record = panel.locator("form", { hasText: "Record value" });
   await record.locator("[name=date]").fill(lastDay);
@@ -188,17 +198,28 @@ test("owner sets a goal and reads a briefing from the overview", async ({
   await now.locator("[name=cadence]").selectOption("monthly");
   await now.getByRole("button", { name: "Generate briefing" }).click();
   await expect(
-    panel.getByRole("row", { name: /Goal achieved · Store reviews/ }),
+    panel.locator(".is-good").getByText("Goal achieved · Store reviews"),
   ).toBeVisible();
-  await panel.getByRole("link", { name: "Goals", exact: true }).click();
+  await panel
+    .locator(".is-good")
+    .getByRole("link", { name: "Open Goals" })
+    .click();
   await expect(panel.getByText("Business goals")).toBeVisible();
   await open("page=Intelligence&section=Briefings");
+  await panel.getByRole("button", { name: "Schedules" }).click();
   await panel.getByText("Schedule briefings", { exact: true }).click();
   await panel.getByRole("button", { name: "Save schedule" }).click();
   await expect(
     panel.getByRole("heading", { name: "Briefing schedules" }),
   ).toBeVisible();
-  await expect(panel.getByText("Change weekly schedule")).toBeVisible();
+  await expect(panel.getByRole("listitem")).toContainText(
+    /Weekly · Whole business.*Active/,
+  );
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(panel.getByRole("dialog")).toContainText(
+    "Change weekly schedule",
+  );
+  await page.keyboard.press("Escape");
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });

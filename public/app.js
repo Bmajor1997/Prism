@@ -420,6 +420,27 @@ function shell() {
       : page === "Products" && app
         ? "Product headquarters"
         : "";
+  const news =
+    page === "Home" &&
+    (state.notifications || [])
+      .filter(
+        (n) =>
+          n.key.startsWith("briefing:") &&
+          n.active &&
+          !n.read &&
+          !n.dismissed &&
+          (!$("product").value || n.product === $("product").value),
+      )
+      .sort((a, b) => b.updated.localeCompare(a.updated))[0];
+  $("briefing").hidden = !news;
+  if (news) {
+    $("briefing").innerHTML =
+      `<span class="status accent">Unread</span><span>${esc(news.title)}</span><b>Read it →</b>`;
+    $("briefing").onclick = () => {
+      opening = { briefings: { id: news.key.slice(9) } };
+      go("Intelligence", "Briefings");
+    };
+  }
   $("apps").innerHTML = state.products
     .map(
       (p) =>

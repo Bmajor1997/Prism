@@ -26,7 +26,7 @@ export const file = (label) =>
   field("csv", label, "file", { hint: "Up to 1,000 rows and 250 KB" });
 // Long lists are shown in pages, and the totals above them always cover all rows.
 export const pageSize = 200;
-export function pageOf(query, name, total) {
+export function pageOf(query, name, total, pageSize = 200) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(
     pages,
@@ -39,6 +39,7 @@ export function pageOf(query, name, total) {
       pages > 1
         ? ` (${from + 1}–${Math.min(total, from + pageSize)} of ${total})`
         : "",
+    pager: pages > 1 ? { name, page, pages } : null,
     form: (view, title) =>
       pages > 1 && {
         view,

@@ -1887,33 +1887,22 @@ dialog[open],
   font-variant-numeric: tabular-nums;
 }
 
-.insight-table,
-.insight-form {
-  margin-top: 1.25rem;
+.status.accent {
+  color: var(--violet);
+  background: var(--selected);
 }
-.insight-table summary h4 {
-  display: inline;
-}
-.insight .card {
-  padding: 1rem;
-}
-.insight th,
-.insight td {
-  white-space: nowrap;
-}
-.insight td {
-  overflow-wrap: normal;
-}
-.insight-alert {
-  border-left: 3px solid var(--amber);
-  padding-left: 0.75rem;
-}
-.insight [data-csv] {
-  margin-top: 0.75rem;
-}
-.insight th[scope="row"] {
-  font-weight: 500;
+.briefing-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px var(--sm);
+  margin-top: var(--sm);
   text-align: left;
+  background: transparent;
+}
+.briefing-entry b {
+  color: var(--violet);
+  font-weight: var(--medium);
 }
 @media print {
   aside,
@@ -1922,8 +1911,8 @@ dialog[open],
   #tools,
   #bottom,
   #status,
-  button:not([data-product]),
-  .insight-form {
+  button:not([data-product], [data-sort]),
+  dialog {
     display: none !important;
   }
   .table-scroll {

@@ -53,7 +53,16 @@ test("production refuses unsafe configuration before migrations and redacts inpu
   }
 });
 // Modules loaded only when their tab opens are budgeted separately.
-const deferred = ["editor.js", "handoff.js", "insight.js"];
+const deferred = [
+  "editor.js",
+  "handoff.js",
+  "insight.js",
+  "insight.css",
+  "blocks.js",
+  "charts.js",
+  "format.js",
+  "forms.js",
+];
 test("shell assets stay within the mobile transfer budget", () => {
   const size = (file) => gzipSync(readFileSync(join("public", file))).length;
   const files = readdirSync("public").filter((file) =>

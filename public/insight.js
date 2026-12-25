@@ -1,109 +1,137 @@
 import { esc } from "./ui.js";
+import { bindCharts } from "./charts.js";
+import { act, block, metric, pager } from "./blocks.js";
+import { bindForm, drawForm, fields } from "./forms.js";
+import { ago, cell, show, toCSV } from "./format.js";
+export { toCSV };
 
-const usd = (cents, currency = "USD") =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
-    cents / 100,
-  );
-const formats = {
-  usd,
-  n: (v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 }),
-  pct: (v) => (v * 100).toFixed(1) + "%",
-  money: ([currency, cents]) => usd(cents, currency),
-  date: (v) => new Date(v).toLocaleString(),
-  typed: ([unit, v]) => formats[unit](v),
-};
-const cell = (value, unit) =>
-  unit === "go"
-    ? `<a href="#${esc(new URLSearchParams({ page: value[1], section: value[2], ...(value[3] && { product: value[3] }), ...(value[4] && { month: value[4] }) }))}">${esc(value[0])}</a>`
-    : unit === "link" && /^https:\/\//.test(value)
-      ? `<a href="${esc(value)}" target="_blank" rel="noreferrer">Open source</a>`
-      : esc(show(value, unit));
-const show = (value, unit) =>
-  value === null || value === undefined
-    ? "Unavailable"
-    : (formats[unit]?.(value) ?? String(value));
-function exportCell(value, unit) {
-  if (value === null || value === undefined) return "";
-  if (unit === "usd") return (value / 100).toFixed(2);
-  if (unit === "typed") return exportCell(value[1], value[0]);
-  if (unit === "go") return exportCell(value[0]);
-  if (unit === "money") return value[0] + " " + (value[1] / 100).toFixed(2);
-  if (unit === "date") return new Date(value).toISOString();
-  if (typeof value === "number") return String(value);
-  // Spreadsheet programs run cells that begin with these characters.
-  const text = /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value);
-  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
-}
-export const toCSV = (table) =>
-  [
-    table.columns.map(([name]) => exportCell(name)),
-    ...table.rows.map((r) =>
-      r.map((v, i) => exportCell(v, table.columns[i][1])),
-    ),
-  ]
-    .map((r) => r.join(","))
-    .join("\r\n");
+// Report styles load with the first report, which keeps the first page small.
+if (globalThis.document)
+  await new Promise((done) => {
+    const styles = document.createElement("link");
+    styles.rel = "stylesheet";
+    styles.href = "/insight.css";
+    styles.onload = styles.onerror = done;
+    document.head.append(styles);
+  });
+
 function download(name, text) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   link.download = name;
   link.click();
+  // Some browsers read the file only after this function returns.
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
+// The part of a report someone last opened stays open when it is redrawn.
+const places = new Map();
+// Saving redraws the page, so focus goes back to the button that was used.
+let returning = null;
+const numeric = new Set(["usd", "n", "pct", "x", "money", "typed"]);
 
-function control(f) {
-  const attributes = ["name", "pattern", "min", "max", "step", "maxlength"]
-    .filter((k) => f[k] !== undefined)
-    .map((k) => `${k}="${esc(f[k])}"`)
-    .concat(f.required ? "required" : [])
-    .join(" ");
-  if (f.type === "hidden")
-    return `<input type="hidden" ${attributes} value="${esc(f.value)}">`;
-  if (f.type === "checkbox")
-    return `<label><input type="checkbox" ${attributes} value="${esc(f.value)}"${f.checked ? " checked" : ""}> ${esc(f.label)}</label>`;
-  const hint = f.hint ? `<small>${esc(f.hint)}</small>` : "";
-  if (f.type === "select")
-    return `<label>${esc(f.label)}<select ${attributes}>${f.options.map(([v, n]) => `<option value="${esc(v)}"${v === f.value ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>${hint}</label>`;
-  if (f.type === "textarea")
-    return `<label>${esc(f.label)}<textarea ${attributes}>${esc(f.value ?? "")}</textarea>${hint}</label>`;
-  return `<label>${esc(f.label)}<input type="${f.type === "video" ? "file" : f.type}" ${attributes}${f.type === "video" ? ' accept="video/mp4"' : f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(f.zone && f.value === "UTC" ? Intl.DateTimeFormat().resolvedOptions().timeZone : (f.value ?? ""))}"`}>${hint}</label>`;
+const bodyRows = (t) =>
+  t.rows
+    .map(
+      (r) =>
+        `<tr>${r
+          .map((v, c) => {
+            const unit = t.columns[c][1];
+            return c
+              ? `<td${numeric.has(unit) ? ' class="num"' : ""}>${cell(v, unit)}</td>`
+              : `<th scope="row">${esc(show(v, unit))}</th>`;
+          })
+          .join("")}</tr>`,
+    )
+    .join("");
+function drawTable(t, i, heading) {
+  const export_ = `<button type="button" class="quiet" data-csv="${i}">Export ${esc(t.title.toLowerCase())} CSV</button>`;
+  const body = t.rows.length
+    ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table data-table="${i}"><thead><tr>${t.columns.map(([n, unit], c) => `<th scope="col"${numeric.has(unit) ? ' class="num"' : ""}>${t.rows.length > 1 && !t.pager ? `<button type="button" data-sort="${c}">${esc(n)}</button>` : esc(n)}</th>`).join("")}</tr></thead><tbody>${bodyRows(t)}</tbody></table></div><div class="table-tools">${export_}${pager(t.pager, t.title)}</div>`
+    : `<p class="viz-empty">${esc(t.empty ?? "No records available for this selection.")}</p>`;
+  return heading ? `<h5>${esc(heading)}</h5>${body}` : body;
 }
-function draw(view) {
-  const cards = view.cards
-    .map(
-      ([label, value, unit, note]) =>
-        `<article class="card">${esc(label)}<strong class="${value === null || value === undefined ? "na" : value < 0 ? "loss" : ""}">${esc(show(value, unit))}</strong><small>${esc(note?.unit ? note.text + " " + show(note.value, note.unit) : (note ?? ""))}</small></article>`,
-    )
-    .join("");
-  const tables = view.tables
-    .map(
-      (t, i) =>
-        `<details class="insight-table"${i < 2 || t.open ? " open" : ""}><summary><h4>${esc(t.title)}</h4></summary>${
-          t.rows.length
-            ? `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(t.title)}"><table><thead><tr>${t.columns.map(([n]) => `<th scope="col">${esc(n)}</th>`).join("")}</tr></thead><tbody>${t.rows
-                .map(
-                  (r) =>
-                    `<tr>${r.map((v, c) => (c ? `<td>${cell(v, t.columns[c][1])}</td>` : `<th scope="row">${esc(show(v, t.columns[0][1]))}</th>`)).join("")}</tr>`,
-                )
-                .join(
-                  "",
-                )}</tbody></table></div><button data-csv="${i}">Export ${esc(t.title.toLowerCase())} CSV</button>`
-            : `<p>${esc(t.empty ?? "No records available for this selection.")}</p>`
-        }</details>`,
-    )
-    .join("");
-  const forms = view.forms
-    .map(
-      (f, i) =>
-        `<details class="insight-form"><summary>${esc(f.title)}</summary>${f.note ? `<p>${esc(f.note)}</p>` : ""}<form data-insight-form="${i}">${f.fields.map(control).join("")}<button>${esc(f.submit)}</button></form></details>`,
-    )
-    .join("");
+function draw(view, place) {
+  const visuals = view.visuals ?? [];
+  const placed = new Set();
+  const inline = (i, heading) => {
+    placed.add(i);
+    return drawTable(view.tables[i], i, heading);
+  };
+  const named = view.groups ?? [];
+  const part = (group) => {
+    const own = (item) => !named.length || (item.group ?? named[0]) === group;
+    const cards = view.cards.filter((c) => own(c[5] ?? {}));
+    const blocks = visuals
+      .filter(own)
+      .map((b) => block(b, inline))
+      .join("");
+    let opened = 0;
+    const tables = view.tables
+      .map((t, i) => {
+        if (placed.has(i) || !own(t)) return "";
+        // Charts lead. Their records stay one click away.
+        const open = t.open || (!visuals.length && opened++ < 2);
+        return `<details class="insight-table"${open ? " open" : ""}><summary><h4>${esc(t.title)}</h4></summary>${drawTable(t, i)}</details>`;
+      })
+      .join("");
+    const actions = view.forms
+      .map((f, i) =>
+        f.row || !own(f)
+          ? ""
+          : act(String(i), {}, f.title, f.primary ? "strong" : "quiet"),
+      )
+      .join("");
+    const filters =
+      view.filters && own(view.filters)
+        ? `<form class="filters" data-filters aria-label="Filter">${fields(view.filters.fields)}</form>`
+        : "";
+    return `${cards.length ? `<div class="cards">${cards.map(metric).join("")}</div>` : ""}${actions ? `<div class="insight-actions">${actions}</div>` : ""}${filters}${blocks ? `<div class="blocks">${blocks}</div>` : ""}${tables}`;
+  };
   // Anything that changes how the figures read stays in view.
-  const empty = !view.cards.length && !view.tables.length;
+  const empty = !view.cards.length && !view.tables.length && !visuals.length;
   const said = [...(view.alerts ?? []), ...(empty ? view.notes : [])]
     .map((n) => `<p class="insight-alert">${esc(n)}</p>`)
     .join("");
-  return `${said}${view.fresh ? `<p>Latest source record · ${esc(formats.date(view.fresh))}</p>` : ""}${cards ? `<div class="cards">${cards}</div>` : ""}${tables}${forms}${view.more ? `<p>${cell([...view.more, view.product], "go")}</p>` : ""}${view.notes.length && !empty ? `<details><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>` : ""}${view.tables.length ? "<button data-print>Print or save as PDF</button>" : ""}`;
+  const body = named.length
+    ? `<div class="segments" role="group" aria-label="Parts of this report">${named.map((g) => `<button type="button" data-part="${esc(g)}" aria-pressed="${g === place}">${esc(g)}</button>`).join("")}</div>${named.map((g) => `<div class="insight-part" data-in="${esc(g)}"${g === place ? "" : " hidden"}>${part(g)}</div>`).join("")}`
+    : part();
+  return `${said}${view.fresh ? `<p class="fresh">Latest source record <time datetime="${new Date(view.fresh).toISOString()}">${esc(ago(view.fresh))}</time> · ${esc(show(view.fresh, "date"))}</p>` : ""}${body}${view.more ? `<p class="more">${cell([...view.more, view.product], "go")}</p>` : ""}${view.notes.length && !empty ? `<details class="insight-notes"><summary>How this is calculated</summary>${view.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</details>` : ""}${view.tables.length ? '<button type="button" class="quiet" data-print>Print or save as PDF</button>' : ""}`;
+}
+const raw = (v, unit) =>
+  v === null || v === undefined
+    ? null
+    : ["typed", "money"].includes(unit)
+      ? v[1]
+      : unit === "go"
+        ? v[0]
+        : v;
+function bindTable(table, spec) {
+  for (const button of table.querySelectorAll("[data-sort]"))
+    button.onclick = () => {
+      const c = Number(button.dataset.sort),
+        unit = spec.columns[c][1],
+        header = button.parentElement;
+      const order = header.getAttribute("aria-sort") === "ascending" ? -1 : 1;
+      for (const th of table.tHead.rows[0].cells)
+        th.removeAttribute("aria-sort");
+      header.setAttribute(
+        "aria-sort",
+        order === 1 ? "ascending" : "descending",
+      );
+      const rows = [...spec.rows].sort((x, y) => {
+        const a = raw(x[c], unit),
+          b = raw(y[c], unit);
+        // Missing values stay last in both directions.
+        if (a === null || b === null) return (a === null) - (b === null);
+        return (
+          order *
+          (typeof a === "number" && typeof b === "number"
+            ? a - b
+            : String(a).localeCompare(String(b), undefined, { numeric: true }))
+        );
+      });
+      table.tBodies[0].innerHTML = bodyRows({ ...spec, rows });
+    };
 }
 
 // Loads each visible report once per workspace render. A changed selection
@@ -113,7 +141,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     if (panel.hidden || panel.dataset.loaded) continue;
     panel.dataset.loaded = "true";
     const output = panel.querySelector(".insight-output");
-    const open = async (extra = {}) => {
+    let params = {},
+      latest = 0,
+      drawn = false,
+      jump = false;
+    // A refused request keeps the report and its earlier selection. A form
+    // that asked for it shows the reason itself.
+    const open = async (extra = {}, strict = false) => {
+      const before = params;
+      params = { ...params, ...extra };
+      jump = "id" in extra;
+      const turn = ++latest;
       output.setAttribute("aria-busy", "true");
       try {
         const view = await api(
@@ -122,25 +160,95 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               name: panel.dataset.insight,
               month,
               product,
-              ...extra,
+              ...params,
             }),
         );
-        if (output.isConnected) bind(view);
+        if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
-        if (!output.isConnected) return;
+        if (!output.isConnected || turn !== latest) return;
+        params = before;
+        if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
         alert.textContent = e.message;
         output.querySelector(":scope > [role=alert]")?.remove();
-        if (!output.querySelector("form")) output.replaceChildren();
+        if (!drawn) output.replaceChildren();
         output.prepend(alert);
       } finally {
-        output.removeAttribute("aria-busy");
+        if (turn === latest) output.removeAttribute("aria-busy");
       }
     };
     output.refresh = open;
     const bind = (view) => {
-      output.innerHTML = draw(view);
+      const active = output.querySelector(
+        "[data-filters]:focus-within, [data-load]:focus",
+      )
+        ? document.activeElement
+        : null;
+      const key = panel.dataset.insight;
+      if (!view.groups?.includes(places.get(key))) places.delete(key);
+      if (jump && view.group) places.set(key, view.group);
+      const place = places.get(key) ?? view.groups?.[0];
+      drawn = true;
+      output.innerHTML = draw(view, place);
+      if (active)
+        (
+          (active.name &&
+            output.querySelector(`[data-filters] [name="${active.name}"]`)) ||
+          output.querySelector(
+            ".pager button:not(:disabled), article.report h4",
+          )
+        )?.focus();
+      if (returning?.key === key) {
+        const { act, preset } = returning;
+        returning = null;
+        const again = [...output.querySelectorAll("[data-act]")].find(
+          (b) => b.dataset.act === act && b.dataset.preset === preset,
+        );
+        const heading = panel.querySelector("h3");
+        heading.tabIndex = -1;
+        (again?.checkVisibility() ? again : heading).focus({
+          preventScroll: true,
+        });
+      }
+      bindCharts(output);
+      for (const table of output.querySelectorAll("[data-table]"))
+        bindTable(table, view.tables[table.dataset.table]);
+      for (const b of output.querySelectorAll("[data-part]"))
+        b.onclick = () => {
+          places.set(key, b.dataset.part);
+          for (const other of output.querySelectorAll("[data-part]"))
+            other.setAttribute("aria-pressed", String(other === b));
+          for (const part of output.querySelectorAll(".insight-part"))
+            part.hidden = part.dataset.in !== b.dataset.part;
+        };
+      for (const b of output.querySelectorAll("[data-load]"))
+        b.onclick = () => open(JSON.parse(b.dataset.load));
+      const filters = output.querySelector("[data-filters]");
+      if (filters) {
+        // A new filter starts again at the first page.
+        const apply = () =>
+          open({
+            ...view.filters.reset,
+            ...Object.fromEntries(new FormData(filters)),
+          });
+        filters.onsubmit = (e) => {
+          e.preventDefault();
+          apply();
+        };
+        // A date is complete when its field is left, not at each digit.
+        const typed = (e) => e.target.matches("[type=date],[type=search]");
+        filters.onchange = (e) => typed(e) || apply();
+        filters.onkeydown = (e) => {
+          if (e.key !== "Enter" || !typed(e)) return;
+          e.preventDefault();
+          apply();
+        };
+        filters.addEventListener("focusout", (e) => {
+          if (typed(e) && e.target.value !== e.target.defaultValue)
+            setTimeout(apply);
+        });
+      }
       for (const b of output.querySelectorAll("[data-csv]"))
         b.onclick = () => {
           const table = view.tables[b.dataset.csv];
@@ -153,12 +261,73 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (print)
         print.onclick = () => {
           // Closed sections would be missing from the printed report.
-          for (const d of output.querySelectorAll(".insight-table"))
-            d.open = true;
+          for (const d of output.querySelectorAll("details")) d.open = true;
           window.print();
         };
-      for (const form of output.querySelectorAll("[data-insight-form]")) {
-        const spec = view.forms[form.dataset.insightForm];
+      // One click is enough where nothing has to be entered or confirmed.
+      let sending = false;
+      const send = async (spec) => {
+        if (sending) return;
+        sending = true;
+        try {
+          const saved = await api(
+            "action/" + spec.action,
+            Object.fromEntries(spec.fields.map((f) => [f.name, f.value])),
+          );
+          returning = { key, ...used, params };
+          await reload();
+          status(saved.message || "Changes saved");
+        } catch (e) {
+          status(e.message);
+        } finally {
+          sending = false;
+        }
+      };
+      let used = {};
+      const launch = (name, preset) => {
+        used = { act: name, preset: JSON.stringify(preset) };
+        const i = view.forms.findIndex(
+          (f, k) => f.key === name || String(k) === name,
+        );
+        if (view.forms[i].direct) return send(view.forms[i]);
+        const given = Object.keys(preset).length;
+        let dialog = output.querySelector(`dialog[data-form-index="${i}"]`);
+        // What someone typed is still there when they open the same form again.
+        if (dialog?.dataset.plain && !given) return dialog.showModal();
+        dialog?.remove();
+        const spec = {
+          ...view.forms[i],
+          title: preset.title ?? view.forms[i].title,
+          fields: view.forms[i].fields.map((f) =>
+            Object.hasOwn(preset, f.name)
+              ? {
+                  ...f,
+                  value: preset[f.name],
+                  ...(preset.lock?.includes(f.name) && { type: "hidden" }),
+                }
+              : f,
+          ),
+        };
+        dialog = document.createElement("dialog");
+        dialog.className = "insight-dialog";
+        dialog.dataset.formIndex = i;
+        if (!given) dialog.dataset.plain = "true";
+        dialog.setAttribute("aria-label", spec.title);
+        dialog.innerHTML = drawForm(spec);
+        output.append(dialog);
+        dialog.querySelector("[data-close]").onclick = () => dialog.close();
+        const form = dialog.querySelector("form");
+        // Once a save was sent it cannot be taken back, so the dialog stays.
+        dialog.oncancel = (e) => {
+          if (form.dataset.sent) e.preventDefault();
+        };
+        bindForm(form);
+        submit(form, spec);
+        dialog.showModal();
+      };
+      for (const b of output.querySelectorAll("[data-act]"))
+        b.onclick = () => launch(b.dataset.act, JSON.parse(b.dataset.preset));
+      const submit = (form, spec) => {
         form.onsubmit = async (event) => {
           event.preventDefault();
           if (form.getAttribute("aria-busy") === "true") return;
@@ -182,7 +351,11 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
                   throw Error("Choose a file up to 250 KB");
                 data[key] = await value.text();
               }
-            if (spec.view) await open(data);
+            // Closing the dialog during an upload stops before anything happens.
+            if (!form.closest("dialog").open) return;
+            form.dataset.sent = "true";
+            form.querySelector("[data-close]").disabled = true;
+            if (spec.view) await open(data, true);
             else {
               const saved = await api("action/" + spec.action, data);
               if (saved.location) {
@@ -191,6 +364,12 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
                 location.assign(saved.location);
                 return;
               }
+              returning = {
+                key: panel.dataset.insight,
+                ...used,
+                params: { ...params, ...saved.show },
+                jump: !!saved.show,
+              };
               await reload();
               // Queued work finishes in the background, so check back for it.
               if (saved.message?.startsWith("Refresh queued"))
@@ -200,7 +379,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
                   const now = document.querySelector(
                     `[data-insight="${panel.dataset.insight}"]:not([hidden]) .insight-output`,
                   );
-                  if (!now?.querySelector("form :focus")) now?.refresh?.();
+                  if (!now?.querySelector("dialog[open], form :focus"))
+                    now?.refresh?.();
                 }, 45000);
               status(saved.message || "Changes saved");
             }
@@ -208,13 +388,22 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             const alert = document.createElement("p");
             alert.setAttribute("role", "alert");
             alert.textContent = e.message;
-            form.append(alert);
+            form.querySelector(".dialog-actions").before(alert);
+            alert.scrollIntoView({ block: "nearest" });
           } finally {
+            delete form.dataset.sent;
+            form.querySelector("[data-close]").disabled = false;
             form.removeAttribute("aria-busy");
           }
         };
-      }
+      };
     };
-    open(chosen?.[panel.dataset.insight]);
+    const asked = chosen?.[panel.dataset.insight];
+    if (asked || returning?.key !== panel.dataset.insight) open(asked);
+    else {
+      const { params: kept, jump: shown } = returning;
+      open(kept);
+      jump = shown;
+    }
   }
 }
