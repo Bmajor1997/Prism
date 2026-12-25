@@ -5,3 +5,7 @@ test-results/
 playwright-report/
 coverage/
 .browsers/
+
+# Mutation test output
+.mutation-tmp/
+mutation/reports/

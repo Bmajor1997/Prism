@@ -1,0 +1,26 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test --test-isolation=none tests/money.test.js"
+  },
+  "mutate": ["money.js"],
+  "ignorePatterns": ["/screens", "/browser"],
+  "concurrency": 2,
+  "timeoutMS": 20000,
+  "disableTypeChecks": false,
+  "plugins": [],
+  "reporters": ["clear-text", "json"],
+  "clearTextReporter": {
+    "logTests": false,
+    "reportTests": false
+  },
+  "jsonReporter": {
+    "fileName": "mutation/reports/money.json"
+  },
+  "tempDirName": ".mutation-tmp",
+  "thresholds": {
+    "high": 95,
+    "low": 85,
+    "break": 85
+  }
+}
