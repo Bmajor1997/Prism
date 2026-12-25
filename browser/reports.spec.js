@@ -859,5 +859,11 @@ test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {
   await expect(
     panel.getByRole("heading", { name: /207 contacts/ }),
   ).toBeVisible();
-  expect(views).toBe(before);
+  // The latest report follows it. The row is filtered out, so its heading has
+  // the focus.
+  await expect.poll(() => views).toBe(before + 1);
+  await expect(panel.locator(".insight-output")).not.toHaveAttribute(
+    "aria-busy",
+  );
+  await expect(panel.locator("h3").first()).toBeFocused();
 });

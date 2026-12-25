@@ -213,15 +213,19 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       latest = 0,
       shown = {},
       wanted = false,
+      requested = null,
       drawn = false,
       redrawing = false,
       jump = false;
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
-    const open = async (extra = {}, strict = false, gentle = false) => {
-      // A refresh nobody asked for never replaces a report that somebody did.
-      if (gentle && wanted) return;
-      if (!gentle) wanted = true;
+    const load = async (extra, strict, gentle) => {
+      if (gentle) {
+        // A refresh nobody asked for waits for a report that somebody did. A
+        // still newer request brings the latest by itself.
+        if (wanted) await requested;
+        if (wanted || !output.isConnected) return;
+      } else wanted = true;
       params = { ...params, ...extra };
       jump = "id" in extra;
       const turn = ++latest;
@@ -245,7 +249,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           );
         // It also leaves a draft alone.
         if (!wanted && output.querySelector("dialog[data-plain]")) return;
-        if (output.isConnected && turn === latest) bind(view);
+        if (!output.isConnected || turn !== latest) return;
+        if (gentle) returning = gentle;
+        bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
         // The selection goes back to the report that is on screen.
@@ -261,6 +267,11 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       } finally {
         if (turn === latest) output.removeAttribute("aria-busy");
       }
+    };
+    const open = (extra = {}, strict = false, gentle = null) => {
+      const turn = load(extra, strict, gentle);
+      if (!gentle) requested = turn.catch(() => {});
+      return turn;
     };
     output.refresh = open;
     // Whether a field holds something that the report was not asked for.
@@ -320,8 +331,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (returning?.key === key) {
         const { act, preset } = returning;
         returning = null;
-        // Someone who already went on to a filter stays there.
-        if (!active?.name) {
+        // Someone who already went on to a filter or page stays there.
+        if (!active) {
           const again = [...output.querySelectorAll("[data-act]")].find(
             (b) => b.dataset.act === act && b.dataset.preset === preset,
           );
@@ -585,7 +596,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               dialog.onclose = () => {
                 if (!output.isConnected) return;
                 returning = again;
-                open({}, false, !changed).finally(() => {
+                open({}, false, changed ? null : again).finally(() => {
                   if (returning === again) returning = null;
                 });
               };
