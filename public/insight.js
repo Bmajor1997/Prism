@@ -238,6 +238,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       shown = {},
       wanted = false,
       requested = null,
+      applied = 0,
       drawn = false,
       redrawing = false,
       jump = false;
@@ -388,11 +389,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const filters = output.querySelector("[data-filters]");
       if (filters) {
         // A new filter starts again at the first page.
-        const apply = () =>
-          open({
+        const apply = () => {
+          applied++;
+          return open({
             ...view.filters.reset,
             ...Object.fromEntries(new FormData(filters)),
           });
+        };
         // Leaving a field comes late, so another filter may have sent its text.
         const leave = (field) => unsent(field) && apply();
         filters.onsubmit = (e) => {
@@ -410,9 +413,9 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         filters.addEventListener("focusout", (e) => {
           if (redrawing || !typed(e) || !unsent(e.target)) return;
           // A press that ends the search must still reach its button.
-          const asked = params[e.target.name];
-          // A newer search of the same field wins over one that waited.
-          const run = () => params[e.target.name] === asked && leave(e.target);
+          const turn = applied;
+          // Filters applied since then win over a search that waited.
+          const run = () => turn === applied && leave(e.target);
           if (pressed) released(run);
           else setTimeout(run);
         });
