@@ -861,7 +861,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
         (!product || c.product === product) &&
         (!c.scheduled || c.scheduled.startsWith(month)),
     );
-    html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approval and scheduling are local; no posts or emails are sent. Unscheduled drafts remain visible.</p>${
+    html += `<section data-view="Content calendar|Social media" class="panel calendar"><h3>Content calendar · ${esc(month)}</h3><p>UTC publishing plan. Approving or scheduling content here sends nothing. Only videos confirmed under Video publishing are posted. Unscheduled drafts remain visible.</p>${
       items
         .map(
           (c) =>

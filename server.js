@@ -241,10 +241,15 @@ const limitWorkspace = workspaceLimiter();
 async function readBody(req, limit) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > limit) throw Error("Request too large");
-    chunks.push(chunk);
+  const timer = setTimeout(() => req.destroy(Error("Too slow")), 300000);
+  try {
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) throw Error("Request too large");
+      chunks.push(chunk);
+    }
+  } finally {
+    clearTimeout(timer);
   }
   return Buffer.concat(chunks).toString("utf8");
 }
@@ -1141,6 +1146,9 @@ const server = http.createServer(async (req, res) => {
     if (tenantDB && tenantDB !== legacy) tenantDB.close();
   }
 });
+// A 100 MB video needs more than the default five minutes on a slow line.
+// Other requests are limited while their body is read.
+server.requestTimeout = 1800000;
 server.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
   console.log("Prism ready"),
 );

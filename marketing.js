@@ -92,6 +92,14 @@ export function transitionContent(db, v) {
   db.prepare(
     "UPDATE marketing_content SET status=?,scheduled=?,updated=? WHERE id=? AND product=?",
   ).run(v.status, scheduled, new Date().toISOString(), v.id, v.product);
+  if (v.status === "draft") cancelWaiting(db, v.id);
+}
+// A video waits for one approval. Withdrawing it, or changing the copy, ends
+// the wait even if the same copy is approved again later.
+export function cancelWaiting(db, content) {
+  db.prepare(
+    "UPDATE publications SET status='cancelled',note='Approval was withdrawn.',finished=? WHERE content=? AND status='scheduled'",
+  ).run(Date.now(), content);
 }
 
 // Approval covers this saved copy only. Media stays on the owner's device.

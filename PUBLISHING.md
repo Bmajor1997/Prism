@@ -18,17 +18,19 @@ Platform rules, reviews and quotas change. Check each platform's current terms b
 
 ## Publishing
 
-Approve the content first, then choose the account, video, audience and time and confirm. Each publication covers one saved title, caption and video. Changing the content or withdrawing approval before the start cancels it.
+Approve the content first, then choose the account, video, audience and time and confirm. Each publication covers one saved title, caption and video. Changing the content or withdrawing approval before the start cancels it, even if the same copy is approved again. A publication that could not start within a day of its planned time is cancelled instead of being posted late.
 
-Videos up to 100 MB are held in the `publish` folder of the data directory and deleted when the publication ends. Unused uploads are deleted after a day. The server needs an upload speed of about 25 Mbit/s for the largest files. Backups do not include them, so a waiting publication restored from a backup fails and asks for the video again.
+Videos up to 100 MB are held in the `publish` folder of the data directory and deleted when the publication ends. Unused uploads are deleted after a day. One video uploads at a time, and uploads stop when the server is low on storage. The server needs an upload speed of about 25 Mbit/s for the largest files. Backups do not include them, so a waiting publication restored from a backup fails and asks for the video again. After a restore, compare the account with the history before scheduling again, because a video may have been posted after the backup was made.
 
 ## Results
 
 Prism reports **Published** only after the platform confirms it. An interrupted YouTube upload continues from the bytes YouTube already holds. Instagram and TikTok are asked for the status before any further step.
 
-When a platform gives no final answer, the result is **Unknown** and is never sent again automatically. Check the account and record what happened.
+When a platform gives no final answer, the result is **Unknown** and is never sent again automatically. Check the account and record what happened. Outcomes you record are counted separately from those the platform confirmed.
 
-Disconnecting deletes the stored access from Prism and keeps the history. Remove access on the platform as well. Performance figures stay on each platform.
+When a platform ends access, the account shows **Reconnect needed**. Prism renews Instagram access in the background while publishing is enabled.
+
+Disconnecting deletes the stored access from Prism and keeps the history. It works while publishing is switched off. A video that was already being processed becomes unknown. Remove access on the platform as well. Performance figures stay on each platform.
 
 ## Verification status
 

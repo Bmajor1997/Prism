@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, rm, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { once } from "node:events";
 import { seal, unseal } from "./security.js";
 import { configured } from "./directory.js";
 import { boundedJSON } from "./provider-response.js";
 import { required, transaction } from "./money.js";
-import { call, socialAccess, SocialFailure } from "./social-oauth.js";
+import { call, refusal, socialAccess, SocialFailure } from "./social-oauth.js";
 const minute = 60000;
 const day = 86400000;
 export const maxVideo = 100 * 1024 ** 2;
@@ -16,11 +16,29 @@ export const videoFolder = (root, tenant) =>
   join(root, "publish", tenant || "legacy");
 
 // ---- Video files wait on this server only until their publication ends.
+const receiving = new Set();
 export async function receiveVideo(db, folder, stream, now = Date.now()) {
+  // One at a time, so parallel uploads cannot pass the limit together.
+  if (receiving.has(folder))
+    throw Error("Another video is uploading. Wait for it to finish");
+  receiving.add(folder);
+  try {
+    return await storeVideo(db, folder, stream, now);
+  } finally {
+    receiving.delete(folder);
+  }
+}
+async function storeVideo(db, folder, stream, now) {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await sweepVideos(db, folder, now);
   if ((await readdir(folder)).length >= 5)
     throw Error("Five videos are already waiting. Finish or cancel one first");
+  // The workspace databases share this disk and must always have room.
+  const disk = await statfs(folder);
+  if (disk.bavail * disk.bsize < 2 * maxVideo)
+    throw Error(
+      "This server is low on storage. Ask the operator to free space",
+    );
   const id = randomUUID(),
     path = join(folder, id);
   const out = createWriteStream(path, { mode: 0o600, flags: "wx" });
@@ -72,10 +90,12 @@ export async function sweepVideos(db, folder, now = Date.now()) {
     if (!idPattern.test(name) || used.has(name)) continue;
     const path = join(folder, name);
     const info = await stat(path).catch(() => null);
-    const ended = db
-      .prepare("SELECT 1 FROM publications WHERE file=?")
-      .get(name);
-    if (info && (ended || info.mtimeMs < now - day))
+    // Read again: the video may have been scheduled while waiting.
+    const status = db
+      .prepare("SELECT status FROM publications WHERE file=?")
+      .get(name)?.status;
+    if (["scheduled", "uploading", "processing"].includes(status)) continue;
+    if (info && (status || info.mtimeMs < now - day))
       await rm(path, { force: true });
   }
 }
@@ -92,8 +112,9 @@ const privacy = {
   ],
 };
 const captionLimit = { youtube: 5000, instagram: 2200, tiktok: 2200 };
-export async function schedulePublication(db, v, context, now = Date.now()) {
-  const { vault, publishing, folder } = context;
+// Everything except the video, so a mistake is found before a long upload.
+export function checkPublication(db, v, context, now = Date.now()) {
+  const { vault, publishing } = context;
   if (!publishing) throw Error("Publishing is switched off on this server");
   if (!configured(vault)) throw Error("Provider storage is not configured");
   if (v.confirm !== "publish") throw Error("Confirm publication");
@@ -105,11 +126,18 @@ export async function schedulePublication(db, v, context, now = Date.now()) {
     .get(v.content, v.product);
   if (!account || !content || content.platform !== account.platform)
     throw Error("Choose content and an account for the same platform");
+  if (!account.credential || account.error)
+    throw Error("Reconnect this account first");
   if (!["approved", "scheduled"].includes(content.status))
     throw Error("Approve this content first");
   if (!privacy[account.platform].includes(v.privacy))
     throw Error("Choose an audience this platform supports");
-  if (content.body.length > captionLimit[account.platform])
+  // YouTube counts bytes, the others count characters.
+  if (
+    (account.platform === "youtube"
+      ? Buffer.byteLength(content.body)
+      : content.body.length) > captionLimit[account.platform]
+  )
     throw Error("The caption is too long for this platform");
   if (
     account.platform === "youtube" &&
@@ -120,26 +148,41 @@ export async function schedulePublication(db, v, context, now = Date.now()) {
     throw Error(
       "YouTube needs a title up to 100 characters without < or >, and a children's content choice",
     );
-  if (!idPattern.test(v.file)) throw Error("Choose an MP4 video");
-  const path = join(folder, v.file);
-  const info = await stat(path).catch(() => null);
-  if (!info) throw Error("Choose the video again");
-  const hash = await fileDigest(path);
   let due = now;
   if (v.starts) {
     due = Date.parse(v.starts + (/Z$/.test(v.starts) ? "" : "Z"));
     if (!Number.isFinite(due) || due < now - minute || due > now + 30 * day)
       throw Error("Choose a UTC time within the next 30 days");
   }
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM publications WHERE content=? AND account=? AND status IN ('scheduled','uploading','processing','published','unknown')",
+      )
+      .get(content.id, account.id)
+  )
+    throw Error("This content is already scheduled or published here");
+  return { account, content, due };
+}
+export async function schedulePublication(db, v, context, now = Date.now()) {
+  if (!idPattern.test(v.file)) throw Error("Choose an MP4 video");
+  const path = join(context.folder, v.file);
+  try {
+    return await savePublication(db, v, context, path, now);
+  } catch (e) {
+    // A refused request must not leave its video counting towards the limit.
+    if (!db.prepare("SELECT 1 FROM publications WHERE file=?").get(v.file))
+      await rm(path, { force: true });
+    throw e;
+  }
+}
+async function savePublication(db, v, context, path, now) {
+  checkPublication(db, v, context, now);
+  const info = await stat(path).catch(() => null);
+  if (!info) throw Error("Choose the video again");
+  const hash = await fileDigest(path);
   return transaction(db, () => {
-    if (
-      db
-        .prepare(
-          "SELECT 1 FROM publications WHERE content=? AND account=? AND status IN ('scheduled','uploading','processing','published','unknown')",
-        )
-        .get(content.id, account.id)
-    )
-      throw Error("This content is already scheduled or published here");
+    const { account, content, due } = checkPublication(db, v, context, now);
     if (db.prepare("SELECT 1 FROM publications WHERE file=?").get(v.file))
       throw Error("Choose the video again");
     db.prepare(
@@ -151,7 +194,11 @@ export async function schedulePublication(db, v, context, now = Date.now()) {
       content.id,
       content.title,
       content.body,
-      JSON.stringify({ privacy: v.privacy, kids: v.kids === "yes" }),
+      JSON.stringify({
+        privacy: v.privacy,
+        kids: v.kids === "yes",
+        planned: due,
+      }),
       v.file,
       info.size,
       hash,
@@ -174,27 +221,30 @@ async function fileDigest(path) {
   }
   return hash.digest("hex");
 }
-export function cancelPublication(db, v) {
+// A claim older than this was left by an interrupted run.
+const claimLife = 2 * minute;
+export function cancelPublication(db, v, _context, now = Date.now()) {
   const changed = db
     .prepare(
-      "UPDATE publications SET status='cancelled',finished=? WHERE id=? AND product=? AND status='scheduled' AND claimed IS NULL",
+      "UPDATE publications SET status='cancelled',finished=? WHERE id=? AND product=? AND status='scheduled' AND (claimed IS NULL OR claimed<?)",
     )
-    .run(Date.now(), v.id, v.product).changes;
+    .run(now, v.id, v.product, now - claimLife).changes;
   if (!changed) throw Error("Only a waiting publication can be cancelled");
   return { message: "Publication cancelled" };
 }
+export const ownerNote = "Outcome recorded by the owner";
 export function resolveUnknown(db, v) {
   if (!["published", "failed"].includes(v.outcome))
     throw Error("Choose what you found");
   const changed = db
     .prepare(
-      "UPDATE publications SET status=?,note='Outcome recorded by the owner',finished=? WHERE id=? AND product=? AND status='unknown'",
+      "UPDATE publications SET status=?,note=?,finished=? WHERE id=? AND product=? AND status='unknown'",
     )
-    .run(v.outcome, Date.now(), v.id, v.product).changes;
+    .run(v.outcome, ownerNote, Date.now(), v.id, v.product).changes;
   if (!changed) throw Error("Choose a publication with an unknown outcome");
   return { message: "Outcome recorded" };
 }
-export function disconnectSocial(db, v) {
+export function disconnectSocial(db, v, _context, now = Date.now()) {
   if (v.confirm !== "disconnect") throw Error("Confirm removal");
   return transaction(db, () => {
     const found = db
@@ -204,14 +254,17 @@ export function disconnectSocial(db, v) {
     if (
       db
         .prepare(
-          "SELECT 1 FROM publications WHERE account=? AND status IN ('uploading','processing')",
+          "SELECT 1 FROM publications WHERE account=? AND status IN ('scheduled','uploading','processing') AND claimed>=?",
         )
-        .get(v.account)
+        .get(v.account, now - claimLife)
     )
-      throw Error("Wait for the current publication to finish");
+      throw Error("A video is being sent right now. Try again in a minute");
+    db.prepare(
+      "UPDATE publications SET status='unknown',note='The account was disconnected before the platform confirmed this video. Check the account.',finished=? WHERE account=? AND status IN ('uploading','processing')",
+    ).run(now, v.account);
     db.prepare(
       "UPDATE publications SET status='cancelled',finished=? WHERE account=? AND status='scheduled'",
-    ).run(Date.now(), v.account);
+    ).run(now, v.account);
     // History stays, so the row is kept without its credential.
     db.prepare(
       "UPDATE social_accounts SET credential='',error='Disconnected' WHERE id=?",
@@ -226,6 +279,8 @@ export function disconnectSocial(db, v) {
 // ---- Platform steps. Each returns the next saved state. A step throws
 // Uncertain when a post may exist, so it is never sent twice.
 class Uncertain extends Error {}
+// The owner cancelled, edited or disconnected while a step was running.
+class Stopped extends Error {}
 const next = (status, state, wait = minute) => ({ status, state, wait });
 const done = (id, url, note) => ({ status: "published", id, url, note });
 const failed = (note) => ({ status: "failed", note });
@@ -294,9 +349,9 @@ const steps = {
           }),
         },
       );
-      await response.body?.cancel();
       if (!response.ok)
-        throw new SocialFailure("YouTube refused the upload.", response.status);
+        throw await refusal(response, "YouTube refused the upload.");
+      await response.body?.cancel();
       session = allowed(response.headers.get("location"), "googleapis.com");
       c.save("uploading", { session });
     }
@@ -476,8 +531,8 @@ const steps = {
       const target = allowed(made.upload_url, "tiktokapis.com");
       c.save("uploading", { publish: made.publish_id, target, part: 0 });
     }
-    // TikTok posts by itself once every part arrives, so a part without a
-    // clear answer is settled by its status and never by sending it again.
+    // TikTok posts by itself once every part arrives. Earlier parts can be sent
+    // again, but a last part without a clear answer is settled by its status.
     const { publish, target } = c.state;
     if (target) {
       const size = tiktokPart(c.row.bytes);
@@ -486,7 +541,8 @@ const steps = {
         if (!c.time()) return next("uploading", undefined, 0);
         const start = part * size;
         const length = part === total - 1 ? c.row.bytes - start : size;
-        c.save("uploading", { target: null });
+        const last = part === total - 1;
+        c.save("uploading", last ? { target: null } : { part });
         const response = await send(c, target, {
           method: "PUT",
           headers: {
@@ -496,6 +552,9 @@ const steps = {
           body: await slice(c.path, start, length),
         }).catch(() => null);
         await response?.body?.cancel();
+        const code = response?.status ?? 503;
+        if (!last && (code === 429 || code >= 500))
+          throw new SocialFailure("TikTok paused the upload.", code);
         if (!response?.ok) return next("processing", { publish });
         c.save("uploading", { target, part: part + 1 });
       }
@@ -518,6 +577,27 @@ const steps = {
   },
 };
 
+// Runs about once an hour for each workspace, also while publishing is off.
+const checked = new Map();
+async function upkeep(db, tenant, folder, options, signal, request, now) {
+  if (now - (checked.get(folder) ?? 0) < 60 * minute) return;
+  checked.set(folder, now);
+  await sweepVideos(db, folder, now);
+  if (!options.publishing || !configured(options.vault)) return;
+  // Instagram access can only be renewed while it is valid, so an account that
+  // publishes nothing still needs this.
+  for (const account of db
+    .prepare(
+      "SELECT * FROM social_accounts WHERE platform='instagram' AND credential<>'' AND error IS NULL",
+    )
+    .all()) {
+    if (signal.aborted) return;
+    await socialAccess(db, options.vault, account, request, signal, now).catch(
+      () => {},
+    );
+  }
+}
+
 export async function publishDue(
   db,
   tenant,
@@ -525,16 +605,18 @@ export async function publishDue(
   signal,
   { request = fetch, clock = Date.now, budget = 25000 } = {},
 ) {
-  if (!publishing || !configured(vault) || signal.aborted) return false;
+  if (signal.aborted) return false;
   const now = clock(),
     began = Date.now();
   const folder = videoFolder(root, tenant);
+  await upkeep(db, tenant, folder, { publishing, vault }, signal, request, now);
+  if (!publishing || !configured(vault)) return false;
   const row = transaction(db, () => {
     const found = db
       .prepare(
         "SELECT * FROM publications WHERE status IN ('scheduled','uploading','processing') AND due<=? AND (claimed IS NULL OR claimed<?) ORDER BY due,id LIMIT 1",
       )
-      .get(now, now - 2 * minute);
+      .get(now, now - claimLife);
     if (found)
       db.prepare(
         "UPDATE publications SET claimed=?,attempts=attempts+1 WHERE id=?",
@@ -543,11 +625,11 @@ export async function publishDue(
   });
   if (!row) return false;
   const context = "publication:" + row.id;
-  const state = row.state ? JSON.parse(unseal(row.state, vault, context)) : {};
+  let state = {};
   const write = (status, fields = {}) =>
     db
       .prepare(
-        `UPDATE publications SET status=?,state=COALESCE(?,state),due=COALESCE(?,due),claimed=?,external=COALESCE(?,external),url=COALESCE(?,url),note=?,finished=? WHERE id=?`,
+        `UPDATE publications SET status=?,state=COALESCE(?,state),due=COALESCE(?,due),claimed=?,external=COALESCE(?,external),url=COALESCE(?,url),note=?,finished=? WHERE id=? AND claimed=? AND status IN ('scheduled','uploading','processing')`,
       )
       .run(
         status,
@@ -563,26 +645,50 @@ export async function publishDue(
           ? clock()
           : null,
         row.id,
-      );
+        now,
+      ).changes;
   const account = db
     .prepare("SELECT * FROM social_accounts WHERE id=?")
     .get(row.account);
-  const content = db
-    .prepare("SELECT status,title,body FROM marketing_content WHERE id=?")
-    .get(row.content);
+  const approved = () => {
+    const content = db
+      .prepare("SELECT status,title,body FROM marketing_content WHERE id=?")
+      .get(row.content);
+    return (
+      row.status !== "scheduled" ||
+      (["approved", "scheduled"].includes(content.status) &&
+        content.title === row.title &&
+        content.body === row.caption)
+    );
+  };
+  const changed = {
+    status: "cancelled",
+    note: "The content changed after approval.",
+  };
+  const settings = JSON.parse(row.settings);
   const path = join(folder, row.file);
-  let result;
+  const started = () => !!(state.session || state.container || state.publish);
+  let result,
+    failures = 0;
   try {
-    if (!account.credential) result = failed("The account was disconnected.");
+    if (row.state)
+      try {
+        state = JSON.parse(unseal(row.state, vault, context));
+      } catch {
+        throw new Uncertain("The saved progress cannot be read.");
+      }
+    if (!account.credential)
+      result = started()
+        ? { status: "unknown", note: "The account was disconnected." }
+        : failed("The account was disconnected.");
+    else if (!approved()) result = changed;
     else if (
       row.status === "scheduled" &&
-      (!["approved", "scheduled"].includes(content.status) ||
-        content.title !== row.title ||
-        content.body !== row.caption)
+      now - (settings.planned ?? row.due) > day
     )
       result = {
         status: "cancelled",
-        note: "The content changed after approval.",
+        note: "The planned time passed more than a day ago. Schedule it again.",
       };
     else if (
       row.status === "scheduled" &&
@@ -598,35 +704,44 @@ export async function publishDue(
         signal,
         now,
       );
-      result = await steps[account.platform]({
-        request,
-        signal,
-        access,
-        account,
-        row,
-        state,
-        path,
-        settings: JSON.parse(row.settings),
-        time: () => Date.now() - began < budget && !signal.aborted,
-        save: (status, value) => {
-          Object.assign(state, value);
-          write(status, { state, claimed: now });
-        },
-      });
+      // Hashing and renewal take time. The owner may have decided otherwise.
+      if (!approved()) result = changed;
+      else
+        result = await steps[account.platform]({
+          request,
+          signal,
+          access,
+          account,
+          row,
+          state,
+          path,
+          settings,
+          time: () => Date.now() - began < budget && !signal.aborted,
+          save: (status, value) => {
+            Object.assign(state, value);
+            if (!write(status, { state, claimed: now })) throw new Stopped();
+          },
+        });
     }
   } catch (e) {
-    const started = !!(state.session || state.container || state.publish);
+    if (e instanceof Stopped) return true;
+    failures = (state.failures ?? 0) + 1;
     const status = e instanceof SocialFailure ? e.status : 0;
     const permanent = status >= 400 && status < 500 && status !== 429;
     const tired =
       row.attempts >= (row.status === "processing" ? 200 : 30) ||
       now - row.created > 32 * day;
-    if (e instanceof Uncertain || (tired && started))
+    if (permanent && started() && failures >= 5)
+      result = {
+        status: "unknown",
+        note: "The platform keeps refusing access. Check the account, then record the outcome.",
+      };
+    else if (e instanceof Uncertain || (tired && started()))
       result = {
         status: "unknown",
         note: "The platform gave no final answer. Check the account before trying again.",
       };
-    else if ((permanent && !started) || tired)
+    else if ((permanent && !started()) || tired)
       result = failed(
         e instanceof SocialFailure
           ? e.message
@@ -635,9 +750,9 @@ export async function publishDue(
     else
       result = {
         ...next(
-          started && row.status !== "processing" ? "uploading" : row.status,
-          started ? state : undefined,
-          Math.min(60, 2 ** Math.min(row.attempts, 6)) * minute,
+          started() && row.status !== "processing" ? "uploading" : row.status,
+          state,
+          Math.min(60, 2 ** Math.min(failures, 6)) * minute,
         ),
         note: e instanceof SocialFailure ? e.message : "Waiting to try again.",
       };
@@ -650,8 +765,10 @@ export async function publishDue(
     };
   write(result.status, {
     ...result,
+    state: { ...(result.state ?? state), failures },
     due: result.wait === undefined ? null : now + result.wait,
   });
   await sweepVideos(db, folder, now);
-  return true;
+  // Asking for a status is quick, so other work can still use this turn.
+  return row.status !== "processing";
 }
