@@ -6,16 +6,38 @@ import AxeBuilder from "@axe-core/playwright";
 const url = process.env.PRISM_SAMPLE_URL;
 test.use({ baseURL: url });
 const problems = [];
+const refused = [];
 // Prism allows ten sign-ins a minute, so the tests here share one session.
 let session = [];
 test.beforeEach(async ({ page, context }) => {
   await context.addCookies(session);
   problems.length = 0;
+  refused.length = 0;
   await page.clock.install({ time: new Date(process.env.PRISM_SAMPLE_CLOCK) });
   page.on("pageerror", (e) => problems.push(e.message));
+  page.on("response", (r) => {
+    if (r.status() >= 400) refused.push(r.status() + " " + r.url());
+  });
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
 });
-test.afterEach(() => expect(problems).toEqual([]));
+test.afterEach(async ({ page }, info) => {
+  // The job log alone should explain a failure. Every record here is synthetic.
+  if (info.status !== info.expectedStatus)
+    console.log(
+      "Page at failure:",
+      JSON.stringify({
+        url: page.url(),
+        refused,
+        problems,
+        text: await page
+          .locator("main")
+          .innerText({ timeout: 2000 })
+          .then((t) => t.slice(0, 1500))
+          .catch((e) => e.message),
+      }),
+    );
+  expect(problems).toEqual([]);
+});
 const enter = async (page, hash) => {
   await page.goto("/#" + hash);
   await page.click("#login");
