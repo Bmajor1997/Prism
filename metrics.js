@@ -1,11 +1,42 @@
-import { profitAndLoss } from "./profit.js";
+import { profitAndLoss as readPnl } from "./profit.js";
 import {
   latest,
-  loadEvents,
-  subscriptionMetrics,
+  loadEvents as readEvents,
+  subscriptionMetrics as readSubscriptions,
 } from "./subscription-metrics.js";
-import { details, sources } from "./provider-details.js";
+import { details, eventMap, sourceKey, sources } from "./provider-details.js";
 import { ratio, shiftMonth } from "./money.js";
+
+// Pages that read many metrics share the figures behind them. The scope ends
+// with the synchronous action, so no figure outlives its page.
+let memo = null;
+export function shared(action) {
+  if (memo) return action();
+  memo = new Map();
+  try {
+    return action();
+  } finally {
+    memo = null;
+  }
+}
+function once(read, ...key) {
+  if (!memo) return read();
+  const id = JSON.stringify(key);
+  if (!memo.has(id)) memo.set(id, read());
+  return memo.get(id);
+}
+const profitAndLoss = (db, month, product) =>
+  once(() => readPnl(db, month, product), "pnl", month, product);
+const loadEvents = (db, product) =>
+  once(() => readEvents(db, product), "events", product);
+const subscriptionMetrics = (db, product, month, now) =>
+  once(
+    () => readSubscriptions(loadEvents(db, product), month, now),
+    "subscriptions",
+    product,
+    month,
+    now,
+  );
 
 // One definition for every business metric used by goals, comparisons and
 // briefings. A missing input gives a null value, never zero.
@@ -21,20 +52,34 @@ const pnl =
   };
 const subs = (pick) => (db, product, month, now) => {
   const events = loadEvents(db, product);
-  const m = subscriptionMetrics(events, month, now);
+  const m = subscriptionMetrics(db, product, month, now);
   if (!m) return none;
   return {
     value: pick(m, () =>
-      subscriptionMetrics(events, shiftMonth(month, -1), now),
+      subscriptionMetrics(db, product, shiftMonth(month, -1), now),
     ),
     source: "RevenueCat events",
     asOf: latest(events),
   };
 };
-// The first connected source with a saved report answers for a product.
-export function report(db, product, kind, month) {
+// PostHog answers first, then Google Analytics. Figures that are combined must
+// name the source of the first one, or they would describe different people.
+export const report = (db, product, kind, month, only = "") =>
+  once(
+    () => readReport(db, product, kind, month, only),
+    "report",
+    product,
+    kind,
+    month,
+    only,
+  );
+function readReport(db, product, kind, month, only) {
   for (const source of sources(db, product)) {
-    if (!["posthog", "posthogEU", "googleAnalytics"].includes(source.provider))
+    const key = sourceKey(source);
+    if (
+      !["posthog", "posthogEU", "googleAnalytics"].includes(source.provider) ||
+      (only && only !== key)
+    )
       continue;
     const row = details(db, source, month)[kind];
     if (row?.data)
@@ -42,6 +87,8 @@ export function report(db, product, kind, month) {
         rows: row.data.rows,
         partial: row.data.partial,
         steps: row.data.steps,
+        goal: row.data.goal,
+        key,
         asOf: row.synced,
         posthog: source.provider !== "googleAnalytics",
         source:
@@ -58,16 +105,11 @@ const usage = (pick) => (db, product, month) => {
     ? { value: pick(r.rows[0], r), source: r.source, asOf: r.asOf }
     : none;
 };
+// A product keeps one definition of a conversion. With funnel steps saved it is
+// the people who finished them, otherwise the key events in Google Analytics.
 function conversions(db, product, month) {
-  const funnel = report(db, product, "funnel", month);
-  if (funnel?.steps)
-    return {
-      value: funnel.rows
-        .filter((r) => r[0] >= funnel.steps.length)
-        .reduce((n, r) => n + r[1], 0),
-      source: "PostHog funnel",
-      asOf: funnel.asOf,
-    };
+  const { funnel: steps } = eventMap(db, product);
+  if (steps.length > 1) return finished(db, product, month, steps);
   const channels = report(db, product, "channels", month);
   return channels
     ? {
@@ -77,11 +119,25 @@ function conversions(db, product, month) {
       }
     : none;
 }
+function finished(db, product, month, steps) {
+  const funnel = report(db, product, "funnel", month);
+  // A report for earlier event names counted something else.
+  if (funnel?.steps?.join("\n") === steps.join("\n"))
+    return {
+      value: funnel.rows
+        .filter((r) => r[0] >= funnel.steps.length)
+        .reduce((n, r) => n + r[1], 0),
+      source: "PostHog funnel",
+      asOf: funnel.asOf,
+    };
+  return none;
+}
 function stability(db, product, month) {
   const people = report(db, product, "usage", month),
-    errors = report(db, product, "errors", month);
+    errors = people && report(db, product, "errors", month, people.key);
   // Someone can meet several errors, so summed people is an upper bound.
-  if (!people?.posthog || !errors || !errors.rows.length) return none;
+  // A shortened list leaves people out, so it cannot give that bound.
+  if (!people?.posthog || !errors?.rows.length || errors.partial) return none;
   const affected = Math.min(
     people.rows[0][1],
     errors.rows.reduce((n, r) => n + r[3], 0),
@@ -103,7 +159,7 @@ function annualRevenue(db, product, month) {
 }
 function acquisitionCost(db, product, month, now) {
   const { marketing } = profitAndLoss(db, month, product);
-  const s = subscriptionMetrics(loadEvents(db, product), month, now);
+  const s = subscriptionMetrics(db, product, month, now);
   return {
     value: marketing && s?.new ? Math.round(marketing / s.new) : null,
     source: "Marketing costs and RevenueCat events",
@@ -176,7 +232,10 @@ export const metrics = {
     unit: "pct",
     read: subs((m, before) => {
       const b = before();
-      return b?.active ? ratio(m.active - b.active, b.active) : null;
+      // Before a full observed month, earlier subscribers are still appearing.
+      return b?.covered && b.active
+        ? ratio(m.active - b.active, b.active)
+        : null;
     }),
   },
   retention: {

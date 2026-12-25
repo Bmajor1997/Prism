@@ -138,6 +138,7 @@ export function mount(root, { api, product, month, reload, status }) {
         output.removeAttribute("aria-busy");
       }
     };
+    output.refresh = open;
     const bind = (view) => {
       output.innerHTML = draw(view);
       for (const b of output.querySelectorAll("[data-csv]"))
@@ -193,7 +194,14 @@ export function mount(root, { api, product, month, reload, status }) {
               await reload();
               // Queued work finishes in the background, so check back for it.
               if (saved.message?.startsWith("Refresh queued"))
-                setTimeout(() => output.isConnected && open(), 45000);
+                setTimeout(() => {
+                  // Saving redrew the page, so find the panel that is there now
+                  // and leave it alone while someone is filling in a form.
+                  const now = document.querySelector(
+                    `[data-insight="${panel.dataset.insight}"]:not([hidden]) .insight-output`,
+                  );
+                  if (!now?.querySelector("form :focus")) now?.refresh?.();
+                }, 45000);
               status(saved.message || "Changes saved");
             }
           } catch (e) {

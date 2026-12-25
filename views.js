@@ -16,6 +16,7 @@ import { goalActions, goalsView, goalSummary } from "./goal-views.js";
 import { briefingActions, briefingsView } from "./briefing-views.js";
 import { marketingActions, marketingView } from "./marketing-views.js";
 import {
+  attentionTable,
   behaviorView,
   connectionForms,
   connectionTables,
@@ -974,12 +975,18 @@ function subscriptionsView(db, context) {
   const { month, product } = context;
   const view = observedSubscriptions(db, context);
   const provider = ["revenuecat"];
-  const { mapped, tables, fresh } = sectionTables(db, product, month, provider);
+  const { mapped, tables, errors, fresh } = sectionTables(
+    db,
+    product,
+    month,
+    provider,
+  );
   return {
     ...view,
     fresh: view.fresh ?? fresh,
     tables: [
       ...view.tables,
+      attentionTable(errors),
       ...tables.map((t) => ({ ...t, title: "RevenueCat · " + t.title })),
       ...(mapped.length ? connectionTables(db, product) : []),
     ],

@@ -4,13 +4,14 @@ import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
 import {
   addLink,
+  assignIdentifiers,
   campaignFromTemplate,
   campaignResults,
   channelResults,
   importAds,
 } from "../attribution.js";
 import { profitAndLoss } from "../profit.js";
-import { addRecord } from "../records.js";
+import { addRecord, removeRecord } from "../records.js";
 import { ingest } from "../revenuecat.js";
 import { readView } from "../views.js";
 const month = "2026-03";
@@ -41,10 +42,16 @@ function acquisition(db, rows) {
     "INSERT INTO provider_details VALUES('acc','a','1','acquisition',?,1,1,NULL,?)",
   ).run(month, JSON.stringify({ rows }));
 }
+function acquisitionGoal(db, goal, rows) {
+  db.prepare("UPDATE provider_details SET data=? WHERE kind='acquisition'").run(
+    JSON.stringify({ rows, goal }),
+  );
+}
 test("tracked links keep existing parameters and unique campaign identifiers", () => {
   const { db, one, two } = setup();
   assert.ok(one && two);
   addLink(db, {
+    product: "a",
     campaign: one,
     destination: "https://x.example/p?ref=1#top",
     source: "Tik Tok",
@@ -63,7 +70,13 @@ test("tracked links keep existing parameters and unique campaign identifiers", (
   ])
     assert.throws(
       () =>
-        addLink(db, { campaign: one, destination, source: "a", medium: "b" }),
+        addLink(db, {
+          product: "a",
+          campaign: one,
+          destination,
+          source: "a",
+          medium: "b",
+        }),
       /https/,
     );
   db.close();
@@ -138,9 +151,9 @@ test("direct, estimated and unattributed revenue stay separate", () => {
   const e = r.rows.find((x) => x.id === two);
   assert.deepEqual(
     [e.people, e.conversions, e.revenue, e.basis, e.roas],
-    [50, 4, 2000, "Estimated", null],
+    [50, 4, 400, "Estimated", null],
   );
-  assert.equal(r.unattributed, 2000);
+  assert.equal(r.unattributed, 3600);
   assert.ok(r.unknown.some(([name]) => name === "old"));
   assert.deepEqual(
     channelResults(db, "a", month).map((x) => [
@@ -161,5 +174,145 @@ test("direct, estimated and unattributed revenue stay separate", () => {
     ).tables)
       for (const row of t.rows)
         assert.equal(row.length, t.columns.length, t.title);
+  db.close();
+});
+
+test("a later advertising report corrects a day and removal allows it again", () => {
+  const { db, one } = setup();
+  const go = (rows, header = "date,campaign,spend,conversions") =>
+    importAds(db, {
+      product: "a",
+      channel: "Google",
+      csv: header + "\n" + rows,
+    });
+  const spent = () => profitAndLoss(db, month, "a").marketing;
+  go("2026-03-01,spring-launch,10.00,1.5");
+  const entry = db.prepare("SELECT id FROM entries").get().id;
+  assert.match(go("2026-03-01,spring-launch,12.50,--").message, /1 corrected/);
+  assert.equal(spent(), 1250);
+  assert.equal(db.prepare("SELECT id FROM entries").get().id, entry);
+  const row = campaignResults(db, "a", month).rows.find((c) => c.id === one);
+  assert.deepEqual([row.conversions, row.reported], [1.5, 1.5]);
+  removeRecord(db, { id: entry, confirm: "remove" });
+  assert.equal(channelResults(db, "a", month).length, 0);
+  assert.match(go("2026-03-01,spring-launch,12.50,2").message, /^1 days/);
+  assert.equal(spent(), 1250);
+  // The state before this release: the record is gone and its report is not.
+  db.exec("DELETE FROM entries");
+  go("2026-03-01,spring-launch,12.50,2");
+  assert.equal(spent(), 1250);
+  assert.throws(() => go("2026-03-02,spring-launch,1,99999999999999"), /count/);
+  const currency = "date,campaign,spend,currency code";
+  assert.throws(() => go("2026-03-03,spring-launch,1,EUR", currency), /rate/);
+  db.exec("INSERT INTO exchange_rates VALUES('EUR','2026-03-01',1.1,'Bank')");
+  go("2026-03-03,spring-launch,10,EUR", currency);
+  assert.equal(spent(), 2350);
+  db.close();
+});
+test("campaign cost, refunds and identifiers follow their definitions", () => {
+  const { db, one } = setup();
+  const add = (type, amount) =>
+    addRecord(db, {
+      product: "a",
+      type,
+      amount,
+      date: "2026-03-05",
+      campaign: one,
+    });
+  add("revenue:subscription", "60");
+  add("expense:marketing", "20");
+  add("expense:software", "15");
+  add("expense:refunds", "10");
+  const r = campaignResults(db, "a", month);
+  const c = r.rows.find((x) => x.id === one);
+  assert.deepEqual([c.spend, c.direct, r.unattributed], [2000, 5000, 0]);
+  campaignFromTemplate(db, {
+    product: "b",
+    template: "launch",
+    name: "Spring Launch",
+  });
+  db.exec("INSERT INTO campaigns(id,product,name) VALUES('old','b','Old one')");
+  assignIdentifiers(db);
+  const utm = (product) =>
+    db
+      .prepare("SELECT utm FROM campaign_tracking WHERE product=? ORDER BY utm")
+      .all(product)
+      .map((x) => x.utm);
+  assert.deepEqual(utm("b"), ["old-one", "spring-launch-3"]);
+  // A name that equals another campaign's identifier does not hide it.
+  db.exec(
+    "INSERT INTO campaigns(id,product,name) VALUES('n','a','spring-launch')",
+  );
+  importAds(db, {
+    product: "a",
+    channel: "x",
+    csv: "date,campaign,spend\n2026-03-09,spring-launch,1",
+  });
+  assert.equal(
+    db.prepare("SELECT campaign FROM ad_reports").get().campaign,
+    one,
+  );
+  assert.throws(
+    () =>
+      addLink(db, {
+        product: "b",
+        campaign: one,
+        destination: "https://x.example",
+        source: "a",
+        medium: "b",
+      }),
+    /not found/,
+  );
+  addLink(db, {
+    product: "a",
+    campaign: one,
+    destination: "https://x.example/p?sig=a%20b+c&utm_term=old&empty",
+    source: "a",
+    medium: "b",
+  });
+  assert.equal(
+    db.prepare("SELECT url FROM campaign_links").get().url,
+    "https://x.example/p?sig=a%20b+c&empty&utm_source=a&utm_medium=b&utm_campaign=spring-launch",
+  );
+  db.close();
+});
+test("paid visits stay apart and one source answers for conversions", () => {
+  const { db, one } = setup();
+  importAds(db, {
+    product: "a",
+    channel: "google",
+    csv: "date,campaign,spend,conversions\n2026-03-01,spring-launch,20,9",
+  });
+  acquisition(db, [
+    ["google", "organic", "Not provided", "x", 500, 40],
+    ["google", "cpc", "spring-launch", "x", 50, 4],
+  ]);
+  const channels = channelResults(db, "a", month);
+  assert.deepEqual(
+    channels.map((c) => [c.name, c.people, c.conversions, c.cpa]),
+    [
+      ["google", 500, 40, null],
+      ["google · paid", 50, 4, 500],
+    ],
+  );
+  // Without a funnel PostHog has no conversions, so Google Analytics answers.
+  acquisitionGoal(db, null, [
+    ["google", "cpc", "spring-launch", "x", 50, null],
+  ]);
+  db.exec(
+    "INSERT INTO provider_accounts(id,provider,label,credential,minutes,due) VALUES('ga','googleAnalytics','M','x',60,0);INSERT INTO provider_resources VALUES('ga','2','P','',1);INSERT INTO provider_mappings VALUES('ga','a','2')",
+  );
+  db.prepare(
+    "INSERT INTO provider_details VALUES('ga','a','2','campaigns',?,1,1,NULL,?)",
+  ).run(
+    month,
+    JSON.stringify({ rows: [["google", "cpc", "spring-launch", 30, 40, 60]] }),
+  );
+  const row = campaignResults(db, "a", month).rows.find((c) => c.id === one);
+  assert.deepEqual(
+    [row.people, row.conversions, row.conversionSource, row.estimated],
+    [30, 60, "Google Analytics sessions", null],
+  );
+  assert.equal(channelResults(db, "a", month)[0].rate, null);
   db.close();
 });

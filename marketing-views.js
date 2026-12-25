@@ -76,7 +76,7 @@ export function marketingView(db, { month, product }) {
         "Estimated campaign revenue",
         r.estimated,
         "usd",
-        "Conversions times average first payment",
+        "Share of this month's first payments",
       ],
       ["Unattributed revenue", r.unattributed, "usd", "No campaign evidence"],
       [
@@ -93,6 +93,7 @@ export function marketingView(db, { month, product }) {
         title: "Campaign performance",
         columns: [
           ["Campaign"],
+          ["Identifier"],
           ["Status"],
           ["Cost", "usd"],
           ["Budget", "usd"],
@@ -108,6 +109,7 @@ export function marketingView(db, { month, product }) {
         ],
         rows: r.rows.map((c) => [
           c.name,
+          c.utm ?? "",
           title(c.status),
           c.spend,
           c.budget,
@@ -128,6 +130,7 @@ export function marketingView(db, { month, product }) {
           ["Channel"],
           ["People", "n"],
           ["Conversions", "n"],
+          ["Conversion source"],
           ["Conversion rate", "pct"],
           ["Advertising cost", "usd"],
           ["Cost per conversion", "usd"],
@@ -136,6 +139,7 @@ export function marketingView(db, { month, product }) {
           c.name,
           c.people,
           c.conversions,
+          c.source,
           c.rate,
           c.spend,
           c.cpa,
@@ -149,6 +153,7 @@ export function marketingView(db, { month, product }) {
           ["Clicks", "n"],
           ["Click rate", "pct"],
           ["Cost per click", "usd"],
+          ["Conversions reported", "n"],
         ],
         rows: r.rows
           .filter((c) => c.impressions !== null || c.clicks !== null)
@@ -158,6 +163,7 @@ export function marketingView(db, { month, product }) {
             c.clicks,
             ratio(c.clicks, c.impressions),
             c.cpc,
+            c.reported,
           ]),
       },
       {
@@ -213,6 +219,7 @@ export function marketingView(db, { month, product }) {
         title: "Create a tracked link",
         submit: "Save tracked link",
         fields: [
+          hidden,
           field("campaign", "Campaign", "select", { options }),
           field("destination", "Landing page", "url", {
             hint: "Full https:// address",
@@ -221,7 +228,7 @@ export function marketingView(db, { month, product }) {
             hint: "Where the link appears, such as newsletter or tiktok",
           }),
           field("medium", "Medium", "text", {
-            hint: "Such as email, social or cpc",
+            hint: "Such as email or social. Use cpc for paid advertisements",
           }),
           field("content", "Variant", "text", { required: false }),
         ],
@@ -237,13 +244,14 @@ export function marketingView(db, { month, product }) {
           }),
           file("Report CSV"),
         ],
-        note: "Columns: date, campaign, spend in USD. Optional: impressions, clicks, conversions. Importing adds each day's cost to Finance once.",
+        note: "Columns: date, campaign, spend. Optional: currency, impressions, clicks, conversions. The campaign is its name or identifier. Other currencies need a saved exchange rate. Each day's cost is kept once in Finance, and a later report for the same day corrects it.",
       },
       options.length && {
         action: "campaign-review",
         title: "Record campaign review",
         submit: "Save campaign review",
         fields: [
+          hidden,
           field("campaign", "Campaign", "select", { options }),
           field("result", "What happened", "textarea", { maxlength: 1000 }),
           field("next", "Next step", "textarea", {
@@ -266,10 +274,10 @@ export function marketingView(db, { month, product }) {
   };
 }
 const definitions = [
-  "Direct revenue comes only from manual records that name a campaign. RevenueCat sales do not carry a campaign.",
-  "Estimated revenue multiplies tracked conversions by this month's average first payment. It is not proof that a campaign caused a sale.",
+  "Direct revenue comes only from manual records that name a campaign, less refunds that name it. RevenueCat sales do not carry a campaign.",
+  "Estimated revenue gives each campaign its share of this month's first payments, using people who finished the PostHog funnel. It is not proof that a campaign caused a sale.",
   "Return on spend is campaign revenue divided by cost. Return on investment subtracts cost first.",
-  "To add an individual campaign cost, use Finance → Records & imports and choose the campaign.",
+  "To add an individual campaign cost, use Finance → Records & imports, choose the Marketing type and then the campaign.",
 ];
 export const marketingActions = {
   "campaign-template": campaignFromTemplate,

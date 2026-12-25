@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { digest } from "./security.js";
-import { insertRecord } from "./records.js";
+import { adReference, convert, deleteEntry, insertRecord } from "./records.js";
 import { profitAndLoss } from "./profit.js";
+import { eventMap } from "./provider-details.js";
 import { report } from "./metrics.js";
 import { loadEvents, timelines } from "./subscription-metrics.js";
 import {
@@ -41,8 +42,10 @@ const slug = (v) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 60);
-function owned(db, id) {
-  const row = db.prepare("SELECT * FROM campaigns WHERE id=?").get(String(id));
+function owned(db, v) {
+  const row = db
+    .prepare("SELECT * FROM campaigns WHERE id=? AND product=?")
+    .get(String(v.campaign), String(v.product));
   if (!row) throw Error("Campaign not found");
   return row;
 }
@@ -52,17 +55,27 @@ function identifier(db, campaign) {
     .get(campaign.id)?.utm;
   if (saved) return saved;
   const base = slug(campaign.name) || "campaign";
-  const taken = db.prepare(
-    "SELECT 1 FROM campaign_tracking WHERE product=? AND utm=?",
-  );
+  // Two products can share one analytics property, so no two campaigns may
+  // share an identifier.
+  const taken = db.prepare("SELECT 1 FROM campaign_tracking WHERE utm=?");
   let utm = base;
-  for (let i = 2; taken.get(campaign.product, utm); i++) utm = base + "-" + i;
+  for (let i = 2; taken.get(utm); i++) utm = base + "-" + i;
   db.prepare("INSERT INTO campaign_tracking VALUES (?,?,?)").run(
     campaign.id,
     campaign.product,
     utm,
   );
   return utm;
+}
+// Campaigns made before identifiers existed get theirs when Prism starts.
+export function assignIdentifiers(db) {
+  const missing = db
+    .prepare(
+      "SELECT * FROM campaigns WHERE id NOT IN (SELECT campaign FROM campaign_tracking)",
+    )
+    .all();
+  if (missing.length)
+    transaction(db, () => missing.forEach((c) => identifier(db, c)));
 }
 export function campaignFromTemplate(db, v) {
   if (!Object.hasOwn(templates, v.template) || !required(v.name, 200))
@@ -78,7 +91,7 @@ export function campaignFromTemplate(db, v) {
   return { message: "Campaign created as a draft" };
 }
 export function addLink(db, v) {
-  const campaign = owned(db, v.campaign);
+  const campaign = owned(db, v);
   let url;
   try {
     url = new URL(v.destination);
@@ -94,17 +107,27 @@ export function addLink(db, v) {
   };
   if (!tags.source || !tags.medium) throw Error("Enter a source and medium");
   return transaction(db, () => {
-    url.searchParams.set("utm_source", tags.source);
-    url.searchParams.set("utm_medium", tags.medium);
-    url.searchParams.set("utm_campaign", identifier(db, campaign));
-    if (tags.content) url.searchParams.set("utm_content", tags.content);
-    if (url.href.length > 2000) throw Error("The address is too long");
+    // Other parameters keep their exact text. Some sites sign them. Tracking
+    // copied from another campaign is dropped.
+    const query = url.search
+      .slice(1)
+      .split("&")
+      .filter((p) => p && !/^utm_/i.test(p));
+    query.push(
+      "utm_source=" + tags.source,
+      "utm_medium=" + tags.medium,
+      "utm_campaign=" + identifier(db, campaign),
+    );
+    if (tags.content) query.push("utm_content=" + tags.content);
+    const address =
+      url.href.split(/[?#]/)[0] + "?" + query.join("&") + url.hash;
+    if (address.length > 2000) throw Error("The address is too long");
     const saved = db
       .prepare("INSERT OR IGNORE INTO campaign_links VALUES (?,?,?,?,?,?,?)")
       .run(
-        digest(campaign.id + url.href),
+        digest(campaign.id + address),
         campaign.id,
-        url.href,
+        address,
         tags.source,
         tags.medium,
         tags.content || null,
@@ -116,8 +139,8 @@ export function addLink(db, v) {
   });
 }
 
-// An advertising report row posts its cost to Finance once. The same campaign,
-// channel and date can never be counted again by a second import.
+// A campaign, channel and date hold one cost in Finance. Importing a later
+// report for the same day replaces it, because platforms revise their figures.
 export function importAds(db, v) {
   const rows = parseCSV(v.csv, ["date", "campaign", "spend"]);
   if (!required(v.channel, 60)) throw Error("Name the advertising channel");
@@ -128,20 +151,25 @@ export function importAds(db, v) {
       "SELECT c.id,c.name,t.utm FROM campaigns c LEFT JOIN campaign_tracking t ON t.campaign=c.id WHERE c.product=?",
     )
     .all(v.product);
-  const whole = (value) => {
-    if (value === undefined || value === "") return null;
-    const n = Number(value.replaceAll(",", ""));
-    if (!Number.isSafeInteger(n) || n < 0) throw Error("Invalid count");
-    return n;
+  // Platforms credit parts of a conversion, and write -- for no value.
+  const amount = (value, fraction) => {
+    if (value === undefined || /^(--?|n\/a)?$/i.test(value)) return null;
+    const text = value.replaceAll(",", "");
+    if (!/^\d{1,12}(\.\d+)?$/.test(text) || (!fraction && text.includes(".")))
+      throw Error("Invalid count");
+    return Number(text);
   };
   return transaction(db, () => {
-    let added = 0;
+    let added = 0,
+      changed = 0;
     const totals = new Map();
     rows.forEach((r, i) => {
       try {
-        const named = campaigns.filter(
-          (c) => c.utm === r.campaign || c.name === r.campaign,
-        );
+        // An identifier is unique. A name can equal another one's identifier.
+        const tracked = campaigns.filter((c) => c.utm === r.campaign);
+        const named = tracked.length
+          ? tracked
+          : campaigns.filter((c) => c.name === r.campaign);
         if (named.length !== 1)
           throw Error(
             named.length
@@ -149,18 +177,25 @@ export function importAds(db, v) {
               : "No campaign has this name or identifier",
           );
         const date = csvDate(r.date);
+        const currency = (r.currency || r["currency code"] || "USD")
+          .trim()
+          .toUpperCase();
+        if (!/^[A-Z]{3}$/.test(currency)) throw Error("Invalid currency");
         const key = JSON.stringify([named[0].id, date]);
         const row = totals.get(key) ?? {
           campaign: named[0].id,
           date,
+          currency,
           cents: 0,
           impressions: null,
           clicks: null,
           conversions: null,
         };
-        row.cents += parseCents(r.spend);
+        if (row.currency !== currency)
+          throw Error("Use one currency for each campaign and day");
+        row.cents += parseCents(r.spend, { currency });
         for (const k of ["impressions", "clicks", "conversions"]) {
-          const n = whole(r[k]);
+          const n = amount(r[k], k === "conversions");
           if (n !== null) row[k] = (row[k] ?? 0) + n;
         }
         totals.set(key, row);
@@ -169,31 +204,60 @@ export function importAds(db, v) {
       }
     });
     for (const r of totals.values()) {
-      const saved = db
-        .prepare("INSERT OR IGNORE INTO ad_reports VALUES (?,?,?,?,?,?,?)")
-        .run(
-          r.campaign,
-          channel,
-          r.date,
-          r.cents,
-          r.impressions,
-          r.clicks,
-          r.conversions,
-        );
-      if (!saved.changes) continue;
-      added++;
-      if (r.cents)
+      const usd = convert(db, r.cents, r.currency, r.date);
+      const { cents } = usd;
+      const reference = adReference(r.campaign, channel, r.date);
+      const before = db
+        .prepare(
+          "SELECT * FROM ad_reports WHERE campaign=? AND channel=? AND date=?",
+        )
+        .get(r.campaign, channel, r.date);
+      const entry = db
+        .prepare("SELECT entry FROM entry_details WHERE reference=?")
+        .get(reference)?.entry;
+      // A shorter report must not erase counts from a longer one.
+      const next = Object.fromEntries(
+        ["impressions", "clicks", "conversions"].map((k) => [
+          k,
+          r[k] ?? before?.[k] ?? null,
+        ]),
+      );
+      if (
+        before &&
+        before.cents === cents &&
+        !!entry === cents > 0 &&
+        Object.entries(next).every(([k, n]) => before[k] === n)
+      )
+        continue;
+      db.prepare(
+        "INSERT OR REPLACE INTO ad_reports VALUES (?,?,?,?,?,?,?)",
+      ).run(
+        r.campaign,
+        channel,
+        r.date,
+        cents,
+        next.impressions,
+        next.clicks,
+        next.conversions,
+      );
+      before ? changed++ : added++;
+      if (entry && cents) {
+        // The record keeps its place, so a matched bank line stays matched.
+        db.prepare("UPDATE entries SET cents=? WHERE id=?").run(cents, entry);
+        db.prepare(
+          "UPDATE entry_details SET original_currency=?,original_cents=?,rate=?,rate_source=? WHERE entry=?",
+        ).run(r.currency, r.cents, usd.rate, usd.source, entry);
+      } else if (entry) deleteEntry(db, entry);
+      else if (cents)
         insertRecord(db, {
           product: v.product,
           kind: "expense",
           category: "marketing",
           date: r.date,
-          currency: "USD",
+          currency: r.currency,
           original: r.cents,
           description: "Advertising · " + channel,
-          reference: digest(
-            JSON.stringify(["ads", r.campaign, channel, r.date]),
-          ),
+          reference,
           campaign: r.campaign,
         });
     }
@@ -201,36 +265,55 @@ export function importAds(db, v) {
       message:
         added +
         " days imported · " +
-        (totals.size - added) +
-        " already saved. Costs were added to Finance",
+        (changed ? changed + " corrected · " : "") +
+        (totals.size - added - changed) +
+        " already saved. Costs in Finance match this report",
     };
   });
 }
 
 // Outcomes per tracking identifier from the connected analytics source.
-function observed(db, product, month) {
+// One source answers for the whole month, so campaigns stay comparable.
+function analytics(db, product, month) {
   const touch = report(db, product, "acquisition", month);
   const traffic = report(db, product, "campaigns", month);
+  // Without a funnel PostHog knows visitors but not who converted.
+  const goal = eventMap(db, product).funnel.at(-1);
+  const current = touch && (touch.goal === undefined || touch.goal === goal);
+  const known = current && touch.rows.some((r) => r[5] !== null);
+  if (touch && (known || !traffic))
+    return {
+      source: "PostHog first touch",
+      converts: known,
+      people: true,
+      rows: touch.rows.map(([source, medium, campaign, referrer, n, c]) => [
+        source === "Not provided" ? referrer : source,
+        medium,
+        campaign,
+        n,
+        current ? c : null,
+      ]),
+    };
+  return traffic
+    ? {
+        source: "Google Analytics sessions",
+        converts: true,
+        people: false,
+        rows: traffic.rows.map((r) => [r[0], r[1], r[2], r[3], r[5]]),
+      }
+    : { source: null, converts: false, people: false, rows: [] };
+}
+function observed(db, product, month) {
+  const { rows, ...found } = analytics(db, product, month);
   const out = new Map();
-  const add = (rows, name, visits, goals) => {
-    for (const r of rows) {
-      const row = out.get(r[name]) ?? { people: 0, conversions: null };
-      row.people += r[visits];
-      if (r[goals] !== null)
-        row.conversions = (row.conversions ?? 0) + r[goals];
-      out.set(r[name], row);
-    }
-  };
-  if (touch) add(touch.rows, 2, 4, 5);
-  else if (traffic) add(traffic.rows, 2, 3, 5);
-  return {
-    source: touch
-      ? "PostHog first touch"
-      : traffic
-        ? "Google Analytics sessions"
-        : null,
-    rows: out,
-  };
+  for (const [, , campaign, people, conversions] of rows) {
+    const row = out.get(campaign) ?? { people: 0, conversions: null };
+    row.people += people;
+    if (conversions !== null)
+      row.conversions = (row.conversions ?? 0) + conversions;
+    out.set(campaign, row);
+  }
+  return { ...found, rows: out };
 }
 export function campaignResults(db, product, month) {
   const campaigns = db
@@ -240,7 +323,7 @@ export function campaignResults(db, product, month) {
     .all(product);
   const total = profitAndLoss(db, month, product);
   const seen = observed(db, product, month);
-  // Average first payment this month values a conversion. It is an estimate.
+  // First payments this month value a conversion. It is an estimate.
   const first = timelines(loadEvents(db, product))
     .filter(
       (s) =>
@@ -252,30 +335,49 @@ export function campaignResults(db, product, month) {
   const each = first.length
     ? first.reduce((a, b) => a + b, 0) / first.length
     : null;
+  const converted = [...seen.rows.values()].reduce(
+    (n, r) => n + (r.conversions ?? 0),
+    0,
+  );
+  // People convert without paying, or paid long ago. Campaigns share the first
+  // payments that happened and can never claim more than those.
+  const value = (n) =>
+    Math.round(n * each * Math.min(1, first.length / converted));
   const money = db.prepare(
-    "SELECT sum(e.cents) n FROM entries e JOIN entry_details d ON d.entry=e.id WHERE d.campaign=? AND e.kind=? AND e.date LIKE ?",
+    "SELECT sum(e.cents) n FROM entries e JOIN entry_details d ON d.entry=e.id WHERE d.campaign=? AND e.kind=? AND (e.kind='revenue' OR d.category=?) AND e.date LIKE ?",
   );
   const ads = db.prepare(
-    "SELECT sum(impressions) impressions,sum(clicks) clicks,sum(conversions) conversions FROM ad_reports WHERE campaign=? AND date LIKE ?",
+    "SELECT sum(impressions) impressions,sum(clicks) clicks,sum(conversions) conversions,sum(CASE WHEN clicks IS NOT NULL THEN cents END) cents FROM ad_reports WHERE campaign=? AND date LIKE ?",
   );
   const rows = campaigns.map((c) => {
-    const spend = money.get(c.id, "expense", month + "%").n ?? 0;
+    const costs = (category) =>
+      money.get(c.id, "expense", category, month + "%").n ?? 0;
+    const spend = costs("marketing");
     // Only manual revenue names its campaign. Provider sales never do.
-    const direct =
+    const gross =
       total.basis === "manual"
-        ? money.get(c.id, "revenue", month + "%").n
+        ? money.get(c.id, "revenue", "", month + "%").n
         : null;
+    const direct = gross === null ? null : gross - costs("refunds");
     const visits = c.utm ? seen.rows.get(c.utm) : undefined;
     const ad = ads.get(c.id, month + "%");
-    const conversions = visits?.conversions ?? ad.conversions;
+    const conversions = seen.converts
+      ? (visits?.conversions ?? null)
+      : ad.conversions;
     const estimated =
-      direct === null && conversions !== null && each !== null
-        ? Math.round(conversions * each)
+      // Key events and platform reports count actions, not paying people.
+      direct === null &&
+      seen.converts &&
+      seen.people &&
+      conversions !== null &&
+      each !== null
+        ? conversions && value(conversions)
         : null;
     const revenue = direct ?? estimated;
     return {
       ...c,
       spend,
+      gross,
       direct,
       estimated,
       revenue,
@@ -288,15 +390,16 @@ export function campaignResults(db, product, month) {
       people: visits?.people ?? null,
       conversions,
       conversionSource:
-        visits?.conversions != null
-          ? seen.source
-          : ad.conversions !== null
-            ? "Advertising report"
-            : "Unavailable",
+        conversions === null
+          ? "Unavailable"
+          : seen.converts
+            ? seen.source
+            : "Advertising report",
+      reported: ad.conversions,
       impressions: ad.impressions,
       clicks: ad.clicks,
       cpa: spend && conversions ? Math.round(spend / conversions) : null,
-      cpc: spend && ad.clicks ? Math.round(spend / ad.clicks) : null,
+      cpc: ad.cents && ad.clicks ? Math.round(ad.cents / ad.clicks) : null,
       roas: ratio(revenue, spend),
       roi: revenue === null ? null : ratio(revenue - spend, spend),
       profit: revenue === null ? null : revenue - spend,
@@ -308,7 +411,6 @@ export function campaignResults(db, product, month) {
       : null;
   const direct = sum("direct"),
     estimated = sum("estimated");
-  // Estimates can exceed what was sold, so they are capped before subtraction.
   return {
     rows,
     revenue: total.revenue,
@@ -319,7 +421,7 @@ export function campaignResults(db, product, month) {
     unattributed:
       total.revenue === null
         ? null
-        : Math.max(0, total.revenue - (direct ?? 0) - (estimated ?? 0)),
+        : Math.max(0, total.revenue - (sum("gross") ?? 0) - (estimated ?? 0)),
     newSubscriptions: first.length || null,
     source: seen.source,
     unknown: [...seen.rows].filter(
@@ -327,6 +429,10 @@ export function campaignResults(db, product, month) {
     ),
   };
 }
+const paidMedium =
+  /^(cpc|ppc|cpm|cpv|cpa|display|banner|affiliate|retargeting|paid.*|.*paid|ads?)$/i;
+// Paid and unpaid visits from one source stay apart, or free traffic would
+// make an advertisement look cheaper than it is.
 export function channelResults(db, product, month) {
   const channels = new Map();
   const at = (name) => {
@@ -336,37 +442,47 @@ export function channelResults(db, product, month) {
   };
   for (const r of db
     .prepare(
-      "SELECT a.channel,sum(a.cents) cents FROM ad_reports a JOIN campaigns c ON c.id=a.campaign WHERE c.product=? AND a.date LIKE ? GROUP BY a.channel",
+      "SELECT a.channel,sum(a.cents) cents,sum(a.conversions) conversions FROM ad_reports a JOIN campaigns c ON c.id=a.campaign WHERE c.product=? AND a.date LIKE ? GROUP BY a.channel",
     )
     .all(product, month + "%"))
-    at(r.channel).spend = r.cents;
-  const touch = report(db, product, "acquisition", month),
-    traffic = report(db, product, "campaigns", month);
-  const rows = touch
-    ? touch.rows.map((r) => [r[0] === "Not provided" ? r[3] : r[0], r[4], r[5]])
-    : (traffic?.rows.map((r) => [r[0], r[3], r[5]]) ?? []);
-  for (const [name, people, conversions] of rows) {
+    Object.assign(at(r.channel + " · paid"), {
+      spend: r.cents,
+      ads: r.conversions,
+    });
+  const seen = analytics(db, product, month);
+  for (const [name, medium, , people, conversions] of seen.rows) {
     const c = at(
-      name === "Not provided" || name === "$direct"
+      ["Not provided", "$direct", "(direct)"].includes(name)
         ? "Direct or unknown"
-        : name,
+        : name + (paidMedium.test(medium) ? " · paid" : ""),
     );
     c.people = (c.people ?? 0) + people;
     if (conversions !== null)
       c.conversions = (c.conversions ?? 0) + conversions;
   }
   return [...channels]
-    .map(([name, c]) => ({
-      name,
-      ...c,
-      rate: ratio(c.conversions, c.people),
-      cpa:
-        c.spend && c.conversions ? Math.round(c.spend / c.conversions) : null,
-    }))
+    .map(([name, { ads = null, ...c }]) => {
+      const conversions = seen.converts ? c.conversions : ads;
+      return {
+        name,
+        ...c,
+        conversions,
+        source:
+          conversions === null
+            ? "Unavailable"
+            : seen.converts
+              ? seen.source
+              : "Advertising report",
+        // Key events can happen several times for one person.
+        rate:
+          seen.converts && seen.people ? ratio(conversions, c.people) : null,
+        cpa: c.spend && conversions ? Math.round(c.spend / conversions) : null,
+      };
+    })
     .sort((a, b) => (b.people ?? 0) - (a.people ?? 0));
 }
 export function saveNote(db, v) {
-  owned(db, v.campaign);
+  owned(db, v);
   if (!required(v.result, 1000) || !bounded(v.next ?? "", 1000))
     throw Error("Describe the result");
   db.prepare("INSERT INTO campaign_reviews VALUES (?,?,?,?,?)").run(

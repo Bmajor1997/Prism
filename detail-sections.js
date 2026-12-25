@@ -23,17 +23,19 @@ const hog = (query, values = {}) => ({
 });
 const between = ({ start, end }) =>
   `timestamp >= toDateTime(${Math.floor(start / 1000)}) AND timestamp < toDateTime(${Math.floor(end / 1000)})`;
-function table(columns, parse) {
+// Days, weeks and months are UTC here, as everywhere else in Prism.
+const utc = "toTimeZone(timestamp, 'UTC')";
+function table(columns, parse, limit = Infinity) {
   return (body) => {
     if (body.error || !Array.isArray(body.results)) throw Error("Bad result");
     return {
-      rows: body.results.map((r) => {
+      rows: body.results.slice(0, limit).map((r) => {
         if (!Array.isArray(r)) throw Error("Bad row");
         const row = parse(r);
         if (row.length !== columns.length) throw Error("Bad row");
         return row;
       }),
-      partial: body.hasMore === true,
+      partial: body.hasMore === true || body.results.length > limit,
     };
   };
 }
@@ -41,19 +43,25 @@ const section = (title, columns, request, parse, extra = {}) => ({
   title,
   columns,
   request,
-  parse: table(columns, parse),
+  parse: table(columns, parse, extra.limit),
   ...extra,
 });
+// One row more than is kept shows whether the provider had more.
+const top = (limit) => ` LIMIT ${limit + 1}`;
+// Whole periods, so the oldest group is not cut off. ClickHouse weeks start on
+// Sunday and the first day of 1970 was a Thursday.
+const dayStart = (at) => Math.floor(at / day) * day;
+const weekStart = (at) => (Math.floor((at / day + 4) / 7) * 7 - 4) * day;
 const initial = (name) => `person.properties.$initial_${name}`;
 function retention(unit, back) {
   const name = unit[0].toUpperCase() + unit.slice(1);
   return section(
     { day: "Daily", week: "Weekly", month: "Monthly" }[unit] + " retention",
-    [["Started"], [name + "s later", "n"], ["People", "n"]],
+    [["First seen"], [name + "s later", "n"], ["People", "n"]],
     (c) => {
       const range = between({ start: back(c), end: c.end });
       return hog(
-        `SELECT toString(f.started), dateDiff('${unit}', f.started, e.period) AS later, uniqExact(e.person_id) FROM (SELECT DISTINCT person_id, toStartOf${name}(timestamp) AS period FROM events WHERE ${range}) AS e INNER JOIN (SELECT person_id, toStartOf${name}(min(timestamp)) AS started FROM events WHERE ${range} GROUP BY person_id) AS f ON e.person_id = f.person_id GROUP BY f.started, later ORDER BY f.started, later LIMIT 200`,
+        `SELECT toString(f.started), dateDiff('${unit}', f.started, e.period) AS later, uniqExact(e.person_id) FROM (SELECT DISTINCT person_id, toStartOf${name}(${utc}) AS period FROM events WHERE ${range}) AS e INNER JOIN (SELECT person_id, toStartOf${name}(min(${utc})) AS started FROM events WHERE ${range} AND person.created_at >= toDateTime(${Math.floor(back(c) / 1000)}) GROUP BY person_id) AS f ON e.person_id = f.person_id GROUP BY f.started, later ORDER BY f.started, later LIMIT 200`,
       );
     },
     ([a, b, n]) => [label(a).slice(0, 10), count(b), count(n)],
@@ -89,7 +97,7 @@ const posthog = {
     [["Date"], ["Active people", "n"], ["Sessions", "n"], ["Events", "n"]],
     (c) =>
       hog(
-        `SELECT toString(toDate(timestamp)) AS day, uniqExact(person_id), uniqExact(properties.$session_id), count() FROM events WHERE ${between(c)} GROUP BY day ORDER BY day LIMIT 40`,
+        `SELECT toString(toDate(${utc})) AS day, uniqExact(person_id), uniqExact(properties.$session_id), count() FROM events WHERE ${between(c)} GROUP BY day ORDER BY day LIMIT 40`,
       ),
     ([d, ...r]) => [label(d, 10), ...r.map(count)],
   ),
@@ -112,9 +120,10 @@ const posthog = {
     [["Event"], ["Times", "n"], ["People", "n"]],
     (c) =>
       hog(
-        `SELECT event, count() AS times, uniqExact(person_id) FROM events WHERE ${between(c)} GROUP BY event ORDER BY times DESC LIMIT 500`,
+        `SELECT event, count() AS times, uniqExact(person_id) FROM events WHERE ${between(c)} GROUP BY event ORDER BY times DESC${top(500)}`,
       ),
     ([e, n, p]) => [label(e), count(n), count(p)],
+    { limit: 500 },
   ),
   funnel: section(
     "Funnel progress",
@@ -135,8 +144,8 @@ const posthog = {
     ([level, n, t]) => [count(level), count(n), optional(t)],
     { needs: (c) => c.map.funnel.length > 1, steps: true },
   ),
-  daily_retention: retention("day", (c) => c.end - 14 * day),
-  weekly_retention: retention("week", (c) => c.end - 56 * day),
+  daily_retention: retention("day", (c) => dayStart(c.end) - 14 * day),
+  weekly_retention: retention("week", (c) => weekStart(c.end) - 56 * day),
   monthly_retention: retention("month", (c) =>
     monthStart(shiftMonth(c.month, -5)),
   ),
@@ -153,7 +162,7 @@ const posthog = {
     (c) => {
       const goal = c.map.funnel.at(-1);
       return hog(
-        `SELECT ${initial("utm_source")} AS s, ${initial("utm_medium")} AS m, ${initial("utm_campaign")} AS c, ${initial("referring_domain")} AS r, uniqExact(person_id) AS people, ${goal ? "uniqExactIf(person_id, event = {goal})" : "null"} FROM events WHERE ${between(c)} GROUP BY s, m, c, r ORDER BY people DESC LIMIT 200`,
+        `SELECT ${initial("utm_source")} AS s, ${initial("utm_medium")} AS m, ${initial("utm_campaign")} AS c, ${initial("referring_domain")} AS r, uniqExact(person_id) AS people, ${goal ? "uniqExactIf(person_id, event = {goal})" : "null"} FROM events WHERE ${between(c)} GROUP BY s, m, c, r ORDER BY people DESC${top(200)}`,
         goal ? { goal } : {},
       );
     },
@@ -165,25 +174,27 @@ const posthog = {
       count(n),
       optional(g),
     ],
+    { limit: 200, goal: true },
   ),
   places: section(
     "Countries and devices",
     [["Country"], ["Device"], ["People", "n"]],
     (c) =>
       hog(
-        `SELECT properties.$geoip_country_code AS country, properties.$device_type AS device, uniqExact(person_id) AS people FROM events WHERE ${between(c)} GROUP BY country, device ORDER BY people DESC LIMIT 200`,
+        `SELECT properties.$geoip_country_code AS country, properties.$device_type AS device, uniqExact(person_id) AS people FROM events WHERE ${between(c)} GROUP BY country, device ORDER BY people DESC${top(200)}`,
       ),
     ([a, b, n]) => [label(a), label(b), count(n)],
+    { limit: 200 },
   ),
   errors: section(
     "Errors",
     [["Error"], ["App version"], ["Times", "n"], ["People affected", "n"]],
     (c) =>
       hog(
-        `SELECT coalesce(toString(properties.$exception_types), toString(properties.$exception_type)) AS kind, toString(properties.$app_version) AS version, count() AS times, uniqExact(person_id) FROM events WHERE event = '$exception' AND ${between(c)} GROUP BY kind, version ORDER BY times DESC LIMIT 100`,
+        `SELECT coalesce(toString(properties.$exception_types), toString(properties.$exception_type)) AS kind, toString(properties.$app_version) AS version, count() AS times, uniqExact(person_id) FROM events WHERE event = '$exception' AND ${between(c)} GROUP BY kind, version ORDER BY times DESC${top(100)}`,
       ),
     ([k, v, n, p]) => [label(k), label(v), count(n), count(p)],
-    { mayEmpty: true },
+    { mayEmpty: true, limit: 100 },
   ),
   flags: {
     title: "Feature flags",
@@ -402,7 +413,7 @@ const googleSearch = {
 };
 
 // ---- RevenueCat. Aggregate charts only. Customer records are never requested.
-const points = (body) => {
+const points = (body, c) => {
   if (body.object !== "chart_data" || !Array.isArray(body.values))
     throw Error("Bad chart");
   const measures = (body.measures?.length ? body.measures : [{}]).map((m) => ({
@@ -432,6 +443,9 @@ const points = (body) => {
     }
     out.set(month, row);
   }
+  // Only one of the two answer formats marks a month that has not ended.
+  const last = out.get(c.month);
+  if (last && c.end < monthEnd(c.month)) last.incomplete = true;
   const rows = [];
   for (const [month, { values, incomplete }] of [...out].sort())
     values.forEach((n, i) => {
