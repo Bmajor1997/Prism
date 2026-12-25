@@ -786,7 +786,7 @@ test("a private-only mark follows the newest result of each account", async (t) 
       .visuals.find((b) => b.type === "sources")
       .items.find((i) => i.facts[0][0] === "Access given").status[0];
   db.exec(
-    "UPDATE publications SET status='published',finished=1,note='YouTube set this video to private.'",
+    "UPDATE publications SET status='published',finished=1,note='YouTube set this video to private.';UPDATE social_accounts SET created='1970-01-01T00:00:00.000Z'",
   );
   assert.equal(status(), "Private only");
   const add = (id, at, privacy, note = null) =>
@@ -798,6 +798,12 @@ test("a private-only mark follows the newest result of each account", async (t) 
   // A private post and the owner's own record say nothing about the limit.
   add("private", 2, "private");
   add("recorded", 3, "public", "Outcome recorded by the owner");
+  assert.equal(status(), "Private only");
+  // Access given again could come with an approved application.
+  const [{ created }] = db.prepare("SELECT created FROM social_accounts").all();
+  db.exec("UPDATE social_accounts SET created='2100-01-01T00:00:00.000Z'");
+  assert.equal(status(), "Connected");
+  db.prepare("UPDATE social_accounts SET created=?").run(created);
   assert.equal(status(), "Private only");
   add("public", 4, "public");
   assert.equal(status(), "Connected");

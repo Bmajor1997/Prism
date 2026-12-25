@@ -278,7 +278,7 @@ export async function finishSocial(
         )
         .get(c.product, c.platform, result.id)?.id ?? randomUUID();
     db.prepare(
-      `INSERT INTO social_accounts VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,credential=excluded.credential,error=NULL`,
+      `INSERT INTO social_accounts VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,credential=excluded.credential,error=NULL,created=excluded.created`,
     ).run(
       account,
       c.product,

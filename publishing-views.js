@@ -213,13 +213,14 @@ export function publishingView(db, { product, publishing, base }) {
     return [...groups.values()];
   };
   const kinds = Object.keys(platforms).filter((k) => byPlatform(k).length);
-  // The mark stays until the platform confirms a post that more people can see.
-  const restricted = (account) => {
+  // The mark stays until the platform confirms a post that more people can see,
+  // or until access is given again, perhaps with an approved application.
+  const restricted = ({ id, created }) => {
     for (const p of db
       .prepare(
-        "SELECT status,note,settings FROM publications WHERE account=? AND status IN ('published','failed') ORDER BY finished DESC",
+        "SELECT status,note,settings FROM publications WHERE account=? AND finished>=? AND status IN ('published','failed') ORDER BY finished DESC",
       )
-      .all(account)) {
+      .all(id, Date.parse(created))) {
       if (/^(YouTube set this video|TikTok does not allow)/.test(p.note))
         return p.note;
       if (
@@ -307,13 +308,13 @@ export function publishingView(db, { product, publishing, base }) {
             ].join(" · "),
             status: a.error
               ? ["Reconnect needed", "bad"]
-              : restricted(a.id)
+              : restricted(a)
                 ? ["Private only", "warn"]
                 : ["Connected", "good"],
             reason: a.error
               ? a.error
-              : restricted(a.id)
-                ? restricted(a.id)
+              : restricted(a)
+                ? restricted(a)
                 : review[kind],
             facts: [
               ["Access given", a.created, "date"],

@@ -347,7 +347,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         }
       };
       // Files are read here, and a video is stored on this server first.
-      const entered = async (form, spec) => {
+      const entered = async (form, spec, stopped = () => false) => {
         const data = Object.fromEntries(new FormData(form));
         for (const [key, value] of Object.entries(data))
           if (
@@ -359,7 +359,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             if (spec.check)
               await api("action/" + spec.check, { ...data, [key]: "" });
             // Closing the dialog during that check stops before the upload.
-            if (!form.closest("dialog").open)
+            if (stopped())
               throw Error("Upload stopped. Nothing was published.");
             data[key] = (await sendVideo(form, value)).file;
           } else if (value instanceof File) {
@@ -443,12 +443,20 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           if (form.getAttribute("aria-busy") === "true") return;
           form.setAttribute("aria-busy", "true");
           form.querySelector("[role=alert]")?.remove();
+          // Closing ends this attempt, even if the form is opened again.
+          const dialog = form.closest("dialog"),
+            attempt = new AbortController();
+          dialog.addEventListener("close", () => attempt.abort(), {
+            signal: attempt.signal,
+          });
+          const stopped = () => attempt.signal.aborted || !dialog.open;
           try {
             // An import saves exactly what was checked.
             const data =
-              (checked ? checked() : null) ?? (await entered(form, spec));
+              (checked ? checked() : null) ??
+              (await entered(form, spec, stopped));
             // Closing the dialog during an upload stops before anything happens.
-            if (!form.closest("dialog").open) return;
+            if (stopped()) return;
             form.dataset.sent = "true";
             form.querySelector("[data-close]").disabled = true;
             if (spec.view) await open(data, true);
@@ -487,6 +495,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
           } finally {
+            attempt.abort();
             delete form.dataset.sent;
             form.querySelector("[data-close]").disabled = false;
             form.removeAttribute("aria-busy");

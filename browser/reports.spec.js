@@ -559,6 +559,12 @@ test("closing the dialog before the upload sends no video", async ({
   await dialog.getByRole("button", { name: "Schedule publication" }).click();
   await checked;
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  // Opening the form again does not revive the attempt that was cancelled.
+  await page
+    .locator("[data-insight]:visible")
+    .getByRole("button", { name: "Publish an approved video" })
+    .click();
+  await expect(dialog).toBeVisible();
   const answered = page.waitForResponse("**/api/action/publish-check");
   release();
   await answered;
