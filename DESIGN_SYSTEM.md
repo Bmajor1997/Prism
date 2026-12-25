@@ -36,6 +36,22 @@ Keep charts readable with focusable points and missing-data gaps. Use text for u
 
 Cap the workspace at 1680 px. At 1160 px metrics wrap. At 950 px bottom navigation and More replace the fixed desktop sidebar. At 750 px stack dense panes and prioritize products above activity. Allow dense data to scroll within its region.
 
+## Reports
+
+Views on the server return data, and public/insight.js draws them. Report styles and scripts load with the first report, so they do not slow the first page. A view can return these parts:
+
+- `cards` for metrics: label, value, unit, note and an optional change `{ change, lower, text }`. Set `lower` when a fall is good.
+- `visuals` for everything purpose-built. `trend`, `bars`, `waterfall`, `funnel`, `heatmap` and `split` are charts in public/charts.js. `goals`, `list` and `article` are in public/blocks.js. Set `half` to place two beside each other.
+- `tables` for records, exact comparison and CSV export. They start closed when a visual tells the story, unless `open` is set. A `pager` splits long lists.
+- `forms` that open in a dialog. Mark one `primary`. Use `steps` and `in` for a guided form, `when` for a field that applies to some choices and `about` to explain the selected option. A form with `row` opens only from a record, through its `key`.
+- `filters`, and `groups` when one report has several parts. Printing shows every part.
+
+Chart series use `--s0`, `--s1` and `--s2` in that order. The three colors pass the contrast and color vision checks on the light and dark surfaces, so check them again before changing one. Never use more than three series in a chart. Mint, coral and amber mean status and never identify a series. Each chart has one axis that includes zero, a legend for two or more series, a gap for each missing value and a table with the same numbers. The arrow keys read each point of a chart over time. Draw a projection dashed, label it Forecast and show its range.
+
+A goal bar shows progress to a target and a mark for the time that has passed. A limit shows the measured value and a mark for the highest allowed value, because a cost at 90% of its limit is not 90% complete.
+
+Inline styles are refused by the content security policy. Place chart marks with SVG attributes.
+
 ## Verification
 
-Use Node 24, npm ci and npx playwright install chromium. Run npm start for local review. Run npm run test:browser for behavioral checks and the 390, 768 and 1440 px gallery. Run `PRISM_MATRIX=1 npm run test:browser -- design.spec.js` for all ten sizes. Review test-results before another Playwright run. Browser fixtures use a fixed clock, UTC, en-US and intercepted state exclusively in tests. Compare the approved Home and product views visually before accepting new baselines. Investigate layout, font and chart changes before replacing any image. Automated accessibility checks supplement keyboard and assistive technology review.
+Use Node 24, npm ci and npx playwright install chromium. Run npm start for local review. Run npm run test:browser for behavioral checks and the 390, 768 and 1440 px gallery. Run `PRISM_MATRIX=1 npm run test:browser -- design.spec.js` for all ten sizes. Review test-results before another Playwright run. browser/reports.spec.js opens every report in a second workspace that browser/seed.js fills with synthetic records. It checks accessibility, overflow and script errors in both themes. Browser fixtures use a fixed clock, UTC, en-US and intercepted state exclusively in tests. Compare the approved Home and product views visually before accepting new baselines. Investigate layout, font and chart changes before replacing any image. Automated accessibility checks supplement keyboard and assistive technology review.

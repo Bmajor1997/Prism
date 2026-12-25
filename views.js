@@ -1044,6 +1044,7 @@ export function readView(db, query, now = Date.now(), context = {}) {
     generated: now,
     tables: view.tables.filter(Boolean),
     forms: view.forms.filter(Boolean),
+    visuals: (view.visuals ?? []).filter(Boolean),
     alerts: (view.alerts ?? []).filter(Boolean),
     notes: view.notes.filter(Boolean),
   };

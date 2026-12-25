@@ -159,6 +159,13 @@ const subscriptions = (events, { from, to }, zone, now) =>
   subscriptionRange(events, zoned(from, 0, zone), zoned(to, 0, zone), now);
 const change = (a, b) =>
   a === null || a === undefined || !(b > 0) ? null : (a - b) / b;
+const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const versus = (change) =>
+  change === null
+    ? ""
+    : Math.abs(change) < 0.0005
+      ? ", the same as the period before"
+      : `, ${change > 0 ? "up" : "down"} ${percent(change)} from the period before`;
 const usd = (cents) =>
   (cents < 0 ? "-" : "") +
   "$" +
@@ -180,7 +187,10 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
   const tables = [],
     findings = [],
     missing = [];
-  const add = (text, evidence, go) => findings.push([text, evidence, go]);
+  // Each finding says whether it is good news, a concern or neither.
+  const add = (text, evidence, go, tone) =>
+    findings.push([text, evidence, go, tone]);
+  const summary = [];
   const go = (page, section) => [section, page, section, scope, month];
   const place = (inProduct, business) =>
     scope ? go("Products", inProduct) : go(...business);
@@ -225,12 +235,14 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
         `Net revenue ${moved > 0 ? "rose" : "fell"} ${percent(moved)}`,
         `${usd(moneyBefore.net)} to ${usd(money.net)}`,
         link,
+        moved > 0 ? "good" : "bad",
       );
     if (money.profit !== null && money.profit < 0)
       add(
         "Costs were higher than revenue",
         `Estimated operating result ${usd(money.profit)}`,
         link,
+        "bad",
       );
     const costs = change(money.costs, moneyBefore.costs);
     if (costs !== null && costs >= 0.1)
@@ -241,6 +253,14 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
             ? `. Largest category ${title(money.categories[0][0]).toLowerCase()}, ${usd(money.categories[0][1])}`
             : ""),
         link,
+        "bad",
+      );
+    if (money.net !== null)
+      summary.push(
+        `Net revenue was ${usd(money.net)}${versus(moved)}.` +
+          (money.profit === null
+            ? ""
+            : ` After costs and fees of ${usd(money.costs ?? 0)}, the estimated operating ${money.profit < 0 ? "loss" : "profit"} was ${usd(Math.abs(money.profit))}.`),
       );
     if (money.revenue === null)
       missing.push([
@@ -289,19 +309,25 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
           `Active paid subscriptions ${subs.active > subsBefore.active ? "rose" : "fell"} by ${Math.abs(subs.active - subsBefore.active)}`,
           `${subsBefore.active} to ${subs.active}`,
           link,
+          subs.active > subsBefore.active ? "good" : "bad",
         );
       if (subsBefore && subs.cancellations > subsBefore.cancellations)
         add(
           "More subscriptions were cancelled than before",
           `${subsBefore.cancellations} to ${subs.cancellations}`,
           link,
+          "bad",
         );
       if (subs.billingIssues)
         add(
           `${subs.billingIssues} billing issue${subs.billingIssues === 1 ? "" : "s"} reported`,
           "RevenueCat events in this period",
           link,
+          "bad",
         );
+      summary.push(
+        `${count(subs.active, "paid subscription")} ${subs.active === 1 ? "was" : "were"} active when the period ended, worth ${usd(subs.mrr)} of monthly recurring revenue${versus(change(subs.mrr, subsBefore?.mrr ?? null))}. ${count(subs.new, "subscription")} started and ${subs.cancellations} ${subs.cancellations === 1 ? "was" : "were"} cancelled.`,
+      );
     } else
       missing.push([
         "Subscriptions",
@@ -392,6 +418,16 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
       ]),
       empty: "No goals cover this period.",
     });
+    const judged = rows.filter(([, e]) =>
+      ["achieved", "on_track", "behind", "missed"].includes(e.status),
+    );
+    const well = judged.filter(([, e]) =>
+      ["achieved", "on_track"].includes(e.status),
+    ).length;
+    if (judged.length)
+      summary.push(
+        `${well} of ${count(judged.length, "measured goal")} ${well === 1 ? "is" : "are"} on track or achieved.`,
+      );
     for (const [g, e] of rows)
       if (e.news && ["behind", "achieved", "missed"].includes(e.status))
         add(
@@ -404,6 +440,7 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
             missed: "The goal's period ended below its target",
           }[e.status],
           link,
+          e.status === "achieved" ? "good" : "bad",
         );
   }
   if (on("marketing")) {
@@ -471,6 +508,7 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
           `Campaign returned less than it cost · ${r[0]}`,
           `${usd(r[4])} ${r[5].toLowerCase()} revenue on ${usd(r[2])}`,
           link,
+          "bad",
         );
   }
   if (on("health")) {
@@ -479,9 +517,10 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
     for (const r of table.rows)
       if (r[2] === "Needs attention")
         add(
-          `${r[1]} need attention · ${r[0]}`,
+          `Needs attention · ${r[1]} · ${r[0]}`,
           r[3],
           place("Product health", ["Intelligence", "Application health"]),
+          "bad",
         );
   }
   if (on("development")) {
@@ -524,6 +563,7 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
         `${critical} critical alert${critical === 1 ? "" : "s"} unresolved`,
         rows[0].title,
         go("Intelligence", "Application health"),
+        "bad",
       );
   }
   const fresh = [
@@ -548,6 +588,7 @@ function write(db, { product = "", cadence, from, to, zone, include }, now) {
     ],
   ];
   return {
+    summary,
     findings,
     tables: [
       ...tables,
@@ -649,7 +690,8 @@ export function generateBriefing(db, v, _context, now = Date.now()) {
 }
 export function saveSchedule(db, v, _context, now = Date.now()) {
   const hour = Number(v.hour),
-    weekday = Number(v.weekday);
+    // Only weekly briefings ask for a weekday.
+    weekday = Number(v.weekday ?? 1);
   if (!cadences.includes(v.cadence)) throw Error("Choose how often");
   if (!validZone(v.zone))
     throw Error("Choose a time zone such as Europe/London");

@@ -6,6 +6,8 @@ Both use records Prism already holds. They need no paid service, artificial inte
 
 Open Intelligence → Goals. A goal belongs to one product or the whole business and has a target, a start date and either one target date or a monthly, quarterly or annual repeat. The Overview shows up to four goals once any exist.
 
+Each goal is a card with its current value, target, status and time left. For a total or a level the bar shows progress to the target, and the mark shows how much time has passed. For a limit such as costs or churn the bar shows the measured value and the mark shows the highest allowed value. Details hold the baseline, the forecast and earlier results. Filter the cards to goals that are behind, achieved or archived. Edit, archive, restore and record values from the card.
+
 Measures come from the shared metric list in `metrics.js`: revenue, recurring revenue, profit, margin, costs, subscriptions, growth, retention, churn, acquisition cost, conversions, stability and use. A custom measure takes values the owner records.
 
 - **Totals**, such as revenue, add whole calendar months in the period. A target date within a month counts until that month ends. A month with costs and no sales lowers a profit total.
@@ -20,6 +22,8 @@ Results are saved when a target is reached and when a period ends. They accept l
 ## Briefings
 
 Open Intelligence → Briefings. Generate one at any time or schedule daily, weekly, monthly, quarterly and annual briefings with a scope, delivery hour, time zone and sections. Each scope and frequency has one schedule.
+
+A briefing opens with a short written summary and headline figures, then good news, what needs attention, and the records behind them. Archive lists saved briefings by frequency, product, dates and read state. Schedules shows when each schedule runs next and any failure that will be retried. The newest unread briefing is linked under the greeting on the Overview.
 
 Findings come from fixed rules that compare recorded figures. Each states its evidence and links to the report behind it, for the month it covers. Goals are read for the briefing's own period. A goal that ended earlier is not repeated. They never state a cause. Every briefing lists missing information and the age of its sources.
 

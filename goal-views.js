@@ -11,13 +11,126 @@ import {
   units,
 } from "./goals.js";
 import { metrics, shared } from "./metrics.js";
-import { day, field, products } from "./view-kit.js";
+import { day, field, nameOf, products } from "./view-kit.js";
 const label = (goal, db) => goal.name + " · " + scopeName(db, goal.product);
 // One column can hold dollars, counts and percentages.
 export const typed = (value, unit) => (value === null ? null : [unit, value]);
 export const goalsView = (db, context) => shared(() => goalPage(db, context));
 export const goalSummary = (db, context) => shared(() => summary(db, context));
-function goalPage(db, { product, now }) {
+const tones = {
+  achieved: "good",
+  on_track: "good",
+  behind: "warn",
+  missed: "bad",
+};
+// How a goal is measured decides what its progress bar means.
+function kindOf(goal, e) {
+  if (e.value === null) return "none";
+  const flow = !!metrics[goal.metric]?.flow;
+  if (goal.lower) return flow ? "limit" : "ceiling";
+  return flow ? "total" : "level";
+}
+const span = (from, to) => dates(from) + " to " + dates(to);
+const dates = (iso) =>
+  new Date(iso).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+function card(db, g, e, history = []) {
+  const kind = kindOf(g, e);
+  const past = history.filter((r) => r.goal === g.id);
+  return {
+    name: g.name,
+    scope: scopeName(db, g.product),
+    badge: g.product && { id: g.product, name: nameOf(db, g.product) },
+    measure:
+      (metrics[g.metric]?.name ?? "Custom measure") +
+      (g.lower ? " · lower is better" : ""),
+    kind,
+    status: e.status,
+    statusName: statuses[e.status],
+    tone: tones[e.status],
+    value: typed(e.value, g.unit),
+    target: typed(g.target, g.unit),
+    baseline: typed(e.baseline, g.unit),
+    progress: e.progress,
+    elapsed: e.elapsed,
+    // Only a total or a level is meant to grow with time.
+    expected: ["total", "level"].includes(kind) ? e.elapsed : null,
+    remaining: typed(e.remaining, g.unit),
+    previous: typed(e.previous, g.unit),
+    pace: typed(e.pace, g.unit),
+    projected: typed(e.projected ?? null, g.unit),
+    growth: e.growth,
+    subscribers: e.subscribers,
+    estimate: e.estimate,
+    daysLeft: e.daysLeft,
+    starts: Math.max(e.period.start, Date.parse(g.starts)),
+    ends: e.period.end - 1,
+    period: cadences[g.cadence],
+    reason: [e.reason, e.missing ? e.missing + " months without data" : ""]
+      .filter(Boolean)
+      .join(" · "),
+    history: past.slice(0, 6).map((r) => ({
+      period: span(r.starts, r.ends),
+      outcome: statuses[r.outcome],
+      tone: tones[r.outcome],
+      value: typed(r.value, r.unit),
+      target: typed(r.target, r.unit),
+    })),
+    actions: g.archived
+      ? [
+          [
+            "archive",
+            { goal: g.id, lock: ["goal"], title: "Restore " + g.name },
+            "Restore",
+          ],
+        ]
+      : [
+          g.metric === "custom" && [
+            "checkin",
+            {
+              goal: g.id,
+              lock: ["goal"],
+              title: "Record a value for " + g.name,
+            },
+            "Record value",
+          ],
+          [
+            "change",
+            {
+              goal: g.id,
+              name: g.name,
+              target: shown(g.target, g.unit),
+              baseline: g.baseline === null ? "" : shown(g.baseline, g.unit),
+              ends: g.ends ?? "",
+              lock: ["goal"],
+              title: "Edit " + g.name,
+            },
+            "Edit",
+          ],
+          [
+            "archive",
+            { goal: g.id, lock: ["goal"], title: "Archive " + g.name },
+            "Archive",
+          ],
+        ].filter(Boolean),
+  };
+}
+// The saved number written the way the owner types it.
+const shown = (value, unit) =>
+  unit === "usd"
+    ? (value / 100).toFixed(2)
+    : String(unit === "pct" ? Number((value * 100).toFixed(6)) : value);
+const filters = {
+  "": "All active goals",
+  attention: "Behind or not reached",
+  achieved: "Achieved",
+  archived: "Archived",
+};
+function goalPage(db, { product, now, query }) {
   const goals = activeGoals(db, product);
   const rows = goals.map((g) => [
     g,
@@ -34,34 +147,78 @@ function goalPage(db, { product, now }) {
     )
     .all(product, product);
   const custom = goals.filter((g) => g.metric === "custom");
-  const count = (...s) => rows.filter(([, e]) => s.includes(e.status)).length;
+  const is = (...s) => rows.filter(([, e]) => s.includes(e.status));
   const options = (list) => list.map((g) => [g.id, label(g, db)]);
+  const show = Object.hasOwn(filters, query?.get("show") ?? "")
+    ? (query?.get("show") ?? "")
+    : "";
+  const chosen =
+    show === "archived"
+      ? archived.map((g) => [
+          g,
+          evaluate(db, g, Math.min(now, g.archived), undefined, {}),
+        ])
+      : show === "attention"
+        ? is("behind", "missed")
+        : show === "achieved"
+          ? is("achieved")
+          : rows;
+  const soon = rows
+    .filter(([, e]) => !["achieved", "missed"].includes(e.status) && e.daysLeft)
+    .sort((a, b) => a[1].period.end - b[1].period.end)[0];
   return {
     cards: rows.length
       ? [
           [
-            "On track",
-            count("on_track"),
+            "Active goals",
+            rows.length,
             "n",
-            "Progress keeps up with time passed",
+            soon
+              ? `Next deadline in ${soon[1].daysLeft} ${soon[1].daysLeft === 1 ? "day" : "days"} · ${soon[0].name}`
+              : "No open deadlines",
           ],
+          ["On track", is("on_track").length, "n", "Keeping up with time"],
           [
             "Behind",
-            count("behind", "missed"),
+            is("behind", "missed").length,
             "n",
-            "Progress trails time passed",
+            "Behind time or over a limit",
           ],
-          ["Achieved", count("achieved"), "n", "Current period"],
+          ["Achieved", is("achieved").length, "n", "Current period"],
           [
             "Unavailable",
-            count("unavailable"),
+            is("unavailable").length,
             "n",
             "Missing data or baseline",
           ],
         ]
       : [],
-    tables: [
+    filters: (rows.length || archived.length) && {
+      fields: [
+        field("show", "Show", "select", {
+          required: false,
+          options: Object.entries(filters),
+          value: show,
+        }),
+      ],
+    },
+    visuals: [
       {
+        type: "goals",
+        items: chosen.map(([g, e]) => card(db, g, e, history)),
+      },
+      !chosen.length && {
+        type: "list",
+        title: rows.length || archived.length ? filters[show] : "No goals yet",
+        items: [],
+        empty:
+          rows.length || archived.length
+            ? "No goals match this filter."
+            : "Set a target for revenue, subscriptions, churn or any number you track. Prism compares it with your records and shows whether you are on pace.",
+      },
+    ].filter(Boolean),
+    tables: [
+      rows.length && {
         title: "Current goals",
         columns: [
           ["Goal"],
@@ -73,6 +230,11 @@ function goalPage(db, { product, now }) {
           ["Remaining", "typed"],
           ["Days left", "n"],
           ["Previous period", "typed"],
+          ["Needed each month", "typed"],
+          ["Needed monthly growth", "pct"],
+          ["More subscriptions needed", "n"],
+          ["Reached at current pace", "date"],
+          ["Period ends"],
           ["Detail"],
         ],
         rows: rows.map(([g, e]) => [
@@ -85,6 +247,11 @@ function goalPage(db, { product, now }) {
           typed(e.remaining, g.unit),
           e.daysLeft,
           typed(e.previous, g.unit),
+          typed(e.pace, g.unit),
+          e.growth,
+          e.subscribers,
+          e.estimate,
+          day(e.period.end - 1),
           [
             g.lower ? "Lower is better" : "",
             e.reason,
@@ -93,32 +260,8 @@ function goalPage(db, { product, now }) {
             .filter(Boolean)
             .join(" · "),
         ]),
-        empty: "No goals yet. Add one below.",
       },
-      rows.length && {
-        title: "What it takes · forecast",
-        columns: [
-          ["Goal"],
-          ["Needed each month", "typed"],
-          ["Needed monthly growth", "pct"],
-          ["More subscriptions needed", "n"],
-          ["Reached at current pace", "date"],
-          ["Period ends"],
-        ],
-        rows: rows
-          .filter(([, e]) => e.status !== "achieved")
-          .map(([g, e]) => [
-            g.name,
-            typed(e.pace, g.unit),
-            e.growth,
-            e.subscribers,
-            e.estimate,
-            day(e.period.end - 1),
-          ]),
-        open: true,
-        empty: "Every current goal is achieved.",
-      },
-      {
+      (rows.length || history.length) && {
         title: "Goal history",
         columns: [
           ["Goal"],
@@ -146,6 +289,8 @@ function goalPage(db, { product, now }) {
         action: "goal-save",
         title: "Add a goal",
         submit: "Save goal",
+        primary: true,
+        steps: ["Measure", "Target", "Timing"],
         fields: [
           product
             ? { name: "product", type: "hidden", value: product }
@@ -158,36 +303,26 @@ function goalPage(db, { product, now }) {
               }),
           field("metric", "Measure", "select", {
             options: [
-              ...Object.entries(metrics).map(([id, m]) => [
-                id,
-                m.name + (m.lower ? " · lower is better" : ""),
-              ]),
+              ...Object.entries(metrics).map(([id, m]) => [id, m.name]),
               ["custom", "Custom measure"],
             ],
-          }),
-          field("target", "Target", "text", {
-            hint: "Dollars, a number, or a percentage such as 5",
-          }),
-          field("cadence", "Repeats", "select", {
-            options: Object.entries(cadences),
-          }),
-          field("starts", "Start date", "date", { value: day(now) }),
-          field("ends", "Target date", "date", {
-            required: false,
-            hint: "Optional for a repeating goal",
-          }),
-          field("baseline", "Baseline", "text", {
-            required: false,
-            hint: "Leave empty to use the month before each period",
+            about: Object.fromEntries([
+              ...Object.entries(metrics).map(([id, m]) => [id, explain(m)]),
+              [
+                "custom",
+                "A number you record yourself. Prism does not measure it.",
+              ],
+            ]),
           }),
           field("name", "Name", "text", {
             required: false,
             maxlength: 100,
-            hint: "Required for a custom measure",
+            hint: "Leave empty to use the measure's name. A custom measure needs one",
           }),
           field("unit", "Custom unit", "select", {
             required: false,
             options: Object.entries(units),
+            when: { metric: ["custom"] },
           }),
           field("lower", "Custom direction", "select", {
             required: false,
@@ -195,11 +330,32 @@ function goalPage(db, { product, now }) {
               ["no", "Higher is better"],
               ["yes", "Lower is better"],
             ],
+            when: { metric: ["custom"] },
+          }),
+          field("target", "Target", "text", {
+            hint: "Dollars, a number, or a percentage such as 5",
+            in: 1,
+          }),
+          field("baseline", "Baseline", "text", {
+            required: false,
+            hint: "Where you started. Leave empty to use the month before each period",
+            in: 1,
+          }),
+          field("cadence", "Repeats", "select", {
+            options: Object.entries(cadences),
+            value: "monthly",
+            in: 2,
+          }),
+          field("starts", "Start date", "date", { value: day(now), in: 2 }),
+          field("ends", "Target date", "date", {
+            required: false,
+            hint: "Optional for a repeating goal",
+            in: 2,
           }),
         ],
-        note: "Custom unit and direction apply only to a custom measure.",
       },
       custom.length && {
+        key: "checkin",
         action: "goal-checkin",
         title: "Record a custom value",
         submit: "Record value",
@@ -210,6 +366,8 @@ function goalPage(db, { product, now }) {
         ],
       },
       goals.length && {
+        key: "change",
+        row: true,
         action: "goal-change",
         title: "Change a goal",
         submit: "Update goal",
@@ -225,12 +383,14 @@ function goalPage(db, { product, now }) {
           field("baseline", "New baseline", "text", { required: false }),
           field("ends", "New target date", "date", { required: false }),
         ],
-        note: "Empty fields stay as they are.",
+        note: "Results already recorded keep the target they had. Empty fields stay as they are.",
       },
       (goals.length || archived.length) && {
+        key: "archive",
+        row: true,
         action: "goal-archive",
         title: "Archive or restore a goal",
-        submit: "Archive or restore",
+        submit: "Confirm",
         fields: [
           field("goal", "Goal", "select", {
             options: [
@@ -239,6 +399,7 @@ function goalPage(db, { product, now }) {
             ],
           }),
         ],
+        note: "Archiving hides a goal and stops its results. Its history is kept, and you can restore it.",
       },
     ].filter(Boolean),
     notes: [
@@ -250,6 +411,17 @@ function goalPage(db, { product, now }) {
     ],
   };
 }
+const explain = (m) =>
+  (m.flow
+    ? m.lower
+      ? "Adds up through the period and should stay under your limit."
+      : "Adds up through the period until it reaches your target."
+    : m.lower
+      ? "Should be at or below your target when the period ends."
+      : m.closes
+        ? "A rate, judged when the period ends."
+        : "Moves from where it stands today to your target.") +
+  " Read from your Prism records.";
 function summary(db, { product, now }) {
   const order = [
     "behind",
@@ -264,20 +436,22 @@ function summary(db, { product, now }) {
     .map((g) => [g, evaluate(db, g, now)])
     .sort((a, b) => order.indexOf(a[1].status) - order.indexOf(b[1].status));
   return {
-    cards: rows.slice(0, 4).map(([g, e]) => [
-      g.name,
-      typed(e.value, g.unit),
-      "typed",
+    cards: [],
+    visuals: [
       {
-        text: statuses[e.status] + " · target",
-        value: typed(g.target, g.unit),
-        unit: "typed",
+        type: "goals",
+        compact: true,
+        items: rows.slice(0, 4).map(([g, e]) => card(db, g, e)),
       },
-    ]),
+    ],
     tables: [],
     forms: [],
     notes: [],
-    more: ["All goals", "Intelligence", "Goals"],
+    more: [
+      rows.length > 4 ? `All ${rows.length} goals` : "All goals",
+      "Intelligence",
+      "Goals",
+    ],
   };
 }
 export const goalActions = {
