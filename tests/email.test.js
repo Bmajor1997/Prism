@@ -212,8 +212,9 @@ test("consent withdrawn or a sender changed after approval stops delivery", asyn
 
 test("retries reuse one key and stop when the provider would forget it", async () => {
   const { db, draft } = setup({ people: 1 });
-  const now = Date.now();
   approve(db, draft(), { count: "1" });
+  // Read the clock last so the approved message is already due.
+  const now = Date.now();
   const log = [];
   await send(
     db,
