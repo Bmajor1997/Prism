@@ -155,7 +155,16 @@ export function preparePosts(db, v) {
           " drafts saved. Each needs approval before it can be published",
   };
 }
+// Another window can change the text while this one shows an older version.
+function unchanged(db, v) {
+  const row = db
+    .prepare("SELECT updated FROM marketing_content WHERE id=? AND product=?")
+    .get(v.id, v.product);
+  if (!row || row.updated !== v.updated)
+    throw Error("This text has changed. Close this window and read it again");
+}
 export function editPost(db, v) {
+  unchanged(db, v);
   return {
     message: editContent(db, { ...v, title: v.name })
       ? "Text saved. It needs approval again"
@@ -164,11 +173,7 @@ export function editPost(db, v) {
 }
 // An approval belongs to the text that was on screen, not to a later version.
 export function decidePost(db, v) {
-  const row = db
-    .prepare("SELECT updated FROM marketing_content WHERE id=? AND product=?")
-    .get(v.id, v.product);
-  if (!row || row.updated !== v.updated)
-    throw Error("This text has changed. Close this window and read it again");
+  unchanged(db, v);
   if (!["review", "approved"].includes(v.status))
     throw Error("Choose what happens next");
   if (v.status === "approved" && v.confirm !== "approve")

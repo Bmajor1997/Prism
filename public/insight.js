@@ -318,6 +318,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (filters) {
         // A new filter starts again at the first page.
         const apply = () =>
+          // A redraw since then already read this form.
+          filters.isConnected &&
           open({
             ...view.filters.reset,
             ...Object.fromEntries(new FormData(filters)),
@@ -535,6 +537,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
+            // A refused row may be out of date, so closing brings the latest.
+            const again = { key: panel.dataset.insight, ...used, params };
+            if (!dialog.dataset.plain)
+              dialog.onclose = () => {
+                if (!output.isConnected) return;
+                returning = again;
+                open();
+              };
           } finally {
             // A newer attempt may already be using the form.
             if (!attempt.signal.aborted) {

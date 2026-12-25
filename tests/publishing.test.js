@@ -953,14 +953,25 @@ test("a post is prepared for each platform and approved only as it was read", as
   assert.equal(saved()[0].status, "approved");
   // Editing approved text ends its waiting publication and the approval.
   await schedule();
+  await assert.rejects(
+    async () =>
+      run("publish-edit", { id: "c", name: "Late", body: "", updated: "old" }),
+    /has changed/,
+  );
   const same = await run("publish-edit", {
     id: "c",
+    updated: "v1",
     name: "Title",
     body: "Caption",
   });
   assert.match(same.message, /Nothing changed/);
   assert.equal(row().status, "scheduled");
-  await run("publish-edit", { id: "c", name: "Title", body: "New words" });
+  await run("publish-edit", {
+    id: "c",
+    updated: "v1",
+    name: "Title",
+    body: "New words",
+  });
   assert.equal(row().status, "cancelled");
   assert.equal(readdirSync(context.folder).length, 0);
   assert.equal(

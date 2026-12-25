@@ -660,8 +660,29 @@ test("one message becomes a draft for each platform and is approved as read", as
   const item = items.filter({ hasText: "YouTube" });
   await item.getByRole("button", { name: "Send for review" }).click();
   await dialog.getByRole("button", { name: "Send for review" }).click();
+  await expect(item.getByRole("button", { name: "Approve" })).toBeVisible();
+  // Another window changes the text while this one shows the older version.
+  const state = await (await page.request.get("/api/state")).json();
+  const saved = state.content.find((c) => c.body === "Words for YouTube");
+  await page.request.post("/api/content-edit", {
+    headers: { Origin: url },
+    data: {
+      id: saved.id,
+      product: "votic",
+      title: saved.title,
+      body: "Newer words",
+    },
+  });
   await item.getByRole("button", { name: "Approve" }).click();
-  await expect(dialog.locator(".proof-body")).toHaveText("Words for YouTube");
+  await dialog.getByLabel(/I have read/).check();
+  await dialog.getByRole("button", { name: "Approve text" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("has changed");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await item.getByRole("button", { name: "Send for review" }).click();
+  await expect(dialog.locator(".proof-body")).toHaveText("Newer words");
+  await dialog.getByRole("button", { name: "Send for review" }).click();
+  await item.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog.locator(".proof-body")).toHaveText("Newer words");
   await dialog.getByLabel(/I have read/).check();
   await dialog.getByRole("button", { name: "Approve text" }).click();
   await expect(item).toContainText("Approved");
