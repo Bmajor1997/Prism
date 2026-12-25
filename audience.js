@@ -70,11 +70,12 @@ export function importContacts(db, v, { preview } = {}) {
     // Mailing tools write NEVER_SUBSCRIBED and opted-out for the same words.
     const consent = r.consent.trim(),
       // "Non-profit" describes a list and is no answer by itself.
+      // What stays unclear is read as no consent.
       words = consent
         .replace(/[\u2018\u2019]/g, "'")
         .replace(/[\s_-]+/g, " ")
         .trim()
-        .replace(/^non ?profit\b\W*/i, ""),
+        .replace(/^non ?profits?\b[^\p{L}\p{N}]*/iu, ""),
       leaving = departure.test(words);
     const known = db
       .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")
