@@ -922,6 +922,8 @@ test("status words from mailing tools never become consent", () => {
     "non consenting": "pending",
     non: "pending",
     "Non-member": "pending",
+    "Don\u2019t email": "pending",
+    "Don't email": "pending",
     "Non-profit, not subscribed": "pending",
     "Nonprofit - declined": "pending",
     spam: "unsubscribed",
@@ -946,7 +948,7 @@ test("status words from mailing tools never become consent", () => {
     product: "a",
     csv: "email,consent\nx10@example.com,opted_out",
   });
-  assert.equal(audience(db, "a").people.length, 21);
+  assert.equal(audience(db, "a").people.length, 23);
   assert.equal(eligible(db, "a", "").length, 3);
   db.close();
 });

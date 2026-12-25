@@ -237,11 +237,11 @@ function check(db, v, context, now = Date.now()) {
     throw Error("Choose content and an account for the same platform");
   if (!account.credential || account.error)
     throw Error("Reconnect this account first");
-  if (!["approved", "scheduled"].includes(content.status))
-    throw Error("Approve this content first");
   // The form showed the exact text. A later version was never read there.
   if (v.seen && content.updated > v.seen)
     throw Error("This text has changed. Close this window and read it again");
+  if (!["approved", "scheduled"].includes(content.status))
+    throw Error("Approve this content first");
   if (!privacy[account.platform].includes(v.privacy))
     throw Error("Choose an audience this platform supports");
   const problem = copyProblem(account.platform, content.title, content.body);

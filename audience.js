@@ -71,6 +71,7 @@ export function importContacts(db, v, { preview } = {}) {
     const consent = r.consent.trim(),
       // "Non-profit" describes a list and is no answer by itself.
       words = consent
+        .replace(/[\u2018\u2019]/g, "'")
         .replace(/[\s_-]+/g, " ")
         .trim()
         .replace(/^non ?profit\b\W*/i, ""),

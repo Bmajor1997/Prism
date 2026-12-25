@@ -610,13 +610,14 @@ test("an upload that announced larger parts finishes with them", async (t) => {
 test("text that changed after the form was opened is not published", async (t) => {
   const { db, schedule, row } = await connected("tiktok", t);
   db.exec(
-    "UPDATE marketing_content SET updated='2026-03-02T10:00:00.000Z' WHERE id='c'",
+    "UPDATE marketing_content SET status='draft',updated='2026-03-02T10:00:00.000Z' WHERE id='c'",
   );
   await assert.rejects(
     schedule({ seen: "2026-03-02T09:00:00.000Z" }),
     /has changed/,
   );
   assert.equal(row(), undefined);
+  db.exec("UPDATE marketing_content SET status='approved'");
   await schedule({ seen: "2026-03-02T11:00:00.000Z" });
   assert.equal(row().status, "scheduled");
   db.close();
