@@ -6,7 +6,10 @@ import AxeBuilder from "@axe-core/playwright";
 const url = process.env.PRISM_SAMPLE_URL;
 test.use({ baseURL: url });
 const problems = [];
-test.beforeEach(async ({ page }) => {
+// Prism allows ten sign-ins a minute, so the tests here share one session.
+let session = [];
+test.beforeEach(async ({ page, context }) => {
+  await context.addCookies(session);
   problems.length = 0;
   await page.clock.install({ time: new Date(process.env.PRISM_SAMPLE_CLOCK) });
   page.on("pageerror", (e) => problems.push(e.message));
@@ -18,6 +21,7 @@ const enter = async (page, hash) => {
   await page.click("#login");
   const panel = page.locator("[data-insight]:visible").last();
   await expect(panel.getByText("Loading report…")).toHaveCount(0);
+  session = await page.context().cookies();
   return panel;
 };
 
