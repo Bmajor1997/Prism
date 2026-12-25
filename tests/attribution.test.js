@@ -364,3 +364,32 @@ test("trends keep sources and evidence apart and leave empty months empty", () =
   );
   db.close();
 });
+
+test("a refund in a later month lowers the campaign's confirmed revenue", () => {
+  const { db, one } = setup();
+  const add = (type, date) =>
+    addRecord(db, {
+      product: "a",
+      type,
+      amount: "500",
+      date,
+      campaign: one,
+    });
+  add("revenue:subscription", "2026-02-05");
+  add("expense:refunds", "2026-03-05");
+  const v = readView(
+    db,
+    new URLSearchParams({
+      name: "marketing",
+      month,
+      product: "a",
+      measure: "direct",
+    }),
+  );
+  const [line] = v.visuals.find((b) =>
+    /^Revenue.* by campaign$/.test(b.title),
+  ).series;
+  assert.deepEqual(line.values.slice(-2), [50000, -50000]);
+  assert.equal(line.values.at(-3), null);
+  db.close();
+});

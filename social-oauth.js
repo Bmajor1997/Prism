@@ -331,11 +331,18 @@ export async function socialAccess(db, vault, account, request, signal, now) {
   try {
     data = await renewal(account, grant, request, signal);
   } catch (e) {
-    if (!(e instanceof SocialFailure) || ![400, 401, 403].includes(e.status))
-      throw e;
-    db.prepare(
-      "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
-    ).run(account.id, account.credential);
+    const left = grant.expires - now;
+    const refused =
+      e instanceof SocialFailure && [400, 401, 403].includes(e.status);
+    // Early renewal is tried again every hour, so one refusal days before the
+    // end does not yet need the owner.
+    if (refused && left < 86400000)
+      db.prepare(
+        "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
+      ).run(account.id, account.credential);
+    // The saved access still works until it ends.
+    if (left > 60000 && !signal.aborted) return grant.access;
+    if (!refused) throw e;
     throw new SocialFailure(
       "Access to this account has ended. Reconnect it, then publish again.",
       e.status,

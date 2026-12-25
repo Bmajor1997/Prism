@@ -26,6 +26,7 @@ import {
 } from "../publishing.js";
 import { finishSocial, startSocial } from "../social-oauth.js";
 import { transitionContent } from "../marketing.js";
+import { seal } from "../security.js";
 import { actions, readView } from "../views.js";
 const vault = "c".repeat(64);
 const megabyte = 1024 ** 2;
@@ -327,7 +328,7 @@ test("TikTok checks the allowed audience and trusts only its status", async (t) 
       });
     if (url.includes("video/init")) {
       inits++;
-      assert.equal(JSON.parse(init.body).source_info.total_chunk_count, 2);
+      assert.equal(JSON.parse(init.body).source_info.total_chunk_count, 7);
       return reply({
         data: {
           publish_id: "p1",
@@ -344,13 +345,17 @@ test("TikTok checks the allowed audience and trusts only its status", async (t) 
   };
   await run(request);
   const total = 70 * megabyte;
-  assert.deepEqual(chunks, [
-    `bytes 0-${30 * megabyte - 1}/${total}`,
-    `bytes ${30 * megabyte}-${total - 1}/${total}`,
-  ]);
+  assert.deepEqual(
+    chunks,
+    Array.from(
+      { length: 7 },
+      (_, i) =>
+        `bytes ${10 * i * megabyte}-${10 * (i + 1) * megabyte - 1}/${total}`,
+    ),
+  );
   await run(request);
   assert.equal(row().status, "processing");
-  assert.equal(chunks.length, 2, "no part is sent again");
+  assert.equal(chunks.length, 7, "no part is sent again");
   state = { status: "PUBLISH_COMPLETE" };
   await run(request);
   assert.equal(row().status, "published");
@@ -571,6 +576,61 @@ test("ended access asks for a reconnection and idle Instagram access is renewed"
   idle.db.close();
 });
 
+test("an upload that announced larger parts finishes with them", async (t) => {
+  const { db, schedule, run, row } = await connected("tiktok", t, {
+    size: 70 * megabyte,
+  });
+  await schedule();
+  const { id } = row();
+  db.prepare(
+    "UPDATE publications SET status='uploading',state=? WHERE id=?",
+  ).run(
+    seal(
+      JSON.stringify({
+        publish: "p1",
+        target: "https://open-upload.tiktokapis.com/video",
+        part: 1,
+      }),
+      vault,
+      "publication:" + id,
+    ),
+    id,
+  );
+  const parts = [];
+  await run(async (url, init) => {
+    assert.ok(url.includes("open-upload"), url);
+    parts.push(init.headers["Content-Range"]);
+    return reply(null, { status: 201 });
+  });
+  const total = 70 * megabyte;
+  assert.deepEqual(parts, [`bytes ${30 * megabyte}-${total - 1}/${total}`]);
+  db.close();
+});
+
+test("a refused early renewal keeps the access that still works", async (t) => {
+  const early = await connected("instagram", t, { expires: 5 * 86400 });
+  await early.schedule();
+  const asked = [];
+  await early.run(async (url) => {
+    asked.push(url);
+    if (url.includes("refresh_access_token")) return reply({}, { status: 400 });
+    if (url.endsWith("/media"))
+      return reply({ id: "123456", uri: "https://rupload.facebook.com/v" });
+    return reply({ success: true });
+  });
+  assert.ok(asked.some((url) => url.includes("rupload")));
+  assert.equal(early.row().status, "processing");
+  const error = (c) =>
+    c.db.prepare("SELECT error FROM social_accounts").get().error;
+  assert.equal(error(early), null);
+  early.db.close();
+  // On the last day the owner has to know.
+  const late = await connected("instagram", t, { expires: 86400 });
+  await late.run(async () => reply({}, { status: 400 }));
+  assert.equal(error(late), "Reconnect needed");
+  late.db.close();
+});
+
 test("TikTok sends an interrupted earlier part again and keeps exact post IDs", async (t) => {
   const { db, schedule, run, row } = await connected("tiktok", t, {
     size: 70 * megabyte,
@@ -598,7 +658,10 @@ test("TikTok sends an interrupted earlier part again and keeps exact post IDs", 
   await run(request);
   assert.equal(row().status, "uploading");
   await run(request);
-  assert.deepEqual(parts, ["bytes 0", "bytes 0", `bytes ${30 * megabyte}`]);
+  assert.deepEqual(parts, [
+    "bytes 0",
+    ...[0, 1, 2, 3, 4, 5, 6].map((i) => `bytes ${i * 10 * megabyte}`),
+  ]);
   await run(request);
   assert.equal(row().external, "7412345678901234567");
   db.close();

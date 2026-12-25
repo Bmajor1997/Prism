@@ -918,6 +918,8 @@ test("status words from mailing tools never become consent", () => {
     "Signup form 2026-01-04": "subscribed",
     "Notice at the shop, signed": "subscribed",
     "Spam-free newsletter form": "subscribed",
+    "Non-profit newsletter signup, 2026-03-01": "subscribed",
+    "non consenting": "pending",
     spam: "unsubscribed",
   };
   const list = Object.entries(words);
@@ -940,7 +942,7 @@ test("status words from mailing tools never become consent", () => {
     product: "a",
     csv: "email,consent\nx10@example.com,opted_out",
   });
-  assert.equal(audience(db, "a").people.length, 15);
-  assert.equal(eligible(db, "a", "").length, 2);
+  assert.equal(audience(db, "a").people.length, 17);
+  assert.equal(eligible(db, "a", "").length, 3);
   db.close();
 });

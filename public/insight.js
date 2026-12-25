@@ -226,6 +226,8 @@ function released(run) {
       { signal: wait.signal },
     );
 }
+// Names a form, so that a draft finds it again in a newer report.
+const mark = (f) => JSON.stringify([f.key, f.action, f.title]);
 // Loads each visible report once per workspace render. A changed selection
 // replaces the panel, so late responses never reach another context.
 export function mount(root, { api, product, month, reload, status, chosen }) {
@@ -272,8 +274,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           await new Promise((done) =>
             busy.addEventListener("close", done, { once: true }),
           );
-        // It also leaves a draft alone.
-        if (!wanted && output.querySelector("dialog[data-plain]")) return;
+        // It also leaves a draft alone, unless the text on screen is outdated.
+        if (
+          !wanted &&
+          !gentle?.outdated &&
+          output.querySelector("dialog[data-plain]")
+        )
+          return;
         if (!output.isConnected || turn !== latest) return;
         if (gentle) returning = gentle;
         bind(view);
@@ -330,9 +337,19 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         from: active.selectionStart,
         to: active.selectionEnd,
       };
+      // Then the drafts move to the same forms of the new report.
+      const drafts = returning?.outdated
+        ? [...output.querySelectorAll("dialog[data-plain]")]
+        : [];
       redrawing = true;
       output.innerHTML = draw(view, place);
       redrawing = false;
+      for (const draft of drafts) {
+        const i = view.forms.findIndex((f) => mark(f) === draft.dataset.mark);
+        if (i < 0) continue;
+        draft.dataset.formIndex = i;
+        output.append(draft);
+      }
       // The server may tidy a value, so what it drew is what was asked for.
       for (const field of output.querySelectorAll("[data-filters] [name]"))
         if (Object.hasOwn(params, field.name)) params[field.name] = field.value;
@@ -508,7 +525,10 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         dialog.className =
           "insight-dialog" + (spec.import || spec.wide ? " wide-dialog" : "");
         dialog.dataset.formIndex = i;
-        if (!given) dialog.dataset.plain = "true";
+        if (!given) {
+          dialog.dataset.plain = "true";
+          dialog.dataset.mark = mark(view.forms[i]);
+        }
         dialog.setAttribute("aria-label", spec.title);
         dialog.innerHTML = drawForm(spec);
         output.append(dialog);
@@ -615,13 +635,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             alert.scrollIntoView({ block: "nearest" });
             // A refused row may be out of date, so closing brings the latest,
             // unless that would erase what is written in another form.
-            const again = { key: panel.dataset.insight, ...used, params };
-            const changed = /has changed/.test(e.message);
+            const again = {
+              key: panel.dataset.insight,
+              ...used,
+              params,
+              outdated: /has changed/.test(e.message),
+            };
             if (!dialog.dataset.plain)
               dialog.onclose = () => {
                 if (!output.isConnected) return;
                 returning = again;
-                open({}, false, changed ? null : again).finally(() => {
+                open({}, false, again).finally(() => {
                   if (returning === again) returning = null;
                 });
               };

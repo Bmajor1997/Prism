@@ -375,8 +375,12 @@ export function campaignResults(db, product, month, known = {}) {
     const costs = (category) => money.get(c.id + " " + category) ?? 0;
     const spend = costs("marketing");
     // Only manual revenue names its campaign. Provider sales never do.
+    // A refund alone also counts, or a later month would hide it.
+    const named = ["revenue", "refunds"].some((k) => money.has(c.id + " " + k));
     const gross =
-      total.basis === "manual" ? (money.get(c.id + " revenue") ?? null) : null;
+      total.basis === "manual" && named
+        ? (money.get(c.id + " revenue") ?? 0)
+        : null;
     const direct = gross === null ? null : gross - costs("refunds");
     const visits = c.utm ? seen.rows.get(c.utm) : undefined;
     const ad = ads.get(c.id) ?? none;

@@ -676,6 +676,9 @@ test("one message becomes a draft for each platform and is approved as read", as
   await item.getByRole("button", { name: "Send for review" }).click();
   await dialog.getByRole("button", { name: "Send for review" }).click();
   await expect(item.getByRole("button", { name: "Approve" })).toBeVisible();
+  await start.click();
+  await box.locator("[name=name]").fill("Still being written");
+  await box.getByRole("button", { name: "Cancel" }).click();
   // Another window changes the text while this one shows the older version.
   const state = await (await page.request.get("/api/state")).json();
   const saved = state.content.find((c) => c.body === "Words for YouTube");
@@ -693,6 +696,13 @@ test("one message becomes a draft for each platform and is approved as read", as
   await dialog.getByRole("button", { name: "Approve text" }).click();
   await expect(dialog.getByRole("alert")).toContainText("has changed");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  // The row is brought up to date and the draft beside it is still there.
+  await expect(
+    item.getByRole("button", { name: "Send for review" }),
+  ).toBeVisible();
+  await start.click();
+  await expect(box.locator("[name=name]")).toHaveValue("Still being written");
+  await box.getByRole("button", { name: "Cancel" }).click();
   await item.getByRole("button", { name: "Send for review" }).click();
   await expect(dialog.locator(".proof-body")).toHaveText("Newer words");
   await dialog.getByRole("button", { name: "Send for review" }).click();

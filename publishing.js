@@ -474,7 +474,10 @@ const send = (c, url, init) =>
 
 // TikTok accepts one part up to 64 MB, or parts of at least 5 MB where the
 // last may be larger.
-const tiktokPart = (bytes) =>
+// Small parts finish within one request on an ordinary line.
+const tiktokPart = (bytes) => (bytes < 20 * 1024 ** 2 ? bytes : 10 * 1024 ** 2);
+// Uploads that began before parts became smaller keep the size they announced.
+const formerPart = (bytes) =>
   bytes <= 60 * 1024 ** 2 ? bytes : 30 * 1024 ** 2;
 
 const steps = {
@@ -682,13 +685,18 @@ const steps = {
       });
       if (!required(made.publish_id, 200)) throw Error("Unexpected answer");
       const target = allowed(made.upload_url, "tiktokapis.com");
-      c.save("uploading", { publish: made.publish_id, target, part: 0 });
+      c.save("uploading", {
+        publish: made.publish_id,
+        target,
+        part: 0,
+        size: chunk,
+      });
     }
     // TikTok posts by itself once every part arrives. Earlier parts can be sent
     // again, but a last part without a clear answer is settled by its status.
     const { publish, target } = c.state;
     if (target) {
-      const size = tiktokPart(c.row.bytes);
+      const size = c.state.size ?? formerPart(c.row.bytes);
       const total = Math.floor(c.row.bytes / size);
       for (let part = c.state.part; part < total; part++) {
         if (!c.time()) return next("uploading", undefined, 0);

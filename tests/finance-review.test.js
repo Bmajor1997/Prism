@@ -52,6 +52,11 @@ test("amounts must agree with their currency and CSV rows with their header", ()
   assert.throws(() => parseCents("€12.50"), /currency is USD/);
   assert.equal(parseCents("€12.50", { currency: "EUR" }), 1250);
   assert.throws(
+    () => parseCents("$12.50", { currency: "EUR" }),
+    /uses \$ but the currency is EUR/,
+  );
+  assert.equal(parseCents("$12.50", { currency: "CAD" }), 1250);
+  assert.throws(
     () => parseCSV("date,amount\n2026-03-01,1,200.00", ["date", "amount"]),
     /Row 2: more values/,
   );
