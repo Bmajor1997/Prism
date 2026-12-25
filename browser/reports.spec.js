@@ -848,4 +848,16 @@ test("a refresh nobody asked for leaves a draft alone", async ({ page }) => {
   await expect(
     panel.getByRole("heading", { name: /12 contacts/ }),
   ).toBeVisible();
+  // A refused action while a filter loads neither replaces nor loses it.
+  await panel.getByLabel("State").selectOption("subscribed");
+  await panel.getByRole("button", { name: "Record consent" }).first().click();
+  await dialog.getByLabel("Where it is recorded").fill("Form");
+  await dialog.getByRole("button", { name: "Record consent" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  const before = views;
+  await cancel.click();
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  expect(views).toBe(before);
 });

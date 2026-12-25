@@ -219,6 +219,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
     const open = async (extra = {}, strict = false, gentle = false) => {
+      // A refresh nobody asked for never replaces a report that somebody did.
+      if (gentle && wanted) return;
       if (!gentle) wanted = true;
       params = { ...params, ...extra };
       jump = "id" in extra;
@@ -241,18 +243,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           await new Promise((done) =>
             busy.addEventListener("close", done, { once: true }),
           );
-        // A refresh nobody asked for leaves a draft alone. One that took the
-        // place of a requested report must still show it.
+        // It also leaves a draft alone.
         if (!wanted && output.querySelector("dialog[data-plain]")) return;
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
-        // The selection goes back to the report that is on screen. A refresh
-        // nobody asked for keeps a selection that is still waiting.
-        if (!gentle) {
-          params = shown;
-          wanted = false;
-        }
+        // The selection goes back to the report that is on screen.
+        params = shown;
+        wanted = false;
         if (strict) throw e;
         const alert = document.createElement("p");
         alert.setAttribute("role", "alert");
