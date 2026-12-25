@@ -9,6 +9,7 @@ import {
   title,
 } from "./view-kit.js";
 import { emailActions, emailView } from "./email-views.js";
+import { publishingActions, publishingView } from "./publishing-views.js";
 import { marketingActions, marketingView } from "./marketing-views.js";
 import {
   behaviorView,
@@ -940,6 +941,7 @@ export const views = {
   comparison: comparisonView,
   marketing: marketingView,
   email: emailView,
+  publishing: publishingView,
 };
 export function readView(db, query, now = Date.now(), context = {}) {
   const name = query.get("name"),
@@ -988,4 +990,5 @@ export const actions = {
   ...productActions,
   ...marketingActions,
   ...emailActions,
+  ...publishingActions,
 };

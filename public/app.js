@@ -50,9 +50,9 @@ async function api(path, body) {
     method: body ? "POST" : "GET",
     headers: {
       Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
+      "Content-Type": body instanceof File ? body.type : "application/json",
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body instanceof File ? body : body && JSON.stringify(body),
   });
   // Drop all cached records, open dialogs and pending UI work on expiry.
   // Only reset an unlocked page. Hosted mode probes state before sign-in.
@@ -69,7 +69,7 @@ async function api(path, body) {
   if (r.status === 429)
     throw Error("Request limit reached. Wait before retrying.");
   if (!r.ok) {
-    const detail = /^(view|action)\b/.test(path)
+    const detail = /^(view|action|publish-file)\b/.test(path)
       ? await r.json().catch(() => null)
       : null;
     throw Error(
@@ -249,7 +249,11 @@ const reports = {
     Marketing: "marketing",
     Profitability: "finance-profit",
   },
-  Marketing: { "Marketing Analytics": "marketing", "Email marketing": "email" },
+  Marketing: {
+    "Marketing Analytics": "marketing",
+    "Email marketing": "email",
+    "Social media": "publishing",
+  },
   Intelligence: {
     "User behavior": "behavior",
     "Product comparison": "comparison",
@@ -272,6 +276,7 @@ const reportNames = {
   "finance-bank": "Bank and payout reconciliation",
   subscriptions: "Subscription intelligence",
   email: "Email delivery",
+  publishing: "Video publishing",
   marketing: "Campaign performance and attribution",
   behavior: "User behavior and acquisition",
   releases: "Releases and blockers",
