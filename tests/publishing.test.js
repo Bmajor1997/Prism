@@ -639,6 +639,22 @@ test("a refused early renewal keeps the access that still works", async (t) => {
     c.db.prepare("SELECT error FROM social_accounts").get().error;
   assert.equal(error(early), null);
   early.db.close();
+  // A run that is stopped during that question decides nothing.
+  const stopped = await connected("instagram", t, { expires: 5 * 86400 });
+  await stopped.schedule();
+  const stop = new AbortController();
+  await publishDue(stopped.db, null, stopped.context, stop.signal, {
+    request: async (url) => {
+      if (url.includes("refresh_access_token"))
+        return reply({}, { status: 400 });
+      stop.abort();
+      throw stop.signal.reason;
+    },
+    clock: () => Date.now() + 60000,
+  });
+  assert.equal(stopped.row().status, "scheduled");
+  assert.equal(error(stopped), null);
+  stopped.db.close();
   // Access that was withdrawn is reported at once.
   const gone = await connected("instagram", t, { expires: 5 * 86400 });
   await gone.run(async () => reply({}, { status: 400 }));

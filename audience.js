@@ -59,7 +59,7 @@ function insertContact(db, v) {
 }
 // Text in the consent column can also say that somebody refused or left.
 const refusal =
-  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|non(?! ?profit)\b.*|non ?(subscri|confirm|consent|opt).*|(no|not|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
+  /^(no|n|false|0|none|never|n\/a|-+|declined|refused|denied|pending|unknown|inactive|(un|not ?|non ?)confirmed|non ?(subscri|confirm|consent|opt).*|(no|not|non|never|without|do not|don'?t)\b.*|(non|not|never)subscribed.*)$/i;
 const departure =
   /^(unsubscribe|opt(ed)? ?out|withdr[ae]w|revoked|removed|complained|bounced|(cleaned|suppressed|blocked|abuse|spam( complaint)?)$)/i;
 // An import adds people and applies opt-outs. It never adds consent to a
@@ -69,7 +69,11 @@ export function importContacts(db, v, { preview } = {}) {
   const results = importRows(db, rows, { preview }, (r) => {
     // Mailing tools write NEVER_SUBSCRIBED and opted-out for the same words.
     const consent = r.consent.trim(),
-      words = consent.replace(/[\s_-]+/g, " ").trim(),
+      // "Non-profit" describes a list and is no answer by itself.
+      words = consent
+        .replace(/[\s_-]+/g, " ")
+        .trim()
+        .replace(/^non ?profit\b\W*/i, ""),
       leaving = departure.test(words);
     const known = db
       .prepare("SELECT * FROM audience_contacts WHERE product=? AND email=?")

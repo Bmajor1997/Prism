@@ -352,11 +352,13 @@ export async function socialAccess(db, vault, account, request, signal, now) {
               !(e instanceof SocialFailure) ||
               ![400, 401, 403].includes(e.status),
           ))));
+    // A run that is being stopped has learned nothing about the access.
+    signal.throwIfAborted();
     if (refused && (!works || left < 86400000))
       db.prepare(
         "UPDATE social_accounts SET error='Reconnect needed' WHERE id=? AND credential=?",
       ).run(account.id, account.credential);
-    if (works && !signal.aborted) return grant.access;
+    if (works) return grant.access;
     if (!refused) throw e;
     throw new SocialFailure(
       "Access to this account has ended. Reconnect it, then publish again.",
