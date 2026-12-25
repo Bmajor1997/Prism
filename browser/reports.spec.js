@@ -739,3 +739,41 @@ test("thousands of items stay quick, and their forms open on demand", async ({
   await last.getByRole("button", { name: "Update content" }).click();
   expect((await sent).postDataJSON().id).toBe("many1999");
 });
+
+test("a redraw keeps the search that is being typed", async ({ page }) => {
+  await enter(page, "page=Marketing&section=Audience&product=votic");
+  const panel = page.locator("[data-insight]:visible");
+  const search = panel.getByLabel("Search name or address");
+  await expect(search).toBeVisible();
+  let release;
+  const held = new Promise((done) => (release = done));
+  const asked = [];
+  await page.route("**/api/view?*", async (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("q"));
+    if (asked.length === 1) await held;
+    await route.continue();
+  });
+  await panel.getByLabel("State").selectOption("subscribed");
+  await search.pressSequentially("per");
+  release();
+  await expect(
+    panel.getByRole("heading", { name: /207 contacts/ }),
+  ).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("per");
+  await page.keyboard.type("son1@");
+  expect(asked).toEqual([""]);
+  await search.press("Enter");
+  await expect(panel.locator(".people > li")).toHaveCount(1);
+  expect(asked).toEqual(["", "person1@"]);
+  // A search that failed is sent again when the field is left.
+  await page.unroute("**/api/view?*");
+  await page.route("**/api/view?*", (route) => route.abort());
+  await search.fill("person2@");
+  await search.press("Enter");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await page.unroute("**/api/view?*");
+  const again = page.waitForRequest(/q=person2/);
+  await search.blur();
+  await again;
+});

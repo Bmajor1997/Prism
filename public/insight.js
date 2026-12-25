@@ -212,6 +212,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
     let params = {},
       latest = 0,
       drawn = false,
+      redrawing = false,
       jump = false;
     // A refused request keeps the report and its earlier selection. A form
     // that asked for it shows the reason itself.
@@ -276,7 +277,15 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       if (jump && view.group) places.set(key, view.group);
       const place = places.get(key) ?? view.groups?.[0];
       drawn = true;
+      // Text that is still being typed moves to the new field with its cursor.
+      const typing =
+        active?.matches("[type=date],[type=search]") &&
+        active.value !== active.defaultValue
+          ? [active.value, active.selectionStart, active.selectionEnd]
+          : null;
+      redrawing = true;
       output.innerHTML = draw(view, place);
+      redrawing = false;
       if (active)
         (
           (active.name &&
@@ -284,6 +293,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           pagers(active)[0] ||
           output.querySelector("article.report h4")
         )?.focus();
+      if (typing) {
+        const field = document.activeElement;
+        if (field.name === active.name) {
+          field.value = typing[0];
+          if (field.type === "search")
+            field.setSelectionRange(typing[1], typing[2]);
+        }
+      }
       if (returning?.key === key) {
         const { act, preset } = returning;
         returning = null;
@@ -317,16 +334,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       const filters = output.querySelector("[data-filters]");
       if (filters) {
         // A new filter starts again at the first page.
-        let sent = "";
-        const apply = () => {
-          const values = Object.fromEntries(new FormData(filters));
-          sent = JSON.stringify(values);
-          return open({ ...view.filters.reset, ...values });
-        };
+        const apply = () =>
+          open({
+            ...view.filters.reset,
+            ...Object.fromEntries(new FormData(filters)),
+          });
         // Leaving a field comes late, so another filter may have sent its text.
-        const leave = () =>
-          sent !== JSON.stringify(Object.fromEntries(new FormData(filters))) &&
-          apply();
+        const leave = ({ name, value }) =>
+          (params[name] ?? "") !== value && apply();
         filters.onsubmit = (e) => {
           e.preventDefault();
           apply();
@@ -340,13 +355,22 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           apply();
         };
         filters.addEventListener("focusout", (e) => {
-          if (!typed(e) || e.target.value === e.target.defaultValue) return;
+          if (
+            redrawing ||
+            !typed(e) ||
+            e.target.value === e.target.defaultValue
+          )
+            return;
           // A press that ends the search must still reach its button.
           if (pressed)
-            addEventListener("pointerup", () => setTimeout(leave), {
-              once: true,
-            });
-          else setTimeout(leave);
+            addEventListener(
+              "pointerup",
+              () => setTimeout(leave, 0, e.target),
+              {
+                once: true,
+              },
+            );
+          else setTimeout(leave, 0, e.target);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))
@@ -540,9 +564,14 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             alert.textContent = e.message;
             form.querySelector(".dialog-actions").before(alert);
             alert.scrollIntoView({ block: "nearest" });
-            // The row is out of date, so closing brings the latest.
+            // A refused row may be out of date, so closing brings the latest,
+            // unless that would erase what is written in another form.
             const again = { key: panel.dataset.insight, ...used, params };
-            if (!dialog.dataset.plain && /has changed/.test(e.message))
+            if (
+              !dialog.dataset.plain &&
+              (/has changed/.test(e.message) ||
+                !output.querySelector("dialog[data-plain]"))
+            )
               dialog.onclose = () => {
                 if (!output.isConnected) return;
                 returning = again;
