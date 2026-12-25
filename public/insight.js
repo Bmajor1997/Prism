@@ -478,9 +478,11 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         );
         if (view.forms[i].direct) return send(view.forms[i]);
         const given = Object.keys(preset).length;
-        let dialog = output.querySelector(`dialog[data-form-index="${i}"]`);
+        let dialog = output.querySelector(
+          `dialog[data-form-index="${i}"]${given ? ":not([data-plain])" : "[data-plain]"}`,
+        );
         // What someone typed is still there when they open the same form again.
-        if (dialog?.dataset.plain && !given) return dialog.showModal();
+        if (dialog && !given) return dialog.showModal();
         dialog?.remove();
         const spec = {
           ...view.forms[i],

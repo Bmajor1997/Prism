@@ -625,6 +625,21 @@ test("one message becomes a draft for each platform and is approved as read", as
 }) => {
   await enter(page, "page=Marketing&section=Social+media&product=votic");
   const panel = page.locator("[data-insight]:visible");
+  // Adapting a post that exists does not touch a draft that was left open.
+  const start = panel.getByRole("button", { name: "Prepare a video post" });
+  const box = page.getByRole("dialog");
+  await start.click();
+  await box.locator("[name=name]").fill("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await panel
+    .getByRole("button", { name: "Adapt for other platforms" })
+    .first()
+    .click();
+  await expect(box.locator("[name=name]")).not.toHaveValue("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await start.click();
+  await expect(box.locator("[name=name]")).toHaveValue("Left for later");
+  await box.getByRole("button", { name: "Cancel" }).click();
   await panel.getByRole("button", { name: "Prepare a video post" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title", { exact: true }).fill("Winter update");
