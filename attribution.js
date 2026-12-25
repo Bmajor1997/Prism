@@ -407,6 +407,7 @@ export function campaignResults(db, product, month, known = {}) {
             ? "Estimated"
             : "Unavailable",
       people: visits?.people ?? null,
+      peopleSource: visits ? seen.source : null,
       conversions,
       conversionSource:
         conversions === null

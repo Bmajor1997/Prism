@@ -555,6 +555,7 @@ test("closing the dialog before the upload sends no video", async ({
     buffer: Buffer.alloc(2000),
   });
   await next.click();
+  await dialog.locator("[name=kids]").selectOption("no");
   await next.click();
   await dialog.getByLabel(/Publish this video/).check();
   const checked = page.waitForRequest("**/api/action/publish-check");
@@ -604,6 +605,19 @@ test("contacts are found by name, address and state across pages", async ({
   await search.fill("nobody-here");
   await search.press("Enter");
   await expect(panel.getByText("Nobody matches these filters.")).toBeVisible();
+  await panel.getByLabel("State").selectOption("");
+  await search.fill("");
+  await search.press("Enter");
+  await expect(rows).toHaveCount(25);
+  // A form opened straight after typing is not lost to the search.
+  await search.fill("person1@");
+  await panel.getByRole("button", { name: "Add a contact" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill("Someone new");
+  await page.waitForTimeout(500);
+  await expect(dialog.getByLabel("Name")).toHaveValue("Someone new");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(rows).toHaveCount(1);
 });
 
 test("one message becomes a draft for each platform and is approved as read", async ({
@@ -625,6 +639,12 @@ test("one message becomes a draft for each platform and is approved as read", as
   await dialog.locator("[name=youtube]").selectOption("own");
   await expect(dialog.getByLabel("YouTube title")).toHaveValue("Winter update");
   await dialog.getByLabel("YouTube caption").fill("Words for YouTube");
+  // Trying the shared text keeps what was written.
+  await dialog.locator("[name=youtube]").selectOption("same");
+  await dialog.locator("[name=youtube]").selectOption("own");
+  await expect(dialog.getByLabel("YouTube caption")).toHaveValue(
+    "Words for YouTube",
+  );
   await dialog.locator("[name=instagram]").selectOption("same");
   await save.click();
   const items = panel.locator(".stage li").filter({ hasText: "Winter update" });

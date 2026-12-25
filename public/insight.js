@@ -221,6 +221,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
               ...params,
             }),
         );
+        // Someone who is filling in a form keeps it. The new figures follow.
+        const busy = !strict && output.querySelector("dialog[open]");
+        if (busy) output.removeAttribute("aria-busy");
+        if (busy)
+          await new Promise((done) =>
+            busy.addEventListener("close", done, { once: true }),
+          );
         if (output.isConnected && turn === latest) bind(view);
       } catch (e) {
         if (!output.isConnected || turn !== latest) return;
@@ -237,6 +244,17 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
       }
     };
     output.refresh = open;
+    // A report can have several pagers. Focus stays with the one in use.
+    const pagers = (used) => {
+      const names = (b) => Object.keys(JSON.parse(b.dataset.load)).join();
+      return [...output.querySelectorAll(".pager button:not(:disabled)")]
+        .filter((b) => !used.dataset.load || names(b) === names(used))
+        .sort(
+          (a, b) =>
+            (b.textContent === used.textContent) -
+            (a.textContent === used.textContent),
+        );
+    };
     const bind = (view) => {
       const active = output.querySelector(
         "[data-filters]:focus-within, [data-load]:focus",
@@ -253,9 +271,8 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
         (
           (active.name &&
             output.querySelector(`[data-filters] [name="${active.name}"]`)) ||
-          output.querySelector(
-            ".pager button:not(:disabled), article.report h4",
-          )
+          pagers(active)[0] ||
+          output.querySelector("article.report h4")
         )?.focus();
       if (returning?.key === key) {
         const { act, preset } = returning;
@@ -308,8 +325,13 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
           apply();
         };
         filters.addEventListener("focusout", (e) => {
-          if (typed(e) && e.target.value !== e.target.defaultValue)
-            setTimeout(apply);
+          if (!typed(e) || e.target.value === e.target.defaultValue) return;
+          // A press that ends the search must still reach its button.
+          if (document.querySelector(":active"))
+            addEventListener("pointerup", () => setTimeout(apply), {
+              once: true,
+            });
+          else setTimeout(apply);
         });
       }
       for (const b of output.querySelectorAll("[data-csv]"))

@@ -77,8 +77,8 @@ function conversionTrend(months) {
       "No campaign has reported conversions in the last twelve months. Connect an analytics source or import an advertising report.",
   };
 }
-// Measures that must not share a line: records and estimates, and conversions
-// that different sources counted.
+// Measures that must not share a line: records and estimates, and people
+// or conversions that different sources counted.
 const measures = {
   cost: [
     "Cost",
@@ -98,12 +98,20 @@ const measures = {
     (c) => c.estimated,
     "A share of first payments. It does not prove that a campaign caused a sale.",
   ],
-  people: [
-    "People",
-    "n",
-    (c) => c.people,
-    "From the analytics source of each month.",
-  ],
+  ...Object.fromEntries(
+    [
+      ["posthog", "PostHog first touch"],
+      ["google", "Google Analytics sessions"],
+    ].map(([key, source]) => [
+      "people_" + key,
+      [
+        "People · " + source,
+        "n",
+        (c) => (c.peopleSource === source ? c.people : null),
+        "Only months in which this source reported.",
+      ],
+    ]),
+  ),
   ...Object.fromEntries(
     [
       ["posthog", "PostHog first touch"],

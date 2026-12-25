@@ -346,9 +346,12 @@ test("trends keep sources and evidence apart and leave empty months empty", () =
   const cost = trend(look(), "Cost by campaign");
   assert.deepEqual(cost.series[0].values.slice(-3), [1000, null, null]);
   assert.equal(cost.series.length, 1, "a campaign without cost has no line");
-  const people = look({ measure: "people" });
+  const people = look({ measure: "people_posthog" });
   assert.deepEqual(
-    trend(people, "People by campaign").series[0].values.slice(-2),
+    trend(
+      people,
+      "People · PostHog first touch by campaign",
+    ).series[0].values.slice(-2),
     [null, 50],
   );
   // Nothing is offered that no month can answer.

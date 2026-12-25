@@ -1097,22 +1097,17 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       rows
         .map(
           (f, i) =>
-            `<article class="feedback-item" data-type="${esc(f.type)}" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p>${tools(
-              i,
-              "Update or add a note",
-              () =>
-                `<form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form><details><summary>Internal notes</summary>${(
-                  state.feedbackNotes || []
-                )
-                  .filter((n) => n.feedback === f.id)
-                  .map(
-                    (n) =>
-                      `<p class="content-copy">${esc(n.body)}</p><small>${esc(n.created)}</small>`,
-                  )
-                  .join(
-                    "",
-                  )}<form data-form="feedback/note"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Internal note<textarea name="body" maxlength="2000" required></textarea></label><button>Add internal note</button></form></details>`,
-            )}</article>`,
+            `<article class="feedback-item" data-type="${esc(f.type)}" data-feedback-status="${esc(f.status)}" data-feedback-priority="${esc(f.priority)}"><h4>${esc(f.title)}</h4><p>${esc(state.products.find((p) => p.id === f.product)?.name || "Product")} · ${esc(f.type)} · ${esc(f.priority)} · ${esc(f.status)}</p><p class="content-copy">${esc(f.body)}</p><p>Source: ${esc(f.source || "Manual; no reference supplied")}</p>${tools(i, "Update feedback", () => `<form data-form="feedback/update"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Feedback status<select name="status">${["open", "triaged", "planned", "resolved"].map((v) => `<option ${v === f.status ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Feedback priority<select name="priority">${["low", "normal", "high", "urgent"].map((v) => `<option ${v === f.priority ? "selected" : ""}>${v}</option>`).join("")}</select></label><button>Update feedback</button></form>`)}<details><summary>Internal notes</summary>${(
+              state.feedbackNotes || []
+            )
+              .filter((n) => n.feedback === f.id)
+              .map(
+                (n) =>
+                  `<p class="content-copy">${esc(n.body)}</p><small>${esc(n.created)}</small>`,
+              )
+              .join(
+                "",
+              )}${tools(i, "Add internal note", () => `<form data-form="feedback/note"><input type="hidden" name="id" value="${esc(f.id)}"><input type="hidden" name="product" value="${esc(f.product)}"><label>Internal note<textarea name="body" maxlength="2000" required></textarea></label><button>Add internal note</button></form>`)}</details></article>`,
         )
         .join("") || "<p>No customer feedback recorded for this product.</p>"
     }</section>`;
@@ -1747,7 +1742,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     box.innerHTML = held.get(tools)();
     bindRecords(box);
     target.replaceWith(box);
-    box.querySelector("summary,select")?.focus();
+    box.querySelector("summary,select,textarea")?.focus();
   };
 }
 render();
