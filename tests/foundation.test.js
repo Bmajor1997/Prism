@@ -17,7 +17,7 @@ test("migrations are repeatable and preserve existing financial records", () => 
   migrate(db);
   assert.equal(
     db.prepare("SELECT count(*) n FROM schema_migrations").get().n,
-    33,
+    34,
   );
   assert.equal(db.prepare("SELECT cents FROM entries").get().cents, 123);
   db.close();

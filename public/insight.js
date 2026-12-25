@@ -61,7 +61,7 @@ function control(f) {
     return `<label>${esc(f.label)}<select ${attributes}>${f.options.map(([v, n]) => `<option value="${esc(v)}"${v === f.value ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>${hint}</label>`;
   if (f.type === "textarea")
     return `<label>${esc(f.label)}<textarea ${attributes}>${esc(f.value ?? "")}</textarea>${hint}</label>`;
-  return `<label>${esc(f.label)}<input type="${f.type}" ${attributes}${f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(f.value ?? "")}"`}>${hint}</label>`;
+  return `<label>${esc(f.label)}<input type="${f.type === "video" ? "file" : f.type}" ${attributes}${f.type === "video" ? ' accept="video/mp4"' : f.type === "file" ? ' accept=".csv,text/csv"' : ` value="${esc(f.value ?? "")}"`}>${hint}</label>`;
 }
 function draw(view) {
   const cards = view.cards
@@ -150,7 +150,15 @@ export function mount(root, { api, product, month, reload, status }) {
           try {
             const data = Object.fromEntries(new FormData(form));
             for (const [key, value] of Object.entries(data))
-              if (value instanceof File) {
+              if (
+                value instanceof File &&
+                spec.fields.some((f) => f.name === key && f.type === "video")
+              ) {
+                if (!value.size || value.size > 100 * 1024 ** 2)
+                  throw Error("Choose an MP4 up to 100 MB");
+                status("Uploading video to this server…");
+                data[key] = (await api("publish-file", value)).file;
+              } else if (value instanceof File) {
                 if (value.size > 250000)
                   throw Error("Choose a file up to 250 KB");
                 data[key] = await value.text();
@@ -158,6 +166,12 @@ export function mount(root, { api, product, month, reload, status }) {
             if (spec.view) await open(data);
             else {
               const saved = await api("action/" + spec.action, data);
+              if (saved.location) {
+                if (!/^https:\/\//.test(saved.location))
+                  throw Error("Unexpected address");
+                location.assign(saved.location);
+                return;
+              }
               await reload();
               // Queued work finishes in the background, so check back for it.
               if (saved.message?.startsWith("Refresh queued"))

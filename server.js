@@ -16,6 +16,7 @@ import {
   sendDueEmail,
   unsubscribe,
 } from "./email.js";
+import { publishDue, receiveVideo, videoFolder } from "./publishing.js";
 import { directory, changeAccount, startDirectoryWorker } from "./directory.js";
 import {
   issueSession,
@@ -126,6 +127,7 @@ if (hosted && (!validOrigin(origin) || !/^[a-f0-9]{64}$/.test(vault || "")))
     "Hosted mode requires HTTPS PRISM_ORIGIN and 32-byte hex PRISM_VAULT_KEY",
   );
 const mail = delivery(process.env);
+const publishing = process.env.PRISM_SOCIAL_PUBLISHING === "enabled";
 const token = process.env.PRISM_TOKEN;
 if (!hosted && (!token || token.length < 24))
   throw Error("Set PRISM_TOKEN to at least 24 characters");
@@ -165,6 +167,12 @@ const worker = startDirectoryWorker(
           .map((u) => u.id)
       : [null],
   async (db, key, signal, tenant) =>
+    (await publishDue(
+      db,
+      tenant,
+      { vault, publishing, root: dataDir },
+      signal,
+    )) ||
     (await sendDueEmail(db, tenant, mail, signal)) ||
     (await syncDueRepository(db, key, signal)) ||
     (await syncDueActivity(db, key, signal)) ||
@@ -428,6 +436,47 @@ const server = http.createServer(async (req, res) => {
         return res.end("{}");
       }
       const db = (tenantDB = tenantDatabase(tenant));
+      const reports = () => ({
+        vault,
+        tenant,
+        options: mail,
+        publishing,
+        folder: videoFolder(dataDir, tenant),
+        session: cookie ? digest(cookie) : null,
+        // Sign-in redirects return only to this server's own address.
+        base: hosted
+          ? origin
+          : [`localhost:${port}`, `127.0.0.1:${port}`].includes(
+                req.headers.host,
+              )
+            ? "http://" + req.headers.host
+            : null,
+        signedIn: () =>
+          hosted
+            ? accounts.tenant(req) === tenant
+            : !!db
+                .prepare("SELECT 1 FROM sessions WHERE hash=? AND expires>?")
+                .get(cookie ? digest(cookie) : "", Date.now()),
+      });
+      if (req.method === "POST" && url.pathname === "/api/publish-file") {
+        if (!publishing || req.headers["content-type"] !== "video/mp4") {
+          res.writeHead(400);
+          return res.end(
+            JSON.stringify({
+              error: "Publishing is switched off or this is not an MP4",
+            }),
+          );
+        }
+        try {
+          return res.end(
+            JSON.stringify(await receiveVideo(db, reports().folder, req)),
+          );
+        } catch (e) {
+          if (e.constructor !== Error || e.code) throw e;
+          res.writeHead(400);
+          return res.end(JSON.stringify({ error: e.message }));
+        }
+      }
       if (
         req.method === "POST" &&
         url.pathname === "/api/sessions/revoke-others"
@@ -542,10 +591,7 @@ const server = http.createServer(async (req, res) => {
         try {
           return res.end(
             JSON.stringify(
-              readView(db, url.searchParams, Date.now(), {
-                options: mail,
-                tenant,
-              }),
+              readView(db, url.searchParams, Date.now(), reports()),
             ),
           );
         } catch (e) {
@@ -765,11 +811,7 @@ const server = http.createServer(async (req, res) => {
           }
           let result;
           try {
-            result = await actions[name](db, v, {
-              vault,
-              tenant,
-              options: mail,
-            });
+            result = await actions[name](db, v, reports());
           } catch (e) {
             // Only messages written for the owner. Runtime and database errors
             // can carry internal detail and keep the generic response.
@@ -1033,6 +1075,8 @@ const server = http.createServer(async (req, res) => {
     const file = {
       "/": "index.html",
       "/google/return": "google-return.html",
+      "/social/return": "social-return.html",
+      "/social-return.js": "social-return.js",
       "/google-return.js": "google-return.js",
       "/editor.js": "editor.js",
       "/connections.js": "connections.js",

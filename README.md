@@ -38,6 +38,7 @@ Environment variables:
 | Variable                 | Purpose                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | PRISM_TOKEN              | Required workspace/API key, at least 24 characters; inject privately            |
+| PRISM_SOCIAL_PUBLISHING  | Set to `enabled` to permit confirmed video publishing. Off by default           |
 | PRISM_EMAIL_DELIVERY     | Set to `enabled` to permit approved email. Off by default                       |
 | PRISM_DATA_DIR           | SQLite directory, defaults to data                                              |
 | PORT                     | Loopback HTTP port, defaults to 4310                                            |
@@ -275,3 +276,7 @@ See [scheduled recovery checks](OPERATIONS.md#scheduled-online-recovery-checks) 
 ## Email delivery
 
 [Email delivery](EMAIL.md) covers setup, approval, consent, sequences and suppression. It is off by default.
+
+## Video publishing
+
+[Video publishing](PUBLISHING.md) covers platform setup, confirmation, results and limits. It is off by default.

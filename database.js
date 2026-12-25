@@ -137,6 +137,12 @@ status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sending','sent'
 first_attempt INTEGER,attempt INTEGER,provider TEXT UNIQUE,sent INTEGER,opened INTEGER,clicked INTEGER,reason TEXT,UNIQUE(email,contact));
 CREATE INDEX email_delivery_due ON email_deliveries(status,due);
 CREATE TABLE email_receipts(product TEXT NOT NULL,id TEXT NOT NULL,received INTEGER NOT NULL,PRIMARY KEY(product,id));`,
+    `CREATE TABLE social_accounts(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),platform TEXT NOT NULL CHECK(platform IN ('youtube','instagram','tiktok')),external TEXT NOT NULL,name TEXT NOT NULL,credential TEXT NOT NULL,error TEXT,created TEXT NOT NULL,UNIQUE(product,platform,external));
+CREATE TABLE publications(id TEXT PRIMARY KEY,product TEXT NOT NULL REFERENCES products(id),account TEXT NOT NULL REFERENCES social_accounts(id),content TEXT NOT NULL REFERENCES marketing_content(id),
+title TEXT NOT NULL,caption TEXT NOT NULL,settings TEXT NOT NULL,file TEXT NOT NULL UNIQUE,bytes INTEGER NOT NULL,hash TEXT NOT NULL,
+status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','uploading','processing','published','failed','cancelled','unknown')),state TEXT,due INTEGER NOT NULL,claimed INTEGER,attempts INTEGER NOT NULL DEFAULT 0,
+external TEXT,url TEXT,note TEXT,created INTEGER NOT NULL,finished INTEGER);
+CREATE INDEX publication_due ON publications(status,due);`,
   ];
   const applied = new Set(
     db
