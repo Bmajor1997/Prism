@@ -138,5 +138,33 @@
     "status": "resolved",
     "issue": null,
     "resolution": "The page is locked until the save has loaded. browser/journeys.spec.js runs \"a form cannot be changed while its save is still loading\"."
+  },
+  {
+    "id": "EVIDENCE-PRISM-SYNC-002",
+    "capability": "PRISM-SYNC-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Connect the live Google, YouTube and RevenueCat accounts and refresh them",
+    "impact": "The journeys use stand-ins, so live sign-in, delivery and limits are unconfirmed",
+    "reproduce": "With the owner's accounts, connect each service, refresh it and compare its figures with the service's own page",
+    "correction": "Manual evidence with the owner's accounts. CI holds no live credentials.",
+    "status": "open",
+    "issue": null,
+    "resolution": null
+  },
+  {
+    "id": "EVIDENCE-PRISM-ACCESS-002",
+    "capability": "PRISM-ACCESS-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Use Prism with a screen reader and in Safari and Firefox",
+    "impact": "The journeys run in Chromium without a screen reader",
+    "reproduce": "With a screen reader on, sign in, open each section, save a record and hear its result",
+    "correction": "Manual evidence with a screen reader.",
+    "status": "open",
+    "issue": null,
+    "resolution": null
   }
 ]
