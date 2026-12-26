@@ -43,7 +43,7 @@ const TAURI_CONFIG = /(^|\/)tauri(\.\w+)?\.conf\.json$/;
 const SUPPRESSION =
   /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
-  /\b(describe|it|test|suite|t|ctx|context)\.(?:concurrent\.)?(skip|only|todo|fixme|skipIf|runIf|fails|failing)\b|\btest\.fail\(|(?<![.\w])(?:x(?:it|describe|test)|f(?:it|describe))\(\s*["'`]|@(?:unittest\.)?(?:skip|expectedFailure)|\bSkipTest\b|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+  /\b(describe|it|test|suite|t|ctx|context)\.(?:concurrent\.)?(skip|only|todo|fixme|skipIf|runIf|fails|failing)\b|\btest\.fail\(|(?<![.\w])(?:x(?:it|describe|test)\(|f(?:it|describe)\(\s*["'`])|@(?:unittest\.)?(?:skip|expectedFailure)|\bSkipTest\b|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
 // The option form, whatever its value, unless the value is empty, a new object or a function: "only: null" and
 // "only: new Set(ids)" are ordinary data.
 const SKIP_OPTION =

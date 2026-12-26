@@ -439,6 +439,7 @@ test("losses that a count alone would hide are caught", () => {
       "x();\n",
       "/* eslint no-un~def: off */\nx();\n",
     ],
+    "x alias with a variable title": [t, js, js + "xi~t(title, () => {});\n"],
     "a number as a skip option": [
       t,
       js,
