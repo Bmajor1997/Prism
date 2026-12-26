@@ -46,13 +46,16 @@ import { uploadAsset, assetBytes } from "./assets.js";
 
 import {
   createRecurring,
+  removeRecurring,
   scheduleRecurring,
   postDue,
   postRecurring,
   addUsage,
   setBudget,
   costSummary,
+  validMonth,
 } from "./costs.js";
+import { performance } from "./profit.js";
 import {
   createNote,
   createExperiment,
@@ -599,6 +602,11 @@ const server = http.createServer(async (req, res) => {
           ),
         );
       }
+      if (req.method === "GET" && url.pathname === "/api/performance") {
+        const month = url.searchParams.get("month");
+        if (!validMonth(month)) throw Error("Invalid month");
+        return res.end(JSON.stringify(performance(db, month)));
+      }
       if (req.method === "GET" && url.pathname === "/api/costs") {
         return res.end(
           JSON.stringify(
@@ -894,6 +902,8 @@ const server = http.createServer(async (req, res) => {
           const expenseId = createRecurring(db, v);
           res.writeHead(201);
           return res.end(JSON.stringify({ id: expenseId }));
+        } else if (url.pathname === "/api/costs/recurring-remove") {
+          return res.end(JSON.stringify(removeRecurring(db, v)));
         } else if (url.pathname === "/api/costs/schedule") {
           scheduleRecurring(db, v);
           return res.end(JSON.stringify({ saved: true }));

@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { workspace } from "./fixture.js";
+import { serve, workspace } from "./fixture.js";
 import sharp from "sharp";
 import { readFile } from "node:fs/promises";
 test("local timeline imports, edits, previews, cancels and renders playable media", async ({
   page,
 }, info) => {
   const state = workspace();
-  await page.route("**/api/state", (r) => r.fulfill({ json: state }));
+  await serve(page, () => state);
   const versions = [];
   await page.route("**/api/studio/timeline*", (r) => {
     if (r.request().method() === "GET") return r.fulfill({ json: versions });

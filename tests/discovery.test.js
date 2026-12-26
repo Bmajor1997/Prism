@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { migrate } from "../database.js";
+import { performance } from "../profit.js";
 import { searchRecords, compareProducts } from "../public/discovery.js";
 test("search scopes products, ranks title matches, excludes secrets and caps results", () => {
   const state = {
@@ -29,14 +32,22 @@ test("comparisons preserve missing data and isolate dates and products", () => {
       { id: "a", name: "A" },
       { id: "b", name: "B" },
     ],
-    entries = [
-      { product: "a", date: "2026-12-01", kind: "revenue", cents: 1200 },
-      { product: "a", date: "2026-12-02", kind: "expense", cents: 300 },
-      { product: "b", date: "2025-12-01", kind: "revenue", cents: 100 },
-    ];
-  assert.deepEqual(compareProducts(products, entries, "2026-12"), [
+    db = new DatabaseSync(":memory:");
+  migrate(db);
+  for (const { id, name } of products)
+    db.prepare("INSERT INTO products VALUES(?,?)").run(id, name);
+  for (const [i, e] of [
+    ["a", "revenue", 1200, "2026-12-01"],
+    ["a", "expense", 300, "2026-12-02"],
+    ["b", "revenue", 100, "2025-12-01"],
+  ].entries())
+    db.prepare("INSERT INTO entries VALUES(?,?,?,?,?)").run("e" + i, ...e);
+  assert.deepEqual(compareProducts(products, performance(db, "2026-12").rows), [
     { id: "a", name: "A", revenue: 1200, expenses: 300, profit: 900 },
     { id: "b", name: "B", revenue: null, expenses: null, profit: null },
   ]);
-  assert.throws(() => compareProducts(products, entries, "2026-99"));
+  // Before the figures arrive nothing is known, which is not the same as zero.
+  assert.deepEqual(compareProducts(products.slice(0, 1), []), [
+    { id: "a", name: "A", revenue: null, expenses: null, profit: null },
+  ]);
 });

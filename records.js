@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { validDate } from "./domain.js";
-import { categories } from "./costs.js";
+import { categories, correct } from "./costs.js";
 import { digest } from "./security.js";
 import {
   bounded,
@@ -190,10 +190,9 @@ export function deleteEntry(db, id) {
   return db.prepare("DELETE FROM entries WHERE id=?").run(id).changes;
 }
 export function removeRecord(db, v) {
-  if (v.confirm !== "remove") throw Error("Confirm the removal");
-  return transaction(db, () => {
-    if (db.prepare("SELECT 1 FROM recurring_posts WHERE entry=?").get(v.id))
-      throw Error("Recurring expenses cannot be removed here");
+  return correct(db, v, "record/remove/" + v.id, () => {
+    // Only this month's posting goes. Its template can post the month again.
+    db.prepare("DELETE FROM recurring_posts WHERE entry=?").run(v.id);
     // An imported advertising day goes with its cost, so that the report can be
     // imported again and no channel shows a cost Finance does not have.
     const saved = db
@@ -210,6 +209,6 @@ export function removeRecord(db, v) {
             "DELETE FROM ad_reports WHERE campaign=? AND channel=? AND date=?",
           ).run(r.campaign, r.channel, r.date);
     if (!deleteEntry(db, v.id)) throw Error("Record not found");
-    return { message: "Record removed" };
+    return "Record removed";
   });
 }

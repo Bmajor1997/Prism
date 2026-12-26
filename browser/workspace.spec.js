@@ -368,7 +368,7 @@ test("global keyboard search navigates scoped records and comparison preserves u
     page.getByRole("heading", { name: "Product comparison" }),
   ).toBeVisible();
   const table = page.getByRole("table", {
-    name: "Monthly manual financial comparison",
+    name: "Monthly financial comparison",
   });
   await expect(table).toContainText("Unavailable");
   await page.getByRole("button", { name: "Search Prism" }).click();
@@ -856,4 +856,73 @@ test("Studio reorders storyboard scenes persistently", async ({ page }) => {
   await expect(
     project.locator(".story-scene").first().locator("strong"),
   ).toHaveText("Outro scene");
+});
+
+test("a wrong cost is removed and entered again, and the cards follow Profitability", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  const month = "2031-03";
+  const send = async (path, data) => {
+    const response = await page.request.post("/api/" + path, {
+      data,
+      headers: { origin: new URL(page.url()).origin },
+    });
+    expect(response.ok(), path).toBeTruthy();
+  };
+  const product = await page
+    .locator("#product option")
+    .nth(1)
+    .getAttribute("value");
+  await send("action/record-add", {
+    product,
+    type: "revenue:subscription",
+    amount: "100",
+    currency: "USD",
+    date: month + "-05",
+  });
+  const invoice = (cents) => ({
+    product,
+    category: "hosting",
+    supplier: "Browser host",
+    cents,
+    units: null,
+    reference: "Wrong invoice",
+    date: month + "-06",
+  });
+  await send("costs/usage", invoice(4000));
+  await page.reload();
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.locator("#month").evaluate((input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event("change"));
+  }, month);
+  await page.selectOption("#product", product);
+  const profit = page
+    .locator(".card")
+    .filter({ hasText: "Net profit" })
+    .locator("strong");
+  await expect(profit).toHaveText("$60");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Records & imports");
+  const row = page.getByRole("row").filter({ hasText: "Wrong invoice" });
+  await page.getByRole("heading", { name: "Usage costs this month" }).click();
+  await page.screenshot({
+    path: info.outputPath("records.png"),
+    fullPage: true,
+  });
+  await row.getByRole("button", { name: "Remove" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Browser host · Wrong invoice · $40");
+  await dialog.getByRole("checkbox").check();
+  await page.screenshot({ path: info.outputPath("confirm.png") });
+  await dialog.getByRole("button", { name: "Remove cost" }).click();
+  await expect(row).toHaveCount(0);
+  await page.locator('aside [data-page="Home"]').click();
+  await expect(profit).toHaveText("$100");
+  await send("costs/usage", invoice(400));
 });

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import sharp from "sharp";
-import { workspace } from "./fixture.js";
+import { serve, workspace } from "./fixture.js";
 
 test.use({ locale: "en-US", timezoneId: "UTC", reducedMotion: "reduce" });
 const sizes = [
@@ -18,7 +18,7 @@ const sizes = [
 ];
 async function open(page, state, hash = "") {
   await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
-  await page.route("**/api/state", (r) => r.fulfill({ json: state }));
+  await serve(page, () => state);
   await page.goto("/" + hash);
   await page.click("#login");
   await expect(page.locator("#login")).toBeHidden();
@@ -59,9 +59,7 @@ for (const theme of ["dark", "light"])
       theme,
     );
     await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
-    await page.route("**/api/state", (r) =>
-      r.fulfill({ json: workspace(theme) }),
-    );
+    await serve(page, () => workspace(theme));
     await page.goto("/");
     async function shots(name) {
       for (const [width, height] of sizes.slice(

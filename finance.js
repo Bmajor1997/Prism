@@ -1,7 +1,7 @@
 import { allocationSummary } from "./allocations.js";
 import { normalize, recordEvent, refundsNet } from "./revenuecat.js";
 import { validDate } from "./domain.js";
-import { feeCategories, spending } from "./costs.js";
+import { correct, feeCategories, spending } from "./costs.js";
 export function importHistory(db, product, events) {
   if (!Array.isArray(events) || events.length > 50 || !events.length)
     throw Error("Import 1–50 events");
@@ -36,6 +36,26 @@ export function payout(db, v) {
     v.cents,
     v.fees,
     v.date,
+  );
+}
+// A deposit that was matched to the payout goes back to unmatched.
+export function removePayout(db, v) {
+  return correct(
+    db,
+    v,
+    "payout/remove/" + v.product + "/" + v.reference,
+    () => {
+      db.prepare(
+        "UPDATE bank_lines SET state='open',target=NULL,target_product=NULL WHERE state='payout' AND target_product=? AND target=?",
+      ).run(v.product, v.reference);
+      if (
+        !db
+          .prepare("DELETE FROM payouts WHERE product=? AND reference=?")
+          .run(v.product, v.reference).changes
+      )
+        throw Error("Payout not found");
+      return "Payout removed";
+    },
   );
 }
 export function financials(db, month, product) {
