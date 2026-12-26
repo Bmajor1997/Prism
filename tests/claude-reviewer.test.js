@@ -411,3 +411,50 @@ test("the gate accepts only a finished review of this commit with every conversa
     );
   }
 });
+
+test("a Codex approval from before the base branch changed does not count", () => {
+  const current_evidence = shipped(
+    "review-readiness.yml",
+    "function current_evidence(",
+  );
+  const user = { id: BOT_ID, type: "Bot" };
+  const at = "2026-11-22T12:00:00Z";
+  const comments = [
+    {
+      user,
+      updated_at: at,
+      body: "<!-- codex-pull-request-review-summary -->",
+    },
+    {
+      user,
+      updated_at: at,
+      body: "You have reached your Codex usage limits for code reviews.",
+    },
+  ];
+  const reviews = ["APPROVED", "CHANGES_REQUESTED"].map((state) => ({
+    user,
+    state,
+    submitted_at: at,
+  }));
+  const kept = (created_at, event = "base_ref_changed") => {
+    const result = current_evidence({
+      comments,
+      reviews,
+      events: [{ event, created_at }],
+    });
+    return result.comments.length + result.reviews.length;
+  };
+  const later = "2026-11-22T13:00:00Z";
+  assert.equal(kept(later, "renamed"), 4);
+  assert.equal(kept("2026-11-22T11:00:00Z"), 4, "reviewed after the change");
+  assert.equal(kept(later), 2);
+  assert.equal(kept("unreadable"), 2);
+  assert.equal(kept(later, "automatic_base_change_succeeded"), 2);
+  const workflow = read(".github/workflows/review-readiness.yml");
+  assert.ok(
+    workflow.includes(
+      "evaluate_review({ head, ...current_evidence({ comments, reviews, events })",
+    ),
+  );
+  assert.ok(workflow.includes("pr.draft || elsewhere"));
+});
