@@ -92,9 +92,11 @@ def ui_results(log):
 
     def visit(suite):
         for spec in suite.get("specs", []):
-            runs = [t["status"] for t in spec["tests"]]
+            runs = [t["status"] == "expected" and t["expectedStatus"] == "passed"
+                    and len(t["results"]) == 1 and t["results"][0]["status"] == "passed"
+                    for t in spec["tests"]]
             results.append((spec["file"], spec["title"],
-                "passed" if runs and all(r == "expected" for r in runs) else "unverified"))
+                "passed" if runs and all(runs) else "unverified"))
         for child in suite.get("suites", []):
             visit(child)
     visit(data)
@@ -111,9 +113,10 @@ def outcome(test, log, suite, ui):
     if test["runner"] != suite:
         return "separate suite, result uncollected"
     if test["runner"] == "node":
-        hits = re.findall(r"^([✔✖]) " + case + r" \([\d.]+m?s\)\s*$", log, re.M)
+        rows = re.findall(r"^([✔✖﹣]) " + case + r" \([\d.]+m?s\)([^\n]*)$", log, re.M)
+        hits = [mark if not suffix.strip() else "incomplete" for mark, suffix in rows]
     else:
-        hits = re.findall(r"^test (?:[\w:]+::)?"+case+r" \.\.\. (ok|FAILED)$", log, re.M)
+        hits = re.findall(r"^test (?:[\w:]+::)?"+case+r" \.\.\. (ok|FAILED|ignored.*)$", log, re.M)
     if len(hits) != 1:
         return "missing or ambiguous"
     return "passed" if hits[0] in ("✔","ok") else "failed"
