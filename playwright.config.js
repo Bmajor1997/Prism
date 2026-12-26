@@ -32,7 +32,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   use: { baseURL: "http://127.0.0.1:" + port, trace: "retain-on-failure" },
-  reporter: [["list"], ["html", { open: "never" }]],
+  reporter: [
+    ["list"],
+    ["html", { open: "never" }],
+    ["json", { outputFile: "test-results/ui-results.json" }],
+  ],
   webServer: [
     server(port, temporary("prism-browser-")),
     // A second workspace with synthetic records in every state a report can

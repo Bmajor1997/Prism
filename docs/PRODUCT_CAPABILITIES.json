@@ -1,0 +1,318 @@
+[
+  {
+    "id": "PRISM-ACCESS-001",
+    "area": "ACCESS",
+    "name": "Sign in and recover a workspace",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Isolate business databases and revoke old sessions on recovery"
+    ],
+    "implementation": ["identity.js", "server.js", "database.js"],
+    "verification": [
+      {
+        "path": "tests/hosted.test.js",
+        "case": "hosted accounts isolate every business database, revoke sessions on recovery and authenticate webhooks",
+        "runner": "node"
+      }
+    ],
+    "dimensions": ["contract", "persistence", "recovery"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-PRODUCT-001",
+    "area": "PRODUCT",
+    "name": "Open Product Headquarters from the dashboard",
+    "requirement_source": "PRODUCT.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access. Run the Studio project creation case before the keyboard search that uses its record.",
+    "acceptance": [
+      "Keep product events scoped and business totals consistent on narrow screens"
+    ],
+    "implementation": ["product-views.js", "public/app.js"],
+    "verification": [
+      {
+        "path": "tests/product-intelligence.test.js",
+        "case": "each product maps its own events and names travel only as bound values",
+        "runner": "node"
+      },
+      {
+        "path": "tests/workspaces.test.js",
+        "case": "every workspace reports the same revenue, profit and subscriptions",
+        "runner": "node"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "desktop and mobile have no serious accessibility violations or horizontal overflow",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "unlock, create application and campaign, scope products and record financial data",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "Studio creates a script and storyboard and exports real JSON",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "global keyboard search navigates scoped records and comparison preserves unavailable data",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": ["controls", "accessibility", "integration"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-SALES-001",
+    "area": "SALES",
+    "name": "Sync RevenueCat and inspect sales",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Exclude test purchases and deduplicate transactions and refunds"
+    ],
+    "implementation": ["revenuecat.js", "database.js"],
+    "verification": [
+      {
+        "path": "tests/hosted.test.js",
+        "case": "RevenueCat ledger deduplicates events and transactions, separates refunds and excludes sandbox",
+        "runner": "node"
+      },
+      {
+        "path": "tests/revenue-events.test.js",
+        "case": "test purchases never count as revenue",
+        "runner": "node"
+      }
+    ],
+    "dimensions": ["contract", "persistence"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-PROFIT-001",
+    "area": "PROFIT",
+    "name": "Review business revenue and expenses",
+    "requirement_source": "FINANCE.md",
+    "criticality": "P0",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Count shared costs once and preserve unavailable amounts instead of showing zero or sample data"
+    ],
+    "implementation": ["profit.js", "finance.js"],
+    "verification": [
+      {
+        "path": "tests/profit.test.js",
+        "case": "costs are classified and shared invoices count once in business totals",
+        "runner": "node"
+      },
+      {
+        "path": "tests/reporting.test.js",
+        "case": "revenue ranges handle leap years and preserve unavailable buckets with scoped comparisons",
+        "runner": "node"
+      },
+      {
+        "path": "tests/profit.test.js",
+        "case": "imports are atomic, repeatable and keep genuine repeats",
+        "runner": "node"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "recurring expense posts exactly once and appears in recorded costs",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "shared invoice allocation persists and conserves the original expense",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/insight.spec.js",
+        "case": "owner records, imports, reviews and exports financial results",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": ["integration", "recovery"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-SUBS-001",
+    "area": "SUBS",
+    "name": "Inspect subscription analytics",
+    "requirement_source": "README.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Distinguish customers and subscriptions and normalize annual plans"
+    ],
+    "implementation": ["subscription-metrics.js", "subscriptions.js"],
+    "verification": [
+      {
+        "path": "tests/subscription-metrics.test.js",
+        "case": "metrics separate subscriptions from customers and normalize annual plans",
+        "runner": "node"
+      }
+    ],
+    "dimensions": ["integration"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-SYNC-001",
+    "area": "SYNC",
+    "name": "Authorize Google and inspect integration freshness",
+    "requirement_source": "INTEGRATIONS.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Reject expired grants and identify missing or stale data without losing prior valid data"
+    ],
+    "implementation": [
+      "google.js",
+      "report-status.js",
+      "public/connections.js"
+    ],
+    "verification": [
+      {
+        "path": "tests/google.test.js",
+        "case": "expired state, missing scope, absent refresh token and revoked sessions never persist accounts",
+        "runner": "node"
+      },
+      {
+        "path": "tests/report-status.test.js",
+        "case": "a source reports one status, and never invents a good one",
+        "runner": "node"
+      }
+    ],
+    "dimensions": ["contract", "recovery"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-GOALS-001",
+    "area": "GOALS",
+    "name": "Set a revenue goal and inspect progress",
+    "requirement_source": "GOALS.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": ["Compare monthly pace and record a single outcome"],
+    "implementation": ["goals.js", "goal-views.js"],
+    "verification": [
+      {
+        "path": "tests/goals.test.js",
+        "case": "revenue goals add months, compare pace and record one outcome",
+        "runner": "node"
+      },
+      {
+        "path": "browser/insight.spec.js",
+        "case": "owner sets a goal and reads a briefing from the overview",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": ["integration", "persistence"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-BRIEF-001",
+    "area": "BRIEF",
+    "name": "Open an executive briefing",
+    "requirement_source": "REPORTS.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Use actual evidence and disclose missing data for the selected period"
+    ],
+    "implementation": ["briefings.js", "briefing-views.js"],
+    "verification": [
+      {
+        "path": "tests/goals.test.js",
+        "case": "briefings report evidence, name missing data and never repeat",
+        "runner": "node"
+      },
+      {
+        "path": "tests/goals.test.js",
+        "case": "briefings report goals for their own period and one source of fees",
+        "runner": "node"
+      },
+      {
+        "path": "browser/reports.spec.js",
+        "case": "a briefing opens from Home, reads as a report and can be found again",
+        "runner": "separate"
+      }
+    ],
+    "dimensions": ["integration"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-PUBLISH-001",
+    "area": "PUBLISH",
+    "name": "Prepare marketing content and confirm publishing",
+    "requirement_source": "PUBLISHING.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      "Prevent cross-product mixing and require explicit approval before publishing"
+    ],
+    "implementation": ["marketing.js", "publishing.js"],
+    "verification": [
+      {
+        "path": "tests/marketing.test.js",
+        "case": "content requires approval before scheduling and prevents product/campaign mixing",
+        "runner": "node"
+      },
+      {
+        "path": "tests/publishing.test.js",
+        "case": "publishing needs approval, a valid video and explicit confirmation",
+        "runner": "node"
+      }
+    ],
+    "dimensions": ["controls", "contract"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  }
+]
