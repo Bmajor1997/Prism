@@ -423,7 +423,7 @@ test("a Codex approval from before the base branch changed does not count", () =
     {
       user,
       updated_at: at,
-      body: "<!-- codex-pull-request-review-summary -->",
+      body: '<!-- codex-pull-request-review-summary --><!-- codex-review-state:v1 {"code_review":{"has_any_findings":false}} -->',
     },
     {
       user,
@@ -448,6 +448,16 @@ test("a Codex approval from before the base branch changed does not count", () =
   assert.equal(kept(later, "renamed"), 4);
   assert.equal(kept("2026-11-22T11:00:00Z"), 4, "reviewed after the change");
   assert.equal(kept(later), 2);
+  const found = {
+    ...comments[0],
+    body: comments[0].body.replace("false", "true"),
+  };
+  const events = [{ event: "base_ref_changed", created_at: later }];
+  assert.deepEqual(
+    current_evidence({ comments: [found], reviews: [], events }).comments,
+    [found],
+    "findings stay",
+  );
   assert.equal(kept("unreadable"), 2);
   assert.equal(kept(later, "automatic_base_change_succeeded"), 2);
   const workflow = read(".github/workflows/review-readiness.yml");
