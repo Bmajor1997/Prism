@@ -174,6 +174,7 @@ test("Claude reviews only when Codex is out of usage and the checks have passed"
     pr: {
       state: "open",
       draft: false,
+      base: { ref: "main", repo: { default_branch: "main" } },
       head: { sha, repo: { full_name: "o/r" } },
     },
     repository: "o/r",
@@ -226,6 +227,12 @@ test("Claude reviews only when Codex is out of usage and the checks have passed"
     due({ pr: { ...base.pr, head: { sha, repo: null } }, manual: true }),
     false,
     "deleted fork",
+  );
+  const elsewhere = { ref: "feature", repo: { default_branch: "main" } };
+  assert.equal(
+    due({ pr: { ...base.pr, base: elsewhere }, manual: true }),
+    false,
+    "reviewed against another branch",
   );
 });
 
