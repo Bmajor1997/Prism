@@ -443,7 +443,8 @@ test("a briefing uses recorded evidence, names what is missing and is written on
   await refused.getByRole("button", { name: "Generate briefing" }).click();
   await expect(panel(page)).toContainText("$125");
   await expect(panel(page)).toContainText(/unavailable|missing|not recorded/i);
-  await generate();
+  const again = await generate();
+  await expect(again.getByRole("alert")).toContainText("Wait five minutes");
   await stop();
   await start();
   await page.reload();
