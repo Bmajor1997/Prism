@@ -17,11 +17,16 @@
         "path": "tests/hosted.test.js",
         "case": "hosted accounts isolate every business database, revoke sessions on recovery and authenticate webhooks",
         "runner": "node"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a recovered account keeps its records, ends old sessions and stays apart from other businesses",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["contract", "persistence", "recovery"],
+    "dimensions": ["contract", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -68,11 +73,22 @@
         "path": "browser/workspace.spec.js",
         "case": "global keyboard search navigates scoped records and comparison preserves unavailable data",
         "runner": "separate"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "Product Headquarters agrees with Home on a phone and keeps each product's events apart",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["controls", "accessibility", "integration"],
+    "dimensions": [
+      "controls",
+      "accessibility",
+      "integration",
+      "persistence",
+      "recovery"
+    ],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -99,11 +115,16 @@
         "path": "tests/revenue-events.test.js",
         "case": "test purchases never count as revenue",
         "runner": "node"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "RevenueCat sales count once, leave out test purchases and subtract refunds",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["contract", "persistence"],
+    "dimensions": ["contract", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "RevenueCat events are synthetic. Delivery from the live service needs an owner account.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -150,11 +171,21 @@
         "path": "browser/insight.spec.js",
         "case": "owner records, imports, reviews and exports financial results",
         "runner": "separate"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "profit counts a shared invoice once and never shows zero for a month without records",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a form cannot be changed while its save is still loading",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["integration", "recovery"],
+    "dimensions": ["integration", "recovery", "persistence", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -176,11 +207,16 @@
         "path": "tests/subscription-metrics.test.js",
         "case": "metrics separate subscriptions from customers and normalize annual plans",
         "runner": "node"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "subscription analytics separates customers from subscriptions and spreads annual plans",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["integration"],
+    "dimensions": ["integration", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "RevenueCat events are synthetic. Delivery from the live service needs an owner account.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -211,11 +247,16 @@
         "path": "tests/report-status.test.js",
         "case": "a source reports one status, and never invents a good one",
         "runner": "node"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a refused or expired Google grant saves nothing new and keeps the last good directory",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["contract", "recovery"],
+    "dimensions": ["contract", "recovery", "persistence", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Google is a stand-in in the journey. Live access and quotas need an owner account.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -240,11 +281,16 @@
         "path": "browser/insight.spec.js",
         "case": "owner sets a goal and reads a briefing from the overview",
         "runner": "separate"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a revenue goal shows its pace, survives a restart and closes with one outcome",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["integration", "persistence"],
+    "dimensions": ["integration", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -276,11 +322,16 @@
         "path": "browser/reports.spec.js",
         "case": "a briefing opens from Home, reads as a report and can be found again",
         "runner": "separate"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a briefing uses recorded evidence, names what is missing and is written once",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["integration"],
+    "dimensions": ["integration", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -307,11 +358,16 @@
         "path": "tests/publishing.test.js",
         "case": "publishing needs approval, a valid video and explicit confirmation",
         "runner": "node"
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a video is published once, only after approval and only for its own product",
+        "runner": "separate"
       }
     ],
-    "dimensions": ["controls", "contract"],
+    "dimensions": ["controls", "contract", "persistence", "recovery"],
     "status": "implemented, runtime unverified",
-    "limitations": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "limitations": "YouTube is a stand-in in the journey. Live publishing and its approval need an owner account.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   }

@@ -10,6 +10,13 @@ The comparison defaults to the first parent. Set COMPARISON_SHA to the last vali
 `--previous path/to/functional-report.json` from that same suite for a result comparison.
 Absent historical evidence is reported as unavailable. Keep CI logs and artifacts with the review.
 
+## Critical journeys
+
+`browser/journeys.spec.js` gives every journey a hosted server of its own with real SQLite databases.
+Each one meets a refusal or an interruption and a restart. `browser/hosted.js` starts, stops and moves
+the server to a later day. `browser/providers.js` answers for the providers and blocks every real address.
+These passes prove how Prism behaves, never that a live provider is available.
+
 ## Manual evidence
 
 Use two temporary workspaces. Replay a test purchase and a duplicate real-shaped fixture. Check totals, freshness after a simulated timeout and keyboard navigation at narrow width. Never use production credentials.
