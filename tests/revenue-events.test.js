@@ -131,3 +131,77 @@ test("the annual total covers the year and the monthly total only the month", ()
   assert.throws(() => report(db, "2026-2", "p"), /Invalid month/);
   db.close();
 });
+
+const cancelled = {
+  ...sale,
+  type: "CANCELLATION",
+  cancel_reason: "CUSTOMER_SUPPORT",
+  price: -9.99,
+};
+const restored = { ...sale, type: "REFUND_REVERSED" };
+const with_product = (check) => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.prepare("INSERT INTO products VALUES (?,?)").run("p", "Product");
+  try {
+    return check((...events) => {
+      for (const event of events) ingest(db, "p", event);
+      return report(db, "2026-03", "p").monthly;
+    }, db);
+  } finally {
+    db.close();
+  }
+};
+
+test("a repeated refund notice is subtracted once, also after a reversal", () => {
+  with_product((after) => {
+    const kept = { gross: 999, refunds: 0, net: 999 },
+      refunded = { gross: 999, refunds: 999, net: 0 };
+    assert.deepEqual(after(sale), kept);
+    assert.deepEqual(after({ ...cancelled, id: "refund" }), refunded);
+    assert.deepEqual(after({ ...cancelled, id: "refund again" }), refunded);
+    assert.deepEqual(after({ ...restored, id: "reversal" }), kept);
+    assert.deepEqual(after({ ...restored, id: "reversal again" }), kept);
+    assert.deepEqual(after({ ...cancelled, id: "second refund" }), refunded);
+    assert.deepEqual(after({ ...restored, id: "second reversal" }), kept);
+  });
+});
+
+test("a refund reversal without an amount changes no money", () => {
+  assert.equal(normalize({ ...restored, price: undefined }), null);
+  assert.equal(normalize(restored).kind, "refund_reversal");
+  // Only a cancellation can be a refund, whatever reason another event names.
+  assert.equal(
+    normalize({
+      ...sale,
+      type: "EXPIRATION",
+      cancel_reason: "CUSTOMER_SUPPORT",
+    }),
+    null,
+  );
+});
+
+test("importing history again fills missing details and adds no money", () => {
+  with_product((after, db) => {
+    after(sale);
+    const { net } = after({ ...sale, product_id: "plus", store: "APP_STORE" });
+    assert.equal(net, 999);
+    const { item, store } = db
+      .prepare("SELECT item,store FROM provider_ledger")
+      .get();
+    assert.deepEqual([item, store], ["plus", "APP_STORE"]);
+  });
+});
+
+test("an event that cannot be saved leaves the ledger usable", () => {
+  with_product((after, db) => {
+    db.exec(
+      "CREATE TRIGGER full BEFORE INSERT ON provider_ledger WHEN NEW.event='broken' BEGIN SELECT RAISE(ABORT,'disk full'); END",
+    );
+    const broken = { ...sale, id: "broken", transaction_id: "t2" };
+    assert.throws(() => after(broken), /disk full/);
+    // Nothing of the failed event stays, so a later delivery is counted.
+    db.exec("DROP TRIGGER full");
+    assert.equal(after(broken).net, 999);
+  });
+});
