@@ -68,6 +68,9 @@ jobs:
               // An old notice does not show that Codex is still unavailable.
               if (!manual && now - Math.max(...limits) > 24 * 60 * 60 * 1000) return "Codex's usage limit notice is over a day old; comment @codex review";
               for (const item of codex) {
+                // Codex reports a finished review in a receipt, with a short commit, or in its summary.
+                const receipt = item.body?.startsWith("<!-- codex-review-receipt:v1 -->") && item.body.match(/\*\*Reviewed commit:\*\* `([0-9a-f]{10,40})`/)?.[1];
+                if (receipt && pr.head.sha.startsWith(receipt)) return "Codex has reviewed this commit";
                 const match = item.body?.match(/<!-- codex-review-state:v1 ([\s\S]*?) -->/);
                 const state = match && JSON.parse(match[1]).code_review;
                 if (state?.commit_sha === pr.head.sha && state?.status === "completed") return "Codex has reviewed this commit";

@@ -203,6 +203,16 @@ test("Claude reviews only when Codex is out of usage and the checks have passed"
     false,
     "Codex reviewed it",
   );
+  const receipt = (commit) => ({
+    user: codex,
+    created_at: "2026-12-24T11:30:00Z",
+    body:
+      "<!-- codex-review-receipt:v1 -->\n\n**Reviewed commit:** `" +
+      commit +
+      "`",
+  });
+  assert.equal(due({ comments: [limit, receipt(sha.slice(0, 10))] }), false);
+  assert.equal(due({ comments: [limit, receipt("b".repeat(10))] }), true);
   assert.equal(due({ comments: [] }), false, "no outage");
   assert.equal(
     due({ comments: [{ ...limit, user: { id: 1, type: "User" } }] }),
