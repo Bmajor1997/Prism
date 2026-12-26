@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
 import { ingest } from "../revenuecat.js";
-import { payout, removePayout } from "../finance.js";
+import { payout, remove_payout } from "../finance.js";
 import {
   addUsage,
   createRecurring,
   postRecurring,
-  removeRecurring,
-  removeUsage,
+  remove_recurring,
+  remove_usage,
   scheduleRecurring,
 } from "../costs.js";
 import { saveAllocation } from "../allocations.js";
@@ -452,12 +452,12 @@ test("usage costs, payouts and recurring expenses can be removed and entered aga
   addUsage(db, invoice);
   const { id } = db.prepare("SELECT id FROM cost_usage").get();
   saveAllocation(db, { id, shares: [{ product: "a", bps: 10000 }] });
-  assert.throws(() => removeUsage(db, { id }), /Confirm/);
+  assert.throws(() => remove_usage(db, { id }), /Confirm/);
   assert.notEqual(statement(), before);
-  removeUsage(db, { id, confirm });
+  remove_usage(db, { id, confirm });
   assert.equal(statement(), before);
   assert.equal(audit(), "usage/remove/" + id);
-  assert.throws(() => removeUsage(db, { id, confirm }), /not found/);
+  assert.throws(() => remove_usage(db, { id, confirm }), /not found/);
   assert.equal(audit(), "usage/remove/" + id);
   addUsage(db, { ...invoice, cents: 40 });
 
@@ -475,15 +475,15 @@ test("usage costs, payouts and recurring expenses can be removed and entered aga
   });
   const line = db.prepare("SELECT id FROM bank_lines").get().id;
   resolveLine(db, { id: line, resolution: "payout:a:P-1" });
-  assert.throws(() => removePayout(db, paid), /Confirm/);
-  removePayout(db, { ...paid, confirm });
+  assert.throws(() => remove_payout(db, paid), /Confirm/);
+  remove_payout(db, { ...paid, confirm });
   assert.equal(audit(), "payout/remove/a/P-1");
   assert.deepEqual(
     { ...db.prepare("SELECT state,target FROM bank_lines").get() },
     { state: "open", target: null },
   );
   payout(db, { ...paid, fees: 5 });
-  removePayout(db, { ...paid, confirm });
+  remove_payout(db, { ...paid, confirm });
 
   const plan = {
     product: "a",
@@ -510,10 +510,10 @@ test("usage costs, payouts and recurring expenses can be removed and entered aga
   );
   const kept = statement();
   assert.throws(
-    () => removeRecurring(db, { id: template, product: "b", confirm }),
+    () => remove_recurring(db, { id: template, product: "b", confirm }),
     /not found/,
   );
-  removeRecurring(db, { id: template, product: "a", confirm });
+  remove_recurring(db, { id: template, product: "a", confirm });
   assert.equal(statement(), kept);
   assert.equal(audit(), "recurring/remove/" + template);
   for (const table of [

@@ -96,7 +96,7 @@ export function correct(db, v, action, remove) {
   });
 }
 // A shared cost goes with its split between products.
-export function removeUsage(db, v) {
+export function remove_usage(db, v) {
   return correct(db, v, "usage/remove/" + v.id, () => {
     db.prepare("DELETE FROM shared_allocations WHERE cost=?").run(v.id);
     if (!db.prepare("DELETE FROM cost_usage WHERE id=?").run(v.id).changes)
@@ -106,7 +106,7 @@ export function removeUsage(db, v) {
 }
 // Months already posted stay as ordinary expenses, with the name and category
 // they took from the template.
-export function removeRecurring(db, v) {
+export function remove_recurring(db, v) {
   return correct(db, v, "recurring/remove/" + v.id, () => {
     const row = template(db, v);
     db.prepare("DELETE FROM recurring_schedules WHERE template=?").run(row.id);

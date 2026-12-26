@@ -116,21 +116,38 @@ async function load(initial) {
   }
 }
 // The summary figures belong to one month, so another month is fetched when it is
-// first shown. A failure leaves them unavailable and says why.
+// first shown. A failure leaves them unavailable and says why. Only the figures
+// are redrawn, so a form being filled in or an open dialog stays as it is.
 let fetching;
-async function showMonth(month) {
+async function show_month(month) {
   if (fetching === month) return;
   fetching = month;
+  let next, failure;
   try {
-    summary = await api("performance?month=" + encodeURIComponent(month));
+    next = await api("performance?month=" + encodeURIComponent(month));
   } catch (e) {
-    summary = { month, rows: [], sales: [] };
-    $("status").classList.add("message");
-    $("status").textContent = e.message;
-  } finally {
-    fetching = null;
+    next = { month, rows: [], sales: [] };
+    failure = e.message;
   }
-  render();
+  // Another month was chosen meanwhile, and its own request will show it.
+  if (fetching !== month) return;
+  fetching = null;
+  summary = next;
+  if (failure) {
+    $("status").classList.add("message");
+    $("status").textContent = failure;
+  }
+  render({ figures_only: true });
+}
+function swap_figures(html) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  for (const old of document.querySelectorAll("#content [data-figures]")) {
+    const next = fresh.content.querySelector(
+      `[data-figures="${CSS.escape(old.dataset.figures)}"]`,
+    );
+    if (next) old.innerHTML = next.innerHTML;
+  }
 }
 $("logout").onclick = async () => {
   try {
@@ -830,9 +847,11 @@ function bindRecords(root) {
       }),
   );
 }
-function render() {
-  renderGeneration++;
-  held.clear();
+function render({ figures_only = false } = {}) {
+  if (!figures_only) {
+    renderGeneration++;
+    held.clear();
+  }
   const preferences = state.settings || {};
   document.body.classList.toggle("compact", preferences.compact === true);
   if (preferences.theme)
@@ -849,7 +868,7 @@ function render() {
     } catch {
       /* Storage may be disabled. */
     }
-  shell();
+  if (!figures_only) shell();
   const product = $("product").value,
     month = $("month").value;
   const rows = state.entries.filter((e) => !product || e.product === product);
@@ -861,7 +880,7 @@ function render() {
     : null;
   const measured = summary?.month === month;
   const loading = !measured && $("login").hidden;
-  if (loading) void showMonth(month);
+  if (loading) void show_month(month);
   const figures = (id) =>
     (measured && summary.rows.find((r) => r.product === id)) || {
       revenue: null,
@@ -890,14 +909,14 @@ function render() {
           (s) => s.product === p.id,
         )?.paying;
         const sold = amount(figures(p.id).revenue);
-        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span title="Observed paying subscriptions">Subscriptions<b class="${count == null ? "na" : ""}">${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span title="Monthly recorded revenue">Revenue<b class="${known(sold) ? "" : "na"}">${sold}</b></span><small>View headquarters</small></button>`;
+        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span title="Observed paying subscriptions">Subscriptions<b class="${count == null ? "na" : ""}">${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span title="Monthly recorded revenue" data-figures="sold:${esc(p.id)}">Revenue<b class="${known(sold) ? "" : "na"}">${sold}</b></span><small>View headquarters</small></button>`;
       })
       .join("") || "<p>No applications loaded.</p>"
   }</div></section>`;
   const entryForm = `<form data-form="entries"><label>Product<select name="product" required>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Type<select name="kind"><option>revenue</option><option>expense</option></select></label><label>Amount (USD)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Date<input name="date" type="date" required></label><button>Save record</button></form>`;
   let html = "";
   if (["Home", "Products", "Finance", "Intelligence"].includes(page)) {
-    html = `<div class="cards" data-view="Business analytics|Overview|Analytics|Subscriptions">${[
+    html = `<div class="cards" data-figures="cards" data-view="Business analytics|Overview|Analytics|Subscriptions">${[
       [
         "Paying subscriptions",
         payingObserved === null
@@ -1161,7 +1180,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       state.products,
       measured ? summary.rows : [],
     );
-    html += `<section class="panel"><h3>Product comparison</h3><p>USD for ${esc(month)}, with the same figures as Profitability. All products are shown for comparison, independently of the global product filter. Profit needs recorded revenue and is before income tax.</p><div class="table-scroll"><table><caption>Monthly financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Gross revenue</th><th scope="col">Costs and fees</th><th scope="col">Operating profit</th></tr></thead><tbody>${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
+    html += `<section class="panel"><h3>Product comparison</h3><p>USD for ${esc(month)}, with the same figures as Profitability. All products are shown for comparison, independently of the global product filter. Profit needs recorded revenue and is before income tax.</p><div class="table-scroll"><table><caption>Monthly financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Gross revenue</th><th scope="col">Costs and fees</th><th scope="col">Operating profit</th></tr></thead><tbody data-figures="comparison">${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
   if (page === "Finance") {
     const options = state.products
@@ -1329,7 +1348,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       panel(
         "Subscriptions",
         "Monthly expenses",
-        `<strong>${expenses}</strong><p>Costs and fees in USD, without refunds and tax.</p><button data-finance>Open financial reports →</button>`,
+        `<strong data-figures="expenses">${expenses}</strong><p>Costs and fees in USD, without refunds and tax.</p><button data-finance>Open financial reports →</button>`,
       );
   }
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
@@ -1412,11 +1431,13 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       scoped(state.creativeProjects).length + " saved",
     );
   }
-  $("content").innerHTML =
+  html =
     reportPanels(product, true) +
     html +
     reportPanels(product, false) +
     connections(state, page, product);
+  if (figures_only) return swap_figures(html);
+  $("content").innerHTML = html;
   bindStatement(api, month, product, money);
   if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {
@@ -2044,7 +2065,7 @@ function revenueChart(entries, product, month) {
     )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form></details>`;
   if (error)
     return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
-  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total">${report.total === null ? "No revenue recorded" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total" data-figures="range">${report.total === null ? "No revenue recorded" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody data-figures="buckets">${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
 }
 
 function templateFields(t = {}) {

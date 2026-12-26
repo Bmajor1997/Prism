@@ -27,7 +27,7 @@ import {
   comparisonView,
   productActions,
 } from "./product-views.js";
-import { categories, costSummary, removeUsage, setBudget } from "./costs.js";
+import { categories, costSummary, remove_usage, setBudget } from "./costs.js";
 import {
   categoryTotals,
   profitAndLoss,
@@ -44,7 +44,7 @@ import { importActions } from "./imports.js";
 import { contactActions, contactsView } from "./contact-views.js";
 import { forecast } from "./planning.js";
 import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
-import { removePayout } from "./finance.js";
+import { remove_payout } from "./finance.js";
 import { discrepancies, resolveLine, reconcile } from "./bank.js";
 import {
   cohorts,
@@ -1932,8 +1932,8 @@ export const actions = {
     savePlan(db, v, v.cash ? parseCents(v.cash, { negative: true }) : null),
   "record-add": addRecord,
   "record-remove": removeRecord,
-  "usage-remove": removeUsage,
-  "payout-remove": removePayout,
+  "usage-remove": remove_usage,
+  "payout-remove": remove_payout,
   "rate-save": saveRate,
   "budget-set": (db, v) =>
     setBudget(db, {

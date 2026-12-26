@@ -926,3 +926,37 @@ test("a wrong cost is removed and entered again, and the cards follow Profitabil
   await expect(profit).toHaveText("$100");
   await send("costs/usage", invoice(400));
 });
+
+test("figures that arrive late leave a form being filled in alone", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  expect(
+    (await page.request.get("/api/performance?month=2026-99")).ok(),
+  ).toBeFalsy();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/performance?month=2032-04", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const choose_month = () =>
+    page.locator("#month").evaluate((input) => {
+      input.value = "2032-04";
+      input.dispatchEvent(new Event("change"));
+    });
+  await choose_month();
+  const revenue = page
+    .locator(".card")
+    .filter({ hasText: "Monthly revenue" })
+    .locator("strong");
+  await expect(revenue).toHaveText("Loading…");
+  await page.locator(".applications summary").click();
+  await page.getByLabel("Application name").fill("Half typed");
+  release();
+  await expect(revenue).toHaveText("Unavailable");
+  await expect(page.getByLabel("Application name")).toHaveValue("Half typed");
+});

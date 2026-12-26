@@ -69,7 +69,7 @@ export function unavailable(names, reason) {
   return `<div class="signals">${names.map((name) => `<div><strong>${esc(name)}</strong>${status("Unavailable")}</div>`).join("")}</div><p>${esc(reason)}</p>`;
 }
 function shortcut(tab, symbol, title, value, caption) {
-  return `<button class="summary-link" data-section="${tab}">${icon(symbol)}<span>${title}</span><strong>${esc(value)}</strong><small>${esc(caption)} →</small></button>`;
+  return `<button class="summary-link" data-section="${tab}">${icon(symbol)}<span>${title}</span><strong data-figures="shortcut:${esc(title)}">${esc(value)}</strong><small>${esc(caption)} →</small></button>`;
 }
 export function headquarters(state, product, expenses, scope) {
   const app = state.products.find((p) => p.id === product);

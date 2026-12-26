@@ -199,7 +199,7 @@ export function profitHistory(db, month, product = "", length = 12) {
   });
 }
 // The sales behind each product's revenue: its own records or RevenueCat's, never both.
-function countedSales(db) {
+function counted_sales(db) {
   const from = {
     manual:
       "SELECT product,date,kind,cents FROM entries WHERE product=? AND kind='revenue'",
@@ -244,7 +244,7 @@ export function performance(db, month) {
       margin: r.margin,
     };
   });
-  return { month, rows, sales: countedSales(db) };
+  return { month, rows, sales: counted_sales(db) };
 }
 export function categoryTotals(rows) {
   const out = new Map();

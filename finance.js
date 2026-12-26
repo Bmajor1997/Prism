@@ -39,7 +39,7 @@ export function payout(db, v) {
   );
 }
 // A deposit that was matched to the payout goes back to unmatched.
-export function removePayout(db, v) {
+export function remove_payout(db, v) {
   return correct(
     db,
     v,

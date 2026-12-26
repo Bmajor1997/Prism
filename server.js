@@ -46,7 +46,7 @@ import { uploadAsset, assetBytes } from "./assets.js";
 
 import {
   createRecurring,
-  removeRecurring,
+  remove_recurring,
   scheduleRecurring,
   postDue,
   postRecurring,
@@ -903,7 +903,7 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(201);
           return res.end(JSON.stringify({ id: expenseId }));
         } else if (url.pathname === "/api/costs/recurring-remove") {
-          return res.end(JSON.stringify(removeRecurring(db, v)));
+          return res.end(JSON.stringify(remove_recurring(db, v)));
         } else if (url.pathname === "/api/costs/schedule") {
           scheduleRecurring(db, v);
           return res.end(JSON.stringify({ saved: true }));
