@@ -260,6 +260,8 @@ test("subscription analytics separates customers from subscriptions and spreads 
     expiration_at_ms: bought + days * 86400000,
     ...more,
   });
+  const refused = purchase("refused", 50, 30, { app_user_id: "c-3" });
+  expect(await prism.deliver(webhook, "wrong " + secret, refused)).toBe(401);
   for (const event of [
     purchase("monthly", 10, 30),
     purchase("annual", 120, 365),
