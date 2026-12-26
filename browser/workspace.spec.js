@@ -960,3 +960,45 @@ test("figures that arrive late leave a form being filled in alone", async ({
   await expect(revenue).toHaveText("Unavailable");
   await expect(page.getByLabel("Application name")).toHaveValue("Half typed");
 });
+
+test("figures requested before a save never replace the saved ones", async ({
+  page,
+}) => {
+  await page.goto("/#page=Finance&section=Revenue&month=2033-06");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  let release, answered;
+  const held = new Promise((resolve) => (release = resolve));
+  const older = new Promise((resolve) => (answered = resolve));
+  let requests = 0;
+  await page.route("**/api/performance?month=2033-07", async (route) => {
+    if (++requests > 1) return route.continue();
+    // Read before the save, delivered after it.
+    const response = await route.fetch();
+    answered();
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.locator("#month").evaluate((input) => {
+    input.value = "2033-07";
+    input.dispatchEvent(new Event("change"));
+  });
+  await older;
+  const form = page.locator('[data-form="entries"]');
+  await form.getByLabel("Amount (USD)").fill("40");
+  await form.getByLabel("Date").fill("2033-07-05");
+  await form.getByRole("button", { name: "Save record" }).click();
+  await expect(page.locator("#status")).toContainText("Changes saved");
+  const revenue = page
+    .locator(".card")
+    .filter({ hasText: "Monthly revenue" })
+    .locator("strong");
+  await expect(revenue).toHaveText("$40");
+  const late = page.waitForResponse("**/api/performance?month=2033-07");
+  release();
+  await (await late).finished();
+  // Let the page act on the late answer before checking that nothing changed.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 250)));
+  await expect(revenue).toHaveText("$40");
+});

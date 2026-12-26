@@ -92,6 +92,8 @@ async function load(initial) {
       // Shown as unavailable when it fails, so the records still open.
       api("performance?month=" + encodeURIComponent(month)).catch(() => null),
     ]);
+    // A month requested before this load could hold figures from before a save.
+    fetching = null;
     $("status").classList.remove("message");
     $("account").hidden = true;
     $("login").hidden = true;
@@ -120,8 +122,9 @@ async function load(initial) {
 // are redrawn, so a form being filled in or an open dialog stays as it is.
 let fetching;
 async function show_month(month) {
-  if (fetching === month) return;
-  fetching = month;
+  if (fetching?.month === month) return;
+  const request = { month };
+  fetching = request;
   let next, failure;
   try {
     next = await api("performance?month=" + encodeURIComponent(month));
@@ -129,8 +132,8 @@ async function show_month(month) {
     next = { month, rows: [], sales: [] };
     failure = e.message;
   }
-  // Another month was chosen meanwhile, and its own request will show it.
-  if (fetching !== month) return;
+  // Another month was chosen or the records were reloaded, so this is out of date.
+  if (fetching !== request) return;
   fetching = null;
   summary = next;
   if (failure) {
