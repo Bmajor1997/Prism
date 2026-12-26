@@ -468,6 +468,12 @@ test("a form cannot be changed while its save is still loading", async ({
     await held;
     await route.fallback();
   });
+  let arrive;
+  const saving = new Promise((resolve) => (arrive = resolve));
+  await page.route("**/api/entries", async (route) => {
+    await saving;
+    await route.fallback();
+  });
   await open_section(page, "page=Finance&section=Revenue");
   const form = page.locator("form[data-form=entries]:visible");
   const product = form.getByRole("combobox", { name: "Product" });
@@ -475,6 +481,9 @@ test("a form cannot be changed while its save is still loading", async ({
   await form.getByLabel("Amount (USD)").fill("300");
   await form.getByLabel("Date").fill("2026-11-03");
   await form.getByRole("button", { name: "Save record" }).click();
+  // Other forms on the page wait too, from the moment the save is sent.
+  await expect(page.locator("#content")).toHaveJSProperty("inert", true);
+  arrive();
   await expect(status(page)).toContainText("Loading workspace");
   // A choice made now would be reset, and the next record misfiled.
   const reachable = () =>

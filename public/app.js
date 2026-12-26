@@ -755,6 +755,8 @@ function bindRecords(root) {
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");
           f.inert = true;
+          // Every form is drawn again after a save, so a choice made in another one now would be lost.
+          $("content").inert = true;
           if (
             f.dataset.form === "provider-account" &&
             f.elements.namedItem("secret")
@@ -786,6 +788,7 @@ function bindRecords(root) {
         } catch (error) {
           f.removeAttribute("aria-busy");
           f.inert = false;
+          $("content").inert = false;
           e.submitter?.focus({ preventScroll: true });
           if (f.dataset.form === "google/revoke") {
             const alert =
