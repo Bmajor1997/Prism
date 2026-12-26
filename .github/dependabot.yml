@@ -19,6 +19,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
+      # Runs beside the review token, so the safeguard check stops its updates until someone gives a reason.
       - /.github/reviewer
     schedule:
       interval: weekly

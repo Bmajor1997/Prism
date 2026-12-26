@@ -5,31 +5,36 @@
 //
 // The reason is printed with the findings for the reviewer. It explains the change; it does not approve it.
 //
+// This is an aid for the reviewer, not proof. It cannot see a weaker matcher, such as toBe(3) becoming toBeDefined().
+//
 //   node scripts/check-safeguards.mjs BASE HEAD
 //
-// CI runs the copy on the base branch, so a pull request cannot loosen the rules it is checked against. Someone could
+// CI runs the copy on the default branch, so a pull request cannot loosen the rules it is checked against. Someone could
 // still remove the CI step itself, which the reviewer has to notice.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const TEST_FILE =
-  /(^|\/)(tests?|__tests__|code_checks|browser_checks|browser|e2e|assurance)\/.*\.(js|mjs|cjs|ts|mts|tsx|py|rs)$|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$|_test\.py$/;
+  /(^|\/)(tests?|__tests__|code_checks|browser_checks|browser|e2e|assurance)\/.*\.(js|mjs|cjs|ts|mts|tsx|py|rs|kt)$|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$|_test\.py$/;
 // Test runners find most files by this part of the name; without it a test never runs.
 const RUN_BY_NAME = /\.(test|spec)\.\w+$/;
 const RUST_FILE = /\.rs$/;
-const CODE_FILE = /\.(js|mjs|cjs|ts|mts|tsx|py|rs|sh|ps1|ya?ml|gradle)$/;
+const CODE_FILE =
+  /\.(js|mjs|cjs|ts|mts|tsx|py|rs|kt|sh|ps1|ya?ml|gradle|css|html)$/;
 // Files that decide what is checked, or how strictly.
 const PROTECTED = [
   /^\.github\/(workflows|reviewer|signer)\//,
   /^\.github\/CODEOWNERS$/,
-  /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,
+  /(^|\/)(eslint\.config\.\w+|\.eslintrc[\w.]*|\.stylelintrc[\w.]*|\.htmlvalidate\.json|\.prettierignore|tsconfig[\w.]*\.json|knip(\.config)?\.json)$/,
   /(^|\/)(vitest|vite|jest|playwright)\.config\.\w+$|^browser_check_settings\.js$/,
   /^mutation\/[^/]+\.json$/,
   /^security\/[^/]+\.(cjs|js|py|sh)$|^security\/complexity-baseline\.json$/,
   /^(scripts|security)\/[^/]+\.(sh|ps1)$/,
   /^scripts\/(check[-_][\w-]+|coverage[\w-]*|indexed-access)\.(mjs|js|py|json)$/,
   /^assurance\/[^/]+\.py$/,
+  // It scans a list of screens and has no assertion to count.
+  /^e2e\/a11y\.mjs$/,
 ];
 // A Tauri app allows what every file in this folder lists, so a new one widens access.
 const CAPABILITY = /(^|\/)capabilities\/[^/]+\.(json|toml)$/;
@@ -38,17 +43,28 @@ const TAURI_CONFIG = /(^|\/)tauri(\.\w+)?\.conf\.json$/;
 const SUPPRESSION =
   /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|osv-scanner\.toml|\.?zizmor\.ya?ml|\.trivyignore|\.gitattributes)$/;
 const SKIPPED =
-  /\b(describe|it|test|suite|t|ctx|context)\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|\b(skip|only|todo):\s*(?!false\b)\S|@unittest\.skip|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
-const SKIPPED_RUST = /#\[ignore\b|#\[cfg_attr\(.*\bignore\b/;
+  /\b(describe|it|test|suite|t|ctx|context)\.(?:concurrent\.)?(skip|only|todo|fixme|skipIf|runIf|fails|failing)\b|\btest\.fail\(|(?<![.\w])(?:x(?:it|describe|test)\(|f(?:it|describe)\(\s*["'`])|@(?:unittest\.)?(?:skip|expectedFailure)|\bSkipTest\b|\bself\.skipTest\(|@pytest\.mark\.(skip|xfail)/;
+// The option form, whatever its value, unless the value is empty, a new object or a function: "only: null" and
+// "only: new Set(ids)" are ordinary data.
+const SKIP_OPTION =
+  /(?:^|[{,])\s*(?:skip|only|todo):\s*(?:$|(?!(?:false|null|undefined|new|string|boolean|number|0|\d{2,})\b|[[{]|\([^)]*\)\s*=>)\S)/;
+// Attributes can span lines, so these are counted in the whole file.
+const SKIPPED_RUST = /#\[(?:ignore\b|cfg_attr\([^\]]*\bignore\b)[^\]]*\]/g;
+const SILENCED_RUST =
+  /#!?\[(?:(?:allow|expect)\(|cfg_attr\([^\]]*\b(?:allow|expect)\()[^\]]*\]/g;
+const RUST_ASSERTION = /\b(?:debug_)?assert\w*!\s*\(/g;
 const SILENCED =
-  /eslint-disable|stylelint-disable|@ts-(ignore|nocheck|expect-error)|#!?\[allow\(|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
+  /eslint-disable|stylelint-disable|html-validate-disable|\b(?:v8|c8|istanbul) ignore|node:coverage (?:ignore|disable)|\/\*\s*eslint\s|@ts-(ignore|nocheck|expect-error)|#\s*noqa|#\s*type:\s*ignore|nosemgrep|gitleaks:allow|zizmor:\s*ignore|codeql\[|continue-on-error:\s*true/;
 // A reason written beside the exception, in the forms the tools themselves accept.
 const EXPLAINED =
   /eslint-disable[^\n]* -- \S.{9,}|@ts-expect-error[:\s-]+\S.{9,}|zizmor:\s*ignore\[[^\]]+\]\s*--\s*\S.{9,}/;
 const CASE =
-  /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|def test_|#\[(?:tokio::)?test(?:\([^\]]*\))?\])/gm;
+  /^\s*(?:await\s+)?(?:(?:it|test)(?:\.each\([^\n]*)?\s*\(|(?:async\s+)?def test_|@Test\b|#\[(?:tokio::)?test(?:\([^\]]*\))?\])/gm;
 const ASSERTION =
-  /\bassert(?:\.\w+|_\w+!|!)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
+  /\bassert(?:\.\w+|[A-Z_]\w*)?\s*\(|\bexpect\s*\(|\bself\.assert\w+\(/g;
+// Browser scripts that run on their own count failures with a helper and report them in the exit code.
+const SCRIPT_CHECK = /\bcheck\w*\s*\(|\bprocess\.exit\s*\(/g;
+const BROWSER_SCRIPT = /(^|\/)(e2e|browser|browser_checks)\//;
 const TITLE =
   /^\s*(?:await\s+)?(?:it|test)(?:\.each\([^\n]*)?\s*\(\s*(["'`])(.+?)\1|^\s*(?:async\s+)?def (test_\w+)|^\s*#\[(?:tokio::)?test(?:\([^\]]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:async\s+)?fn (\w+)/gm;
 const REASON = /^Safeguard-Change:[ \t]*(\S.*)$/gim;
@@ -60,9 +76,40 @@ const titles = (text) =>
 /** Code without its comments, so that a commented-out test or assertion no longer counts. */
 const live = (text, path) =>
   text
-    .replace(/(^|[;}])\s*\/\*[\s\S]*?\*\//gm, "$1")
+    .replace(/(^|[;{}(,])\s*\/\*[\s\S]*?\*\//gm, "$1")
     .replace(path.endsWith(".py") ? /^\s*#.*$/gm : /^\s*\/\/.*$/gm, "");
 const total = (text, pattern) => (text.match(pattern) ?? []).length;
+
+/** Each test's own text, by title, so that a new test cannot hide what another one lost. */
+const tests = (text) => {
+  const found = [...text.matchAll(TITLE)];
+  const parts = new Map();
+  found.forEach((match, i) => {
+    const title = match[2] ?? match[3] ?? match[4];
+    const body = text.slice(match.index, found[i + 1]?.index);
+    parts.set(title, (parts.get(title) ?? "") + body);
+  });
+  return parts;
+};
+/** A test that starts by leaving, perhaps only on one system. */
+const LEAVES = /^[^\n]*\n\s*(?:if\s*\(?.*[):]\s*)?return;?\s*(?:\n|$)/;
+/** The lines of the tables that it.each and test.each run. */
+const rows = (text) =>
+  [
+    ...text.matchAll(/\.each\(\s*\[\n([\s\S]*?)\n\s*\]\s*(?:as const)?\s*\)/g),
+  ].reduce((sum, match) => sum + total(match[1], /^\s*[[{"'`]/gm), 0);
+/** The texts that were not there before, matched one for one and ignoring spacing. */
+const without = (now, was) => {
+  const left = was.map(tidy);
+  return now.filter((text) => {
+    const i = left.indexOf(tidy(text));
+    if (i >= 0) left.splice(i, 1);
+    return i < 0;
+  });
+};
+const extra = (was, now, pattern) =>
+  without(now.match(pattern) ?? [], was.match(pattern) ?? []).map(tidy);
+const tidy = (text) => text.replace(/\s+/g, " ").trim();
 
 /** The commands and pinned versions in a package.json, or null when it cannot be read. */
 function settings(text) {
@@ -96,6 +143,8 @@ export function find_weakened(changes) {
   const report = (path, problem) => findings.push({ path, problem });
   for (const change of changes) {
     const { path, old_path, status, before, after, added, removed } = change;
+    // A moved or re-indented line is not new; a second copy of it is.
+    const fresh = without(added, removed);
     const was_test = TEST_FILE.test(old_path);
     const still_run = RUN_BY_NAME.test(path) || !RUN_BY_NAME.test(old_path);
     if (was_test && (status === "D" || !TEST_FILE.test(path) || !still_run))
@@ -103,7 +152,10 @@ export function find_weakened(changes) {
     else if (was_test || RUST_FILE.test(path)) {
       const [was, now] = [live(before, old_path), live(after, path)];
       const cases = total(was, CASE) - total(now, CASE);
-      const checks = total(was, ASSERTION) - total(now, ASSERTION);
+      const count = (text) =>
+        total(text, RUST_FILE.test(path) ? RUST_ASSERTION : ASSERTION) +
+        (BROWSER_SCRIPT.test(path) ? total(text, SCRIPT_CHECK) : 0);
+      const checks = count(was) - count(now);
       const kept = titles(now);
       const old = [...titles(was)];
       const gone = old.filter((title) => !kept.has(title));
@@ -112,14 +164,42 @@ export function find_weakened(changes) {
       // A rename or two is ordinary; losing most of them means the file was replaced.
       else if (gone.length > 1 && gone.length * 2 > old.length)
         report(path, `most tests replaced, including "${gone[0]}"`);
+      else {
+        const [mine, theirs] = [tests(was), tests(now)];
+        for (const [title, body] of theirs)
+          if (LEAVES.test(body) && !LEAVES.test(mine.get(title) ?? ""))
+            report(path, `test "${title}" returns at its start`);
+        if (rows(was) > rows(now)) report(path, "fewer rows in a test table");
+        for (const [title, body] of mine) {
+          const lost = theirs.has(title)
+            ? count(body) - count(theirs.get(title))
+            : 0;
+          if (lost > 0)
+            report(path, `${lost} fewer assertion(s) in "${title}"`);
+          const proof = body.split("\n").filter((line) => count(line) > 0);
+          // A renamed test keeps its assertions.
+          if (
+            !theirs.has(title) &&
+            proof.length &&
+            !proof.some((line) => now.includes(line.trim()))
+          )
+            report(path, `test "${title}" removed`);
+        }
+      }
     }
-    // "only:" and "skip(1)" are ordinary in Rust, where tests also sit beside the code.
-    const skipped = RUST_FILE.test(path) ? SKIPPED_RUST : SKIPPED;
-    if (TEST_FILE.test(path) || RUST_FILE.test(path))
-      for (const line of added)
-        if (skipped.test(line)) report(path, `test skipped: ${line.trim()}`);
+    if (RUST_FILE.test(path) && status !== "D") {
+      const [was, now] = [live(before, old_path), live(after, path)];
+      if (extra(was, now, SKIPPED_RUST).length) report(path, "test skipped");
+      if (
+        extra(was, now, SILENCED_RUST).some((a) => !/reason = ".{10,}"/.test(a))
+      )
+        report(path, "check silenced: a new allow or expect attribute");
+    } else if (TEST_FILE.test(path))
+      for (const line of fresh)
+        if (SKIPPED.test(line) || SKIP_OPTION.test(line))
+          report(path, `test skipped: ${line.trim()}`);
     if (CODE_FILE.test(path))
-      for (const line of added)
+      for (const line of fresh)
         if (SILENCED.test(line) && !EXPLAINED.test(line))
           report(path, `check silenced: ${line.trim()}`);
     const guarded = PROTECTED.some((p) => p.test(old_path) || p.test(path));
@@ -127,7 +207,11 @@ export function find_weakened(changes) {
     // write access and publish a passing result, so a person has to see it.
     if ([old_path, path].some((name) => SUPPRESSION.test(name)))
       report(path, "file that hides findings added or changed");
-    else if (guarded && status !== "A" && !only_pins(added, removed))
+    else if (
+      guarded &&
+      status !== "A" &&
+      !(status === "M" && only_pins(added, removed))
+    )
       report(path, status === "D" ? "check removed" : "check changed");
     else if (guarded && status === "A" && /^\.github\/workflows\//.test(path))
       report(path, "workflow added");
