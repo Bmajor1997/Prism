@@ -47,7 +47,7 @@ const SKIPPED =
 // The option form, whatever its value, unless the value is empty, a new object or a function: "only: null" and
 // "only: new Set(ids)" are ordinary data.
 const SKIP_OPTION =
-  /(?:^|[{,])\s*(?:skip|only|todo):\s*(?:$|(?!(?:false|null|undefined|new|string|boolean|number|\d+)\b|[[{]|\([^)]*\)\s*=>)\S)/;
+  /(?:^|[{,])\s*(?:skip|only|todo):\s*(?:$|(?!(?:false|null|undefined|new|string|boolean|number|0|\d{2,})\b|[[{]|\([^)]*\)\s*=>)\S)/;
 // Attributes can span lines, so these are counted in the whole file.
 const SKIPPED_RUST = /#\[(?:ignore\b|cfg_attr\([^\]]*\bignore\b)[^\]]*\]/g;
 const SILENCED_RUST =
