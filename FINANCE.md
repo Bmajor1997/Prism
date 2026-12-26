@@ -39,7 +39,7 @@ Finance → Records & imports can remove a record, a usage cost, a payout and on
 
 - Removing a shared usage cost also removes its split between products.
 - Removing a payout returns its matched bank deposit to unmatched.
-- Removing one posted month leaves the recurring expense and its schedule in place. Automatic posting does not post that month again, but it can be posted by hand.
+- Removing one posted month leaves the recurring expense and its schedule in place. Automatic posting does not go back to a month it has already reached, but the month can be posted by hand. A month posted early and then removed is posted when it falls due.
 - Removing a recurring expense ends its automatic posting. Months already posted stay as ordinary expenses.
 
 ## Subscriptions

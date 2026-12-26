@@ -129,7 +129,8 @@ async function show_month(month) {
   try {
     next = await api("performance?month=" + encodeURIComponent(month));
   } catch (e) {
-    next = { month, rows: [], sales: [] };
+    // Sales cover every month, so those already loaded still hold.
+    next = { month, rows: [], sales: summary?.sales ?? null, failed: true };
     failure = e.message;
   }
   // Another month was chosen or the records were reloaded, so this is out of date.
@@ -942,14 +943,18 @@ function render({ figures_only = false } = {}) {
           ? "Choose a revenue source in Profitability"
           : now.margin !== null
             ? `<span class="${now.profit < 0 ? "loss" : "gain"}">${(now.margin * 100).toFixed(1)}% margin</span> · pre-tax`
-            : "Needs recorded revenue · pre-tax",
+            : measured && !summary.failed
+              ? "Needs recorded revenue · pre-tax"
+              : "Pre-tax",
       ],
     ]
       .map(
         (a) =>
           `<article class="card">${a[0]}<strong class="${!known(a[1]) ? "na" : a[1].startsWith("-") ? "loss" : ""}">${a[1]}</strong><small>${a[2]}</small></article>`,
       )
-      .join("")}</div>${revenueChart(summary?.sales ?? [], product, month)}`;
+      .join(
+        "",
+      )}</div>${revenueChart(summary?.sales ?? null, product, month, amount(null))}`;
     if (page === "Intelligence" || page === "Products")
       html += activityPanels(state, product, month, page);
     if (page === "Home" || (page === "Products" && !product)) html += products;
@@ -2034,7 +2039,8 @@ $("open-notifications").onclick = () => {
   $("notification-dialog").showModal();
 };
 
-function revenueChart(entries, product, month) {
+// Without entries the chart says what is missing instead of that nothing was sold.
+function revenueChart(entries, product, month, missing) {
   let report, error;
   try {
     let range = monthRange(month);
@@ -2044,7 +2050,11 @@ function revenueChart(entries, product, month) {
         end: month.slice(0, 4) + "-12-31",
       };
     if (chartRange === "custom") range = { start: chartStart, end: chartEnd };
-    report = revenueReport(entries, { product, ...range, grain: chartGrain });
+    report = revenueReport(entries ?? [], {
+      product,
+      ...range,
+      grain: chartGrain,
+    });
   } catch (e) {
     error = e.message;
   }
@@ -2068,7 +2078,7 @@ function revenueChart(entries, product, month) {
     )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form></details>`;
   if (error)
     return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
-  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total" data-figures="range">${report.total === null ? "No revenue recorded" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody data-figures="buckets">${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money, entries ? undefined : missing)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total" data-figures="range">${report.total === null ? (entries ? "No revenue recorded" : missing) : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody data-figures="buckets">${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
 }
 
 function templateFields(t = {}) {

@@ -961,6 +961,44 @@ test("figures that arrive late leave a form being filled in alone", async ({
   await expect(page.getByLabel("Application name")).toHaveValue("Half typed");
 });
 
+test("figures that cannot be loaded are never shown as no revenue", async ({
+  page,
+}) => {
+  await page.goto("/#page=Finance&section=Revenue&month=2034-03");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  const form = page.locator('[data-form="entries"]');
+  await form.getByLabel("Amount (USD)").fill("70");
+  await form.getByLabel("Date").fill("2034-03-05");
+  await form.getByRole("button", { name: "Save record" }).click();
+  await expect(page.locator("#status")).toContainText("Changes saved");
+  await page.route("**/api/performance?*", (route) =>
+    route.fulfill({ status: 500, json: { error: "Figures unavailable" } }),
+  );
+  const range = page.locator("#revenue-range-total");
+  const plot = page.locator(".plot");
+  // Sales already loaded still answer for a month whose own figures fail.
+  await page.locator('aside [data-page="Home"]').click();
+  await page.locator("#month").evaluate((input) => {
+    input.value = "2034-04";
+    input.dispatchEvent(new Event("change"));
+  });
+  await expect(page.locator("#status")).toContainText("Unable to save or load");
+  await expect(range).toContainText("Previous 2034-03");
+  await expect(range).toContainText("$70");
+  const profit = page.locator(".card").filter({ hasText: "Net profit" });
+  await expect(profit).toContainText("Unavailable");
+  await expect(profit).not.toContainText("Needs recorded revenue");
+  // Nothing was loaded at all, so nothing is claimed.
+  await page.reload();
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Unable to save or load");
+  await expect(range).toContainText("Unavailable · Previous");
+  await expect(plot).toContainText("Unavailable");
+  await expect(plot).not.toContainText("No recorded revenue");
+});
+
 test("figures requested before a save never replace the saved ones", async ({
   page,
 }) => {
