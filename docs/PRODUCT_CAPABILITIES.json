@@ -29,7 +29,7 @@
     "id": "PRISM-PRODUCT-001",
     "area": "PRODUCT",
     "name": "Open Product Headquarters from the dashboard",
-    "requirement_source": "README.md",
+    "requirement_source": "PRODUCT.md",
     "criticality": "P1",
     "user": "Workspace owner",
     "platforms": ["Web"],
@@ -57,6 +57,11 @@
       {
         "path": "browser/workspace.spec.js",
         "case": "unlock, create application and campaign, scope products and record financial data",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "global keyboard search navigates scoped records and comparison preserves unavailable data",
         "runner": "separate"
       }
     ],
@@ -101,7 +106,7 @@
     "id": "PRISM-PROFIT-001",
     "area": "PROFIT",
     "name": "Review business revenue and expenses",
-    "requirement_source": "README.md",
+    "requirement_source": "FINANCE.md",
     "criticality": "P0",
     "user": "Workspace owner",
     "platforms": ["Web"],
@@ -125,6 +130,21 @@
         "path": "tests/profit.test.js",
         "case": "imports are atomic, repeatable and keep genuine repeats",
         "runner": "node"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "recurring expense posts exactly once and appears in recorded costs",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/workspace.spec.js",
+        "case": "shared invoice allocation persists and conserves the original expense",
+        "runner": "separate"
+      },
+      {
+        "path": "browser/insight.spec.js",
+        "case": "owner records, imports, reviews and exports financial results",
+        "runner": "separate"
       }
     ],
     "dimensions": ["integration", "recovery"],
@@ -163,7 +183,7 @@
     "id": "PRISM-SYNC-001",
     "area": "SYNC",
     "name": "Authorize Google and inspect integration freshness",
-    "requirement_source": "README.md",
+    "requirement_source": "INTEGRATIONS.md",
     "criticality": "P1",
     "user": "Workspace owner",
     "platforms": ["Web"],
@@ -198,7 +218,7 @@
     "id": "PRISM-GOALS-001",
     "area": "GOALS",
     "name": "Set a revenue goal and inspect progress",
-    "requirement_source": "README.md",
+    "requirement_source": "GOALS.md",
     "criticality": "P1",
     "user": "Workspace owner",
     "platforms": ["Web"],
@@ -210,6 +230,11 @@
         "path": "tests/goals.test.js",
         "case": "revenue goals add months, compare pace and record one outcome",
         "runner": "node"
+      },
+      {
+        "path": "browser/insight.spec.js",
+        "case": "owner sets a goal and reads a briefing from the overview",
+        "runner": "separate"
       }
     ],
     "dimensions": ["integration", "persistence"],
@@ -222,7 +247,7 @@
     "id": "PRISM-BRIEF-001",
     "area": "BRIEF",
     "name": "Open an executive briefing",
-    "requirement_source": "README.md",
+    "requirement_source": "REPORTS.md",
     "criticality": "P1",
     "user": "Workspace owner",
     "platforms": ["Web"],
@@ -241,6 +266,11 @@
         "path": "tests/goals.test.js",
         "case": "briefings report goals for their own period and one source of fees",
         "runner": "node"
+      },
+      {
+        "path": "browser/reports.spec.js",
+        "case": "a briefing opens from Home, reads as a report and can be found again",
+        "runner": "separate"
       }
     ],
     "dimensions": ["integration"],
@@ -253,7 +283,7 @@
     "id": "PRISM-PUBLISH-001",
     "area": "PUBLISH",
     "name": "Prepare marketing content and confirm publishing",
-    "requirement_source": "README.md",
+    "requirement_source": "PUBLISHING.md",
     "criticality": "P1",
     "user": "Workspace owner",
     "platforms": ["Web"],
