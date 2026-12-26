@@ -25,13 +25,30 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run test:coverage
+      - shell: bash
+        run: |
+          set -o pipefail
+          npm run test:coverage | tee backend-results.log
+      - name: Check product journeys (node)
+        if: always() && runner.os == 'Linux'
+        working-directory: .
+        run: |
+          python3 scripts/check-functional-test.py
+          python3 scripts/check-functional.py --suite node --log backend-results.log
+      - name: Keep functional evidence (node)
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: functional-node
+          path: functional-report.json
+          if-no-files-found: error
       - run: npm run build
       - run: npm audit --audit-level=high
   browser:
@@ -41,6 +58,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -49,6 +67,17 @@ jobs:
       - run: npm run test:browser
         env:
           PRISM_MATRIX: "1"
+      - name: Check product journeys (ui)
+        if: always()
+        working-directory: .
+        run: python3 scripts/check-functional.py --suite ui --log test-results/ui-results.json
+      - name: Keep functional evidence (ui)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: functional-ui
+          path: functional-report.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
