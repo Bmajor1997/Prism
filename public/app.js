@@ -800,8 +800,6 @@ function bindRecords(root) {
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");
           f.inert = true;
-          // Every form is drawn again after a save, so a choice made in another one now would be lost.
-          $("content").inert = true;
           if (
             f.dataset.form === "provider-account" &&
             f.elements.namedItem("secret")
@@ -817,6 +815,8 @@ function bindRecords(root) {
             location.assign(url);
             return;
           }
+          // Every form is drawn again after a save, so a choice made in another one now would be lost.
+          $("content").inert = true;
           const saved = await api(f.dataset.form, data);
           if (f.dataset.form === "studio/create") selectProject(saved.id);
           if (!(await load()))

@@ -627,6 +627,19 @@ test("Google consent form submits only the selected service and clears the clien
   await expect(page.locator("body")).not.toContainText(
     "synthetic-google-secret",
   );
+  // Google's page never opens (204), as when the owner stops it. The other forms still work.
+  let opened = false;
+  await page.route("https://accounts.google.com/**", (r) => {
+    opened = true;
+    return r.fulfill({ status: 204 });
+  });
+  await page.route("**/api/google/start", (r) =>
+    r.fulfill({ json: { url: "https://accounts.google.com/consent" } }),
+  );
+  await secret.fill("synthetic-google-secret");
+  await form.getByRole("button").click();
+  await expect.poll(() => opened).toBe(true);
+  await expect(page.locator("#content")).toHaveJSProperty("inert", false);
 });
 
 test("Marketing Analytics separates mapped GA4 and Search Console totals", async ({
