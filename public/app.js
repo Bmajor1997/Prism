@@ -28,6 +28,8 @@ import { searchRecords, compareProducts } from "./discovery.js";
 let hosted = false;
 let token = "",
   state = { products: [], entries: [], campaigns: [] },
+  // Revenue, costs and profit for one month, from the profit statement.
+  summary = null,
   page = "Home";
 const $ = (id) => document.getElementById(id);
 import {
@@ -87,7 +89,14 @@ async function load(initial) {
     // It would be lost, and a record could be filed under another product.
     $("content").inert = true;
     $("status").textContent = "Loading workspace…";
-    state = initial ?? (await api("state"));
+    const month = $("month").value;
+    [state, summary] = await Promise.all([
+      initial ?? api("state"),
+      // Shown as unavailable when it fails, so the records still open.
+      api("performance?month=" + encodeURIComponent(month)).catch(() => null),
+    ]);
+    // A month requested before this load could hold figures from before a save.
+    fetching = null;
     $("status").classList.remove("message");
     $("account").hidden = true;
     $("login").hidden = true;
@@ -110,6 +119,42 @@ async function load(initial) {
     document.body.classList.remove("loading");
     $("content").removeAttribute("aria-busy");
     $("content").inert = false;
+  }
+}
+// The summary figures belong to one month, so another month is fetched when it is
+// first shown. A failure leaves them unavailable and says why. Only the figures
+// are redrawn, so a form being filled in or an open dialog stays as it is.
+let fetching;
+async function show_month(month) {
+  if (fetching?.month === month) return;
+  const request = { month };
+  fetching = request;
+  let next, failure;
+  try {
+    next = await api("performance?month=" + encodeURIComponent(month));
+  } catch (e) {
+    // Sales cover every month, so those already loaded still hold.
+    next = { month, rows: [], sales: summary?.sales ?? null, failed: true };
+    failure = e.message;
+  }
+  // Another month was chosen or the records were reloaded, so this is out of date.
+  if (fetching !== request) return;
+  fetching = null;
+  summary = next;
+  if (failure) {
+    $("status").classList.add("message");
+    $("status").textContent = failure;
+  }
+  render({ figures_only: true });
+}
+function swap_figures(html) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  for (const old of document.querySelectorAll("#content [data-figures]")) {
+    const next = fresh.content.querySelector(
+      `[data-figures="${CSS.escape(old.dataset.figures)}"]`,
+    );
+    if (next) old.innerHTML = next.innerHTML;
   }
 }
 $("logout").onclick = async () => {
@@ -816,9 +861,11 @@ function bindRecords(root) {
       }),
   );
 }
-function render() {
-  renderGeneration++;
-  held.clear();
+function render({ figures_only = false } = {}) {
+  if (!figures_only) {
+    renderGeneration++;
+    held.clear();
+  }
   const preferences = state.settings || {};
   document.body.classList.toggle("compact", preferences.compact === true);
   if (preferences.theme)
@@ -835,35 +882,38 @@ function render() {
     } catch {
       /* Storage may be disabled. */
     }
-  shell();
+  if (!figures_only) shell();
   const product = $("product").value,
     month = $("month").value;
   const rows = state.entries.filter((e) => !product || e.product === product);
-  const sum = (prefix, kind) =>
-    rows
-      .filter((e) => prefix && e.date.startsWith(prefix) && e.kind === kind)
-      .reduce((n, e) => n + e.cents, 0);
   const subscriptionProducts = (state.subscriptions?.products || []).filter(
     (s) => !product || s.product === product,
   );
   const payingObserved = subscriptionProducts.some((s) => s.paying !== null)
     ? subscriptionProducts.reduce((n, s) => n + (s.paying ?? 0), 0)
     : null;
-  const revenue = sum(month, "revenue"),
-    profit = revenue - sum(month, "expense");
-  const annual = rows.filter(
-    (e) =>
-      month && e.kind === "revenue" && e.date.startsWith(month.slice(0, 4)),
-  );
-  const monthly = annual.filter((e) => e.date.startsWith(month));
-  const prior = new Date(month + "-01T00:00:00Z");
-  prior.setUTCMonth(prior.getUTCMonth() - 1);
-  const previous = Number.isFinite(prior.getTime())
-    ? sum(prior.toISOString().slice(0, 7), "revenue")
-    : 0;
+  const measured = summary?.month === month;
+  const loading = !measured && $("login").hidden;
+  if (loading) void show_month(month);
+  const figures = (id) =>
+    (measured && summary.rows.find((r) => r.product === id)) || {
+      revenue: null,
+      previousRevenue: null,
+      annualRevenue: null,
+      costs: null,
+      profit: null,
+      margin: null,
+    };
+  const now = figures(product);
+  const amount = (cents) =>
+    loading ? "Loading…" : cents === null ? "Unavailable" : metricMoney(cents);
+  const known = (text) => !["Unavailable", "Loading…"].includes(text);
+  const origin =
+    { manual: "Manual records", provider: "RevenueCat" }[now.basis] ??
+    "Each product's selected source";
   const change =
-    previous > 0 && monthly.length
-      ? ((revenue - previous) * 100) / previous
+    now.previousRevenue > 0 && now.revenue !== null
+      ? ((now.revenue - now.previousRevenue) * 100) / now.previousRevenue
       : null;
   const products = `<section class="applications"><details><summary>＋ Add Product</summary><form data-form="products"><label>Application name<input name="name" required maxlength="80"></label><button>Add Application</button></form></details><h3>Your applications</h3><div class="products">${
     state.products
@@ -872,16 +922,15 @@ function render() {
         const count = subscriptionProducts.find(
           (s) => s.product === p.id,
         )?.paying;
-        const ledger = monthly.filter((e) => e.product === p.id);
-        const amount = ledger.reduce((n, r) => n + r.cents, 0);
-        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span title="Observed paying subscriptions">Subscriptions<b class="${count == null ? "na" : ""}">${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span title="Monthly recorded revenue">Revenue<b class="${ledger.length ? "" : "na"}">${ledger.length ? metricMoney(amount) : "Unavailable"}</b></span><small>View headquarters</small></button>`;
+        const sold = amount(figures(p.id).revenue);
+        return `<button data-product="${esc(p.id)}"><strong>${badge(p)}${esc(p.name)}</strong><span title="Observed paying subscriptions">Subscriptions<b class="${count == null ? "na" : ""}">${count?.toLocaleString("en-US") ?? "Unavailable"}</b></span><span title="Monthly recorded revenue" data-figures="sold:${esc(p.id)}">Revenue<b class="${known(sold) ? "" : "na"}">${sold}</b></span><small>View headquarters</small></button>`;
       })
       .join("") || "<p>No applications loaded.</p>"
   }</div></section>`;
   const entryForm = `<form data-form="entries"><label>Product<select name="product" required>${state.products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label><label>Type<select name="kind"><option>revenue</option><option>expense</option></select></label><label>Amount (USD)<input name="amount" type="number" min="0.01" step="0.01" required></label><label>Date<input name="date" type="date" required></label><button>Save record</button></form>`;
   let html = "";
   if (["Home", "Products", "Finance", "Intelligence"].includes(page)) {
-    html = `<div class="cards" data-view="Business analytics|Overview|Analytics|Subscriptions">${[
+    html = `<div class="cards" data-figures="cards" data-view="Business analytics|Overview|Analytics|Subscriptions">${[
       [
         "Paying subscriptions",
         payingObserved === null
@@ -891,33 +940,31 @@ function render() {
       ],
       [
         "Monthly revenue",
-        monthly.length ? metricMoney(revenue) : "Unavailable",
+        amount(now.revenue),
         change === null
-          ? "Manual records · USD"
-          : `<span class="${change < 0 ? "loss" : "gain"}">${change > 0 ? "+" : ""}${change.toFixed(1)}%</span> vs prior month · manual`,
+          ? origin + " · USD"
+          : `<span class="${change < 0 ? "loss" : "gain"}">${change > 0 ? "+" : ""}${change.toFixed(1)}%</span> vs prior month · gross`,
       ],
-      [
-        "Annual revenue",
-        annual.length
-          ? metricMoney(sum(month.slice(0, 4), "revenue"))
-          : "Unavailable",
-        "Calendar year · manual",
-      ],
+      ["Annual revenue", amount(now.annualRevenue), "Calendar year · gross"],
       [
         "Net profit",
-        rows.some((r) => month && r.date.startsWith(month))
-          ? metricMoney(profit)
-          : "Unavailable",
-        revenue
-          ? `<span class="${profit < 0 ? "loss" : "gain"}">${((profit / revenue) * 100).toFixed(1)}% margin</span> · pre-tax`
-          : "Monthly estimate · pre-tax",
+        amount(now.profit),
+        now.unresolved
+          ? "Choose a revenue source in Profitability"
+          : now.margin !== null
+            ? `<span class="${now.profit < 0 ? "loss" : "gain"}">${(now.margin * 100).toFixed(1)}% margin</span> · pre-tax`
+            : measured && !summary.failed
+              ? "Needs recorded revenue · pre-tax"
+              : "Pre-tax",
       ],
     ]
       .map(
         (a) =>
-          `<article class="card">${a[0]}<strong class="${a[1] === "Unavailable" ? "na" : a[1].startsWith("-") ? "loss" : ""}">${a[1]}</strong><small>${a[2]}</small></article>`,
+          `<article class="card">${a[0]}<strong class="${!known(a[1]) ? "na" : a[1].startsWith("-") ? "loss" : ""}">${a[1]}</strong><small>${a[2]}</small></article>`,
       )
-      .join("")}</div>${revenueChart(state.entries, product, month)}`;
+      .join(
+        "",
+      )}</div>${revenueChart(summary?.sales ?? null, product, month, amount(null))}`;
     if (page === "Intelligence" || page === "Products")
       html += activityPanels(state, product, month, page);
     if (page === "Home" || (page === "Products" && !product)) html += products;
@@ -1044,7 +1091,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       )
       .join("")}</section>`;
     if (page === "Finance")
-      html += `<section data-view="Financial reports" class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
+      html += `<section data-view="Financial reports" class="panel"><h3>Historical reconciliation and payouts</h3><p>Import canonical RevenueCat event JSON in batches of 1–50. Store statements remain separate from revenue. To correct a payout, remove it under Records &amp; imports and record it again.</p><form data-form="finance/import"><label>Product<select name="product">${options}</select></label><label>Historical events JSON<textarea name="events" required></textarea></label><button>Import history</button></form><form data-form="finance/reconcile"><label>Product<select name="product">${options}</select></label><label>Month<input name="month" type="month" required></label><label>Expected gross (USD cents)<input name="gross" type="number" min="0" step="1" required></label><label>Expected refunds (USD cents)<input name="refunds" type="number" min="0" step="1" required></label><label>Statement source<input name="source" required></label><button>Compare statement</button></form><form data-form="finance/payout"><label>Product<select name="product">${options}</select></label><label>Statement reference<input name="reference" required></label><label>Payout (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Fees (USD cents)<input name="fees" type="number" min="0" step="1" required></label><label>Payout date<input name="date" type="date" required></label><button>Record payout</button></form><button id="profit-report">Show profit and reconciliation</button><pre id="profit-output"></pre></section>`;
   }
   if (page === "Marketing") {
     const options = state.products
@@ -1147,8 +1194,11 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       .join("")}</section>`;
   }
   if (page === "Intelligence") {
-    const comparison = compareProducts(state.products, state.entries, month);
-    html += `<section class="panel"><h3>Product comparison</h3><p>Manual USD records for ${esc(month)}. All products are shown for comparison, independently of the global product filter. Missing records are unavailable. These totals exclude the separate RevenueCat ledger and taxes.</p><div class="table-scroll"><table><caption>Monthly manual financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Revenue</th><th scope="col">Expenses</th><th scope="col">Estimated profit</th></tr></thead><tbody>${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
+    const comparison = compareProducts(
+      state.products,
+      measured ? summary.rows : [],
+    );
+    html += `<section class="panel"><h3>Product comparison</h3><p>USD for ${esc(month)}, with the same figures as Profitability. All products are shown for comparison, independently of the global product filter. Profit needs recorded revenue and is before income tax.</p><div class="table-scroll"><table><caption>Monthly financial comparison</caption><thead><tr><th scope="col">Product</th><th scope="col">Gross revenue</th><th scope="col">Costs and fees</th><th scope="col">Operating profit</th></tr></thead><tbody data-figures="comparison">${comparison.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${r.revenue === null ? "Unavailable" : money(r.revenue)}</td><td>${r.expenses === null ? "Unavailable" : money(r.expenses)}</td><td>${r.profit === null ? "Unavailable" : money(r.profit)}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
   if (page === "Finance") {
     const options = state.products
@@ -1173,10 +1223,10 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       .filter((r) => !product || r.product === product)
       .map(
         (r) =>
-          `<article class="recurring-item"><h4>${esc(r.name)}</h4><p>${money(r.cents)} monthly · ${esc(r.category)}</p><form data-form="costs/post"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><label>Posting month<input name="month" type="month" value="${esc(month)}" required></label><button>Post monthly expense</button></form><form data-form="costs/schedule"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}">${r.next_month ? `<p>Automatic · next due ${esc(r.next_month)} UTC</p><input type="hidden" name="authorization" value="${esc(r.authorization)}"><input type="hidden" name="action" value="disable"><button>Stop automatic posting</button>` : `<details><summary>Automatic posting</summary><p>Starts next UTC month or the first active month, whichever is later. Missed months post on restart. No payment is sent.</p><input type="hidden" name="action" value="enable"><label><input type="checkbox" name="confirm" value="yes" required> Record ${money(r.cents)} monthly for ${esc(state.products.find((p) => p.id === r.product)?.name)} through ${esc(r.ends || "cancellation")}</label><button>Enable automatic posting</button></details>`}</form></article>`,
+          `<article class="recurring-item"><h4>${esc(r.name)}</h4><p>${money(r.cents)} monthly · ${esc(r.category)}</p><form data-form="costs/post"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><label>Posting month<input name="month" type="month" value="${esc(month)}" required></label><button>Post monthly expense</button></form><form data-form="costs/schedule"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}">${r.next_month ? `<p>Automatic · next due ${esc(r.next_month)} UTC</p><input type="hidden" name="authorization" value="${esc(r.authorization)}"><input type="hidden" name="action" value="disable"><button>Stop automatic posting</button>` : `<details><summary>Automatic posting</summary><p>Starts next UTC month or the first active month, whichever is later. Missed months post on restart. No payment is sent.</p><input type="hidden" name="action" value="enable"><label><input type="checkbox" name="confirm" value="yes" required> Record ${money(r.cents)} monthly for ${esc(state.products.find((p) => p.id === r.product)?.name)} through ${esc(r.ends || "cancellation")}</label><button>Enable automatic posting</button></details>`}</form><details><summary>Remove recurring expense</summary><form data-form="costs/recurring-remove"><input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="product" value="${esc(r.product)}"><p>Stops automatic posting. Months already posted stay in Records &amp; imports, where each can be removed.</p><label><input type="checkbox" name="confirm" value="remove" required> Permanently remove ${esc(r.name)}</label><button>Remove recurring expense</button></form></details></article>`,
       )
       .join("")}</section>`;
-    html += `<section data-view="Operating costs" class="panel"><h3>Operating costs</h3><p>Record actual usage invoices, not estimates. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form></section><section class="panel" data-view="Budgets"><h3>Warning budgets</h3><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form></section><section data-view="Operating costs|Budgets|Financial reports" class="panel"><h3>Cost report</h3><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
+    html += `<section data-view="Operating costs" class="panel"><h3>Operating costs</h3><p>Record actual usage invoices, not estimates. To correct one, remove it under Records &amp; imports and record it again. Do not also enter these costs as manual expenses. Prism costs are separate from product costs unless viewing all products.</p><form data-form="costs/usage"><label>Cost owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Supplier<input name="supplier" maxlength="200" required></label><label>Cost category<select name="category">${categories}</select></label><label>Recorded cost (USD cents)<input name="cents" type="number" min="0" step="1" required></label><label>Units (optional)<input name="units" type="number" min="0" step="1"></label><label>Invoice reference<input name="reference" maxlength="200" required></label><label>Cost date<input name="date" type="date" required></label><button>Record usage cost</button></form></section><section class="panel" data-view="Budgets"><h3>Warning budgets</h3><form data-form="costs/budget"><label>Budget owner<select name="product"><option value="">Prism itself</option>${options}</select></label><label>Budget month<input name="month" type="month" value="${esc(month)}" required></label><label>Warning budget (USD cents)<input name="cents" type="number" min="0" step="1" required></label><button>Save warning budget</button></form></section><section data-view="Operating costs|Budgets|Financial reports" class="panel"><h3>Cost report</h3><button id="cost-report">Show recorded costs</button><pre id="cost-output"></pre></section>`;
   }
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
     html += (state.development || [])
@@ -1307,11 +1357,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     );
   }
   if (page === "Products" && product) {
-    const expenses = rows.some(
-      (r) => r.date.startsWith(month) && r.kind === "expense",
-    )
-      ? metricMoney(sum(month, "expense"))
-      : "Unavailable";
+    const expenses = amount(now.costs);
     const hq = headquarters(state, product, expenses, scoped);
     html =
       hq.intro +
@@ -1320,7 +1366,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       panel(
         "Subscriptions",
         "Monthly expenses",
-        `<strong>${expenses}</strong><p>Recorded USD · Provider data is separate.</p><button data-finance>Open financial reports →</button>`,
+        `<strong data-figures="expenses">${expenses}</strong><p>Costs and fees in USD, without refunds and tax.</p><button data-finance>Open financial reports →</button>`,
       );
   }
   if (["Products", "Intelligence", "Integrations"].includes(page)) {
@@ -1403,11 +1449,13 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       scoped(state.creativeProjects).length + " saved",
     );
   }
-  $("content").innerHTML =
+  html =
     reportPanels(product, true) +
     html +
     reportPanels(product, false) +
     connections(state, page, product);
+  if (figures_only) return swap_figures(html);
+  $("content").innerHTML = html;
   bindStatement(api, month, product, money);
   if ($("refresh-directory")) $("refresh-directory").onclick = () => load();
   for (const table of $("content").querySelectorAll("table")) {
@@ -2001,7 +2049,8 @@ $("open-notifications").onclick = () => {
   $("notification-dialog").showModal();
 };
 
-function revenueChart(entries, product, month) {
+// Without entries the chart says what is missing instead of that nothing was sold.
+function revenueChart(entries, product, month, missing) {
   let report, error;
   try {
     let range = monthRange(month);
@@ -2011,7 +2060,11 @@ function revenueChart(entries, product, month) {
         end: month.slice(0, 4) + "-12-31",
       };
     if (chartRange === "custom") range = { start: chartStart, end: chartEnd };
-    report = revenueReport(entries, { product, ...range, grain: chartGrain });
+    report = revenueReport(entries ?? [], {
+      product,
+      ...range,
+      grain: chartGrain,
+    });
   } catch (e) {
     error = e.message;
   }
@@ -2035,7 +2088,7 @@ function revenueChart(entries, product, month) {
     )}</select></label><label class="custom">Chart start<input name="start" type="date" value="${esc(chartStart)}"></label><label class="custom">Chart end<input name="end" type="date" value="${esc(chartEnd)}"></label><button aria-label="Apply chart range">Apply</button></form></details>`;
   if (error)
     return `<section class="panel chart" data-view="Analytics|Business analytics|Overview"><h3>Revenue performance</h3>${controls}<p role="alert">${esc(error)}</p></section>`;
-  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total">${report.total === null ? "Manual USD · No data" : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody>${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
+  return `<section data-view="${page === "Products" ? "Analytics" : page === "Intelligence" ? "Business analytics" : "Overview"}" class="panel chart"><div class="chart-head"><h3>Revenue performance</h3>${controls}</div>${lineChart(report, money, entries ? undefined : missing)}<details class="chart-data"><summary>Chart data &amp; comparison</summary><div id="revenue-range-total" data-figures="range">${report.total === null ? (entries ? "No revenue recorded" : missing) : money(report.total) + " recorded"} · Previous ${esc(report.previousStart)} – ${esc(report.previousEnd)}: ${report.previousTotal === null ? "Unavailable" : money(report.previousTotal)} ${report.change === null ? "" : '<span class="' + (report.change < 0 ? "loss" : "gain") + '">' + money(report.change) + (report.percent === null ? "" : " (" + report.percent.toFixed(1) + "%)") + "</span>"}</div><p>${esc(report.coverage)} Chart filters only affect this chart.</p><div class="table-scroll"><table><caption>Revenue buckets for selected chart period</caption><thead><tr><th scope="col">Period (UTC)</th><th scope="col">Recorded revenue</th></tr></thead><tbody data-figures="buckets">${report.buckets.map((b) => `<tr><th scope="row">${esc(b.label)}</th><td>${b.cents === null ? "Unavailable" : money(b.cents)}</td></tr>`).join("")}</tbody></table></div></details></section>`;
 }
 
 function templateFields(t = {}) {

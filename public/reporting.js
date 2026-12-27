@@ -87,6 +87,6 @@ export function revenueReport(
         : null,
     buckets: [...buckets.values()],
     coverage:
-      "Manual recorded revenue only; missing buckets are unavailable, not zero. Previous period has the same number of days.",
+      "Revenue from each product's selected source, before refunds; missing buckets are unavailable, not zero. Previous period has the same number of days.",
   };
 }

@@ -1,3 +1,6 @@
+import { DatabaseSync } from "node:sqlite";
+import { migrate } from "../database.js";
+import { performance } from "../profit.js";
 // Test-only snapshots. No provider imports, database writes or production fixture switch.
 export function demo() {
   const products = ["Relish", "Votic", "Spectra"].map((name) => ({
@@ -120,4 +123,28 @@ export function workspace(theme = "dark") {
     },
   });
   return state;
+}
+
+// Serves a snapshot as the workspace. Its monthly figures come from the same
+// calculation the server uses, on the snapshot's own entries.
+export async function serve(page, current) {
+  await page.route("**/api/state", (r) => {
+    const state = current();
+    return r.fulfill(state ? { json: state } : { status: 401 });
+  });
+  await page.route("**/api/performance?*", (r) => {
+    const state = current();
+    if (!state) return r.fulfill({ status: 401 });
+    const db = new DatabaseSync(":memory:");
+    migrate(db);
+    for (const p of state.products)
+      db.prepare("INSERT INTO products VALUES(?,?)").run(p.id, p.name);
+    state.entries.forEach((e, i) =>
+      db
+        .prepare("INSERT INTO entries VALUES(?,?,?,?,?)")
+        .run("e" + i, e.product, e.kind, e.cents, e.date),
+    );
+    const month = new URL(r.request().url()).searchParams.get("month");
+    return r.fulfill({ json: performance(db, month) });
+  });
 }

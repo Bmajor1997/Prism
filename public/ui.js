@@ -45,7 +45,11 @@ export function badge(p) {
     : "";
   return `<b class="badge ${accent}" aria-hidden="true" data-initial="${esc(p.name.slice(0, 1).toUpperCase())}">${logo}</b>`;
 }
-export function lineChart({ buckets, total }, money) {
+export function lineChart(
+  { buckets, total },
+  money,
+  empty = "No recorded revenue in this period",
+) {
   const step = Math.max(1, ...buckets.map((b) => b.cents / 4));
   const scale = 10 ** Math.floor(Math.log10(step));
   const max =
@@ -111,7 +115,7 @@ export function lineChart({ buckets, total }, money) {
       path = "";
     }
   });
-  return `<svg class="plot" role="img" aria-label="Recorded revenue performance chart"><svg viewBox="0 0 730 240" preserveAspectRatio="none"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".37"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><g class="grid">${grid}</g>${lines}${points}</svg>${labels}${dates}${total === null ? '<text x="54%" y="48%" text-anchor="middle">No recorded revenue in this period</text>' : ""}</svg>`;
+  return `<svg class="plot" data-figures="plot" role="img" aria-label="Recorded revenue performance chart"><svg viewBox="0 0 730 240" preserveAspectRatio="none"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".37"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><g class="grid">${grid}</g>${lines}${points}</svg>${labels}${dates}${total === null ? `<text x="54%" y="48%" text-anchor="middle">${empty}</text>` : ""}</svg>`;
 }
 export function reportView(value) {
   if (value === null) return "Unavailable";

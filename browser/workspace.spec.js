@@ -368,7 +368,7 @@ test("global keyboard search navigates scoped records and comparison preserves u
     page.getByRole("heading", { name: "Product comparison" }),
   ).toBeVisible();
   const table = page.getByRole("table", {
-    name: "Monthly manual financial comparison",
+    name: "Monthly financial comparison",
   });
   await expect(table).toContainText("Unavailable");
   await page.getByRole("button", { name: "Search Prism" }).click();
@@ -856,4 +856,187 @@ test("Studio reorders storyboard scenes persistently", async ({ page }) => {
   await expect(
     project.locator(".story-scene").first().locator("strong"),
   ).toHaveText("Outro scene");
+});
+
+test("a wrong cost is removed and entered again, and the cards follow Profitability", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  const month = "2031-03";
+  const send = async (path, data) => {
+    const response = await page.request.post("/api/" + path, {
+      data,
+      headers: { origin: new URL(page.url()).origin },
+    });
+    expect(response.ok(), path).toBeTruthy();
+  };
+  const product = await page
+    .locator("#product option")
+    .nth(1)
+    .getAttribute("value");
+  await send("action/record-add", {
+    product,
+    type: "revenue:subscription",
+    amount: "100",
+    currency: "USD",
+    date: month + "-05",
+  });
+  const invoice = (cents) => ({
+    product,
+    category: "hosting",
+    supplier: "Browser host",
+    cents,
+    units: null,
+    reference: "Wrong invoice",
+    date: month + "-06",
+  });
+  await send("costs/usage", invoice(4000));
+  await page.reload();
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  await page.locator("#month").evaluate((input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event("change"));
+  }, month);
+  await page.selectOption("#product", product);
+  const profit = page
+    .locator(".card")
+    .filter({ hasText: "Net profit" })
+    .locator("strong");
+  await expect(profit).toHaveText("$60");
+  await page.getByRole("button", { name: "Finance", exact: true }).click();
+  await tab(page, "Records & imports");
+  const row = page.getByRole("row").filter({ hasText: "Wrong invoice" });
+  await page.getByRole("heading", { name: "Usage costs this month" }).click();
+  await page.screenshot({
+    path: info.outputPath("records.png"),
+    fullPage: true,
+  });
+  await row.getByRole("button", { name: "Remove" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Browser host · Wrong invoice · $40");
+  await dialog.getByRole("checkbox").check();
+  await page.screenshot({ path: info.outputPath("confirm.png") });
+  await dialog.getByRole("button", { name: "Remove cost" }).click();
+  await expect(row).toHaveCount(0);
+  await page.locator('aside [data-page="Home"]').click();
+  await expect(profit).toHaveText("$100");
+  await send("costs/usage", invoice(400));
+});
+
+test("figures that arrive late leave a form being filled in alone", async ({
+  page,
+}) => {
+  await page.goto("/");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  expect(
+    (await page.request.get("/api/performance?month=2026-99")).ok(),
+  ).toBeFalsy();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/performance?month=2032-04", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const choose_month = () =>
+    page.locator("#month").evaluate((input) => {
+      input.value = "2032-04";
+      input.dispatchEvent(new Event("change"));
+    });
+  await choose_month();
+  const revenue = page
+    .locator(".card")
+    .filter({ hasText: "Monthly revenue" })
+    .locator("strong");
+  await expect(revenue).toHaveText("Loading…");
+  await page.locator(".applications summary").click();
+  await page.getByLabel("Application name").fill("Half typed");
+  release();
+  await expect(revenue).toHaveText("Unavailable");
+  await expect(page.getByLabel("Application name")).toHaveValue("Half typed");
+});
+
+test("figures that cannot be loaded are never shown as no revenue", async ({
+  page,
+}) => {
+  await page.goto("/#page=Finance&section=Revenue&month=2034-03");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  const form = page.locator('[data-form="entries"]');
+  await form.getByLabel("Amount (USD)").fill("70");
+  await form.getByLabel("Date").fill("2034-03-05");
+  await form.getByRole("button", { name: "Save record" }).click();
+  await expect(page.locator("#status")).toContainText("Changes saved");
+  await page.route("**/api/performance?*", (route) =>
+    route.fulfill({ status: 500, json: { error: "Figures unavailable" } }),
+  );
+  const range = page.locator("#revenue-range-total");
+  const plot = page.locator(".plot");
+  // Sales already loaded still answer for a month whose own figures fail.
+  await page.locator('aside [data-page="Home"]').click();
+  await page.locator("#month").evaluate((input) => {
+    input.value = "2034-04";
+    input.dispatchEvent(new Event("change"));
+  });
+  await expect(page.locator("#status")).toContainText("Unable to save or load");
+  await expect(range).toContainText("Previous 2034-03");
+  await expect(range).toContainText("$70");
+  const profit = page.locator(".card").filter({ hasText: "Net profit" });
+  await expect(profit).toContainText("Unavailable");
+  await expect(profit).not.toContainText("Needs recorded revenue");
+  // Nothing was loaded at all, so nothing is claimed.
+  await page.reload();
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Unable to save or load");
+  await expect(range).toContainText("Unavailable · Previous");
+  await expect(plot).toContainText("Unavailable");
+  await expect(plot).not.toContainText("No recorded revenue");
+});
+
+test("figures requested before a save never replace the saved ones", async ({
+  page,
+}) => {
+  await page.goto("/#page=Finance&section=Revenue&month=2033-06");
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  await page.getByRole("button", { name: "Unlock workspace" }).click();
+  await expect(page.locator("#status")).toContainText("Local records loaded");
+  let release, answered;
+  const held = new Promise((resolve) => (release = resolve));
+  const older = new Promise((resolve) => (answered = resolve));
+  let requests = 0;
+  await page.route("**/api/performance?month=2033-07", async (route) => {
+    if (++requests > 1) return route.continue();
+    // Read before the save, delivered after it.
+    const response = await route.fetch();
+    answered();
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.locator("#month").evaluate((input) => {
+    input.value = "2033-07";
+    input.dispatchEvent(new Event("change"));
+  });
+  await older;
+  const form = page.locator('[data-form="entries"]');
+  await form.getByLabel("Amount (USD)").fill("40");
+  await form.getByLabel("Date").fill("2033-07-05");
+  await form.getByRole("button", { name: "Save record" }).click();
+  await expect(page.locator("#status")).toContainText("Changes saved");
+  const revenue = page
+    .locator(".card")
+    .filter({ hasText: "Monthly revenue" })
+    .locator("strong");
+  await expect(revenue).toHaveText("$40");
+  const late = page.waitForResponse("**/api/performance?month=2033-07");
+  release();
+  await (await late).finished();
+  // Let the page act on the late answer before checking that nothing changed.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 250)));
+  await expect(revenue).toHaveText("$40");
 });
