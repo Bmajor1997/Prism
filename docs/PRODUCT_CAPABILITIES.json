@@ -642,6 +642,12 @@
         "case": "online rotation verifies committed WAL data, rejects overlap and retains earlier archives",
         "runner": "node",
         "criteria": ["PRISM-BACKUP-001-A3"]
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "an encrypted backup brings back the records it was made from, and a damaged one is refused",
+        "runner": "separate",
+        "criteria": ["PRISM-BACKUP-001-A1", "PRISM-BACKUP-001-A2"]
       }
     ],
     "dimensions": ["persistence", "recovery"],

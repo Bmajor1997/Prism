@@ -26,7 +26,8 @@ export async function start_hosted(clock) {
         (text) => text.trim().split("\n"),
         () => [],
       ),
-    async start(now = clock) {
+    /** Starts on its own folder, or on another one such as a restored backup. */
+    async start(now = clock, data = folder) {
       child = spawn(process.execPath, ["server.js"], {
         env: {
           ...process.env,
@@ -39,7 +40,7 @@ export async function start_hosted(clock) {
           PRISM_VAULT_KEY: "ab".repeat(32),
           PRISM_REGISTRATION_KEY: invite,
           PRISM_SOCIAL_PUBLISHING: "enabled",
-          PRISM_DATA_DIR: folder,
+          PRISM_DATA_DIR: data,
           PORT: String(port),
         },
         stdio: ["ignore", "ignore", "inherit"],

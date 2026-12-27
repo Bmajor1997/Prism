@@ -2,6 +2,17 @@
 // Prism of its own with real SQLite databases. Every journey also meets a
 // refusal or an interruption, and a restart. Providers are stand-ins, so these
 // tests say nothing about live provider availability.
+import { execFileSync } from "node:child_process";
+import {
+  cp,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test, expect } from "@playwright/test";
 import {
   account,
@@ -646,4 +657,61 @@ test("a video is published once, only after approval and only for its own produc
   }).toPass();
   expect(await uploads()).toBe(1);
   await expect(publish).toHaveCount(0);
+});
+
+test("an encrypted backup brings back the records it was made from, and a damaged one is refused", async ({
+  browser,
+}) => {
+  const folder = await mkdtemp(join(tmpdir(), "prism-backups-"));
+  const at = (name) => join(folder, name);
+  const backup = (command, source, target) =>
+    execFileSync(
+      process.execPath,
+      ["scripts/backup.js", command, source, target, "--server-stopped"],
+      {
+        env: { ...process.env, PRISM_BACKUP_KEY: "cd".repeat(32) },
+        stdio: "pipe",
+      },
+    );
+  const page = await prism.visitor(browser);
+  const gross = async (amount) => {
+    await open_section(page, "page=Finance&section=Revenue");
+    await expect(page.locator("#content")).toContainText(amount);
+  };
+  try {
+    await open_business(page, "a@example.com");
+    await add_application(page, "Alpha");
+    await record(page, "Alpha", "revenue", "512.34", "2026-11-05");
+    await prism.stop();
+    backup("encrypt", prism.folder, at("archive"));
+    // One changed byte is enough to refuse the whole backup.
+    await cp(at("archive"), at("damaged"), { recursive: true });
+    const inside = await readdir(at("damaged"), {
+      recursive: true,
+      withFileTypes: true,
+    });
+    const file = inside.find((entry) => entry.isFile());
+    const place = join(file.parentPath, file.name);
+    const bytes = await readFile(place);
+    bytes[bytes.length >> 1] ^= 1;
+    await writeFile(place, bytes);
+    expect(() => backup("decrypt", at("damaged"), at("refused"))).toThrow();
+
+    await prism.start();
+    await page.reload();
+    await record(page, "Alpha", "revenue", "76.54", "2026-11-06");
+    await gross("76.54");
+    await prism.stop();
+    backup("decrypt", at("archive"), at("restored"));
+    await prism.start(clock, at("restored"));
+    await page.reload();
+    await gross("512.34");
+    await expect(page.locator("#content")).not.toContainText("76.54");
+    // The restored books go on as before.
+    await record(page, "Alpha", "revenue", "10.01", "2026-11-07");
+    await gross("10.01");
+  } finally {
+    await prism.stop();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
