@@ -637,6 +637,16 @@ test("a video is published once, only after approval and only for its own produc
   await expect.poll(uploads).toBe(1);
   await prism.stop();
   await prism.start("2026-11-20T10:10:00Z");
+  // A restart may have cut the upload off. Prism finishes it, then asks the platform again a minute later.
+  await expect(async () => {
+    await page.reload();
+    await expect(queue).toContainText(/Processing|Published/, {
+      timeout: 1000,
+    });
+    await expect(queue).not.toContainText("Uploading");
+  }).toPass();
+  await prism.stop();
+  await prism.start("2026-11-20T10:20:00Z");
   await expect(async () => {
     await page.reload();
     await queue.getByRole("button", { name: "History" }).click();
