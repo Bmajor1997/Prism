@@ -396,13 +396,16 @@ export async function discover(root, config, capabilities = []) {
       if (value) visit(value, node, parents);
     });
 
-  // Requests and the endpoints that answer them
+  // Requests and the endpoints that answer them. Links in emails and calls from other services have their own.
+  const PUBLIC = new RegExp(
+    `^(?:[A-Z]+ )?(/(?:${["api", ...(config.public ?? [])].join("|")})/[\\w./-]+)$`,
+  );
   const endpoints = new Set();
   const asked = new Map();
   const mentioned_names = new Set();
   for (const path of code(config.endpoints))
     strings(path, ({ text, whole }, node, parents) => {
-      const match = /^(?:[A-Z]+ )?(\/api\/[\w./-]+)$/.exec(text);
+      const match = PUBLIC.exec(text);
       if (match && whole && routes(node, parents)) endpoints.add(match[1]);
     });
   const ask = (text, whole, path, node) => {
@@ -453,7 +456,13 @@ export async function discover(root, config, capabilities = []) {
         (name.endsWith("/") && a.startsWith(name)) ||
         (!whole && name.startsWith(a)),
     );
-    if (asked.size && !used && !mentioned_names.has(name))
+    // Someone else opens a public address, so the app itself never does.
+    if (
+      asked.size &&
+      name.startsWith("/api/") &&
+      !used &&
+      !mentioned_names.has(name)
+    )
       candidates.push({ rule: "endpoint the app never asks", text: name });
   }
 

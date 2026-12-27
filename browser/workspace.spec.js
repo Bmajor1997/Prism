@@ -8,6 +8,15 @@ import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+const WORKSPACES = [
+  "Home",
+  "Intelligence",
+  "Products",
+  "Finance",
+  "Marketing",
+  "Marketing Studio",
+  "Integrations",
+];
 let reusableCookies = [];
 test.beforeEach(async ({ context }) => {
   if (reusableCookies.length) await context.addCookies(reusableCookies);
@@ -212,24 +221,44 @@ test("unlock, create application and campaign, scope products and record financi
 test("desktop and mobile have no serious accessibility violations or horizontal overflow", async ({
   page,
 }) => {
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/");
-    const results = await new AxeBuilder({ page }).analyze();
+  page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  const check = async (name) => {
+    const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
-      results.violations.filter((v) =>
-        ["critical", "serious"].includes(v.impact),
-      ),
+      violations
+        .filter((v) => ["critical", "serious"].includes(v.impact))
+        .map((v) => [name, v.id, v.nodes[0].target]),
     ).toEqual([]);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
-    ).toBeTruthy();
+      name,
+    ).toBe(true);
+  };
+  test.setTimeout(120000);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await check(`Locked ${width}`);
     await page.screenshot({
       path: `test-results/prism-${width}.png`,
       fullPage: true,
     });
+    // The locked page hides every workspace, so each one is opened too.
+    await page.getByRole("button", { name: "Unlock workspace" }).click();
+    await expect(page.locator("#status")).toContainText("Local records loaded");
+    for (const name of WORKSPACES) {
+      await page.evaluate(
+        (h) => (location.hash = h),
+        `page=${name.split(" ").at(-1)}`,
+      );
+      // Home greets the person instead of naming itself.
+      await expect(page.locator("#title")).toHaveText(
+        name === "Home" ? /^Good / : name,
+      );
+      await check(`${name} ${width}`);
+    }
   }
 });
 

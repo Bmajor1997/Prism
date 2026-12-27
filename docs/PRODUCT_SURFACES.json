@@ -2,6 +2,7 @@
   "read": {
     "parser": ["."],
     "endpoints": ["server.js"],
+    "public": ["email", "webhooks"],
     "requests": {
       "files": ["public"],
       "call": "api"
@@ -114,6 +115,7 @@
       "class": "established critical capability",
       "capability": "PRISM-SALES-001",
       "surfaces": [
+        "endpoint:/webhooks/revenuecat/",
         "endpoint:/api/financials",
         "endpoint:/api/integrations/revenuecat",
         "endpoint:/api/report",
@@ -300,6 +302,8 @@
         "action:email-hook",
         "action:email-sender",
         "action:email-stop",
+        "endpoint:/email/unsubscribe/",
+        "endpoint:/webhooks/resend/",
         "endpoint:/api/audience/draft",
         "endpoint:/api/audience/edit",
         "endpoint:/api/audience/template",

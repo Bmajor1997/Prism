@@ -689,6 +689,12 @@
         "text": "An email is reviewed in steps, and refused while its setup is not finished",
         "covers": ["screen"],
         "method": "journey"
+      },
+      {
+        "id": "PRISM-EMAIL-001-A5",
+        "text": "The link in an email unsubscribes the person, and a permanent bounce or a complaint stops later email",
+        "covers": ["server", "access"],
+        "method": "contract"
       }
     ],
     "implementation": ["email.js", "email-views.js", "audience.js"],
@@ -716,6 +722,18 @@
         "case": "an email is reviewed in steps and refused while setup is open",
         "runner": "separate",
         "criteria": ["PRISM-EMAIL-001-A4"]
+      },
+      {
+        "path": "tests/email.test.js",
+        "case": "the public unsubscribe route needs a signature and a submitted form",
+        "runner": "node",
+        "criteria": ["PRISM-EMAIL-001-A5"]
+      },
+      {
+        "path": "tests/email.test.js",
+        "case": "signed events suppress bounces and complaints and ignore forgeries",
+        "runner": "node",
+        "criteria": ["PRISM-EMAIL-001-A5"]
       }
     ],
     "dimensions": ["contract", "controls", "persistence"],
