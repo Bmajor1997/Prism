@@ -160,14 +160,23 @@
     ],
     "implementation": ["browser/journeys.spec.js"],
     "verification": [
+      "journey:PRISM-ACCESS-001",
       "capability:PRISM-ACCESS-001",
+      "journey:PRISM-PRODUCT-001",
       "capability:PRISM-PRODUCT-001",
+      "journey:PRISM-SALES-001",
       "capability:PRISM-SALES-001",
+      "journey:PRISM-PROFIT-001",
       "capability:PRISM-PROFIT-001",
+      "journey:PRISM-SUBS-001",
       "capability:PRISM-SUBS-001",
+      "journey:PRISM-SYNC-001",
       "capability:PRISM-SYNC-001",
+      "journey:PRISM-GOALS-001",
       "capability:PRISM-GOALS-001",
+      "journey:PRISM-BRIEF-001",
       "capability:PRISM-BRIEF-001",
+      "journey:PRISM-PUBLISH-001",
       "capability:PRISM-PUBLISH-001"
     ],
     "remaining": ""
@@ -376,6 +385,7 @@
       "control:test_a_trusted_report_is_found_and_used",
       "control:test_a_report_from_an_untrusted_run_is_refused",
       "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_an_older_trusted_report_is_found_behind_many_newer_runs",
       "control:test_without_a_report_the_first_run_starts_safely",
       "control:test_a_github_failure_is_not_a_missing_report"
     ],
@@ -709,8 +719,14 @@
     "done_when": "Review readiness accepts only an independent review of the exact commit",
     "evidence": "Review readiness on the merged change",
     "capabilities": [],
-    "implementation": [".github/workflows/review-readiness.yml"],
-    "verification": ["job:security"],
+    "implementation": [
+      ".github/workflows/review-readiness.yml",
+      "scripts/check_evidence.py"
+    ],
+    "verification": [
+      "event:review",
+      "control:test_only_an_accepted_review_proves_a_review"
+    ],
     "remaining": ""
   },
   {
