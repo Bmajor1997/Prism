@@ -61,14 +61,14 @@ KNOWN = [dict(rule="action no form names", text="note-remove", reason="Another p
          dict(rule="endpoint the app never asks", text="/api/action/", reason="Forms reach it through their action name.")]
 
 
-def look(changes=None, surfaces=SURFACES, reviewed=KNOWN, groups=None):
+def look(changes=None, surfaces=SURFACES, reviewed=KNOWN, groups=None, read=READ):
     """What the script finds in the small product after the changes. None as a text removes a file."""
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         files = dict(FILES, **(changes or {}))
         files["docs/PRODUCT_CAPABILITIES.json"] = json.dumps(CAPS)
         files["docs/PRODUCT_SURFACES.json"] = json.dumps(dict(
-            read=READ, groups=groups or [{"class": "established critical capability", "capability": "X-NOTE-001", "surfaces": list(surfaces)}],
+            read=read, groups=groups or [{"class": "established critical capability", "capability": "X-NOTE-001", "surfaces": list(surfaces)}],
             reviewed=list(reviewed)))
         for name, text in files.items():
             if text is not None:
@@ -134,6 +134,15 @@ class Controls(unittest.TestCase):
     def test_a_new_surface_asks_for_a_place_without_stopping_anything(self):
         found = look(after("server.js", '"/api/save": save', '"/api/save": save, "/api/new": add'))
         self.assertEqual((found["unlisted"], found["broken"], found["code"]), (["endpoint:/api/new"], [], 0))
+
+    def test_a_public_address_is_a_surface_and_no_other_page_is(self):
+        change = after("server.js", 'if (req.method === "POST" && url.pathname === "/api/upload") store(req);',
+                       'if (url.pathname === "/api/upload") store(req);\nif (url.pathname.startsWith("/links/stop/")) stop(req);\nif (url.pathname === "/about") about(res);')
+        self.assertEqual(look(change)["unlisted"], [])
+        found = look(change, read=dict(READ, public=["links"]))
+        self.assertEqual((found["unlisted"], found["broken"], hints(found)), (["endpoint:/links/stop/"], [], hints(look())))
+        gone = look(surfaces=[*SURFACES, "endpoint:/links/stop/"], read=dict(READ, public=["links"]))
+        self.assertIn("endpoint:/links/stop/", str(gone["broken"]))
 
     def test_unfinished_code_is_found_by_its_structure(self):
         page = "app/index.jsx"
