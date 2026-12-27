@@ -126,7 +126,8 @@ def combine(files):
         for name, count in counts.items():
             totals[name] += count
         open_gaps = [g["id"] for g in waiting if g["capability"] == key]
-        journeys[key] = dict(row, tests=tests, counts=counts, open_gaps=open_gaps)
+        passed = [t["case"] for t in tests if t["result"] == "passed"]
+        journeys[key] = dict(row, tests=tests, passed=passed, counts=counts, open_gaps=open_gaps)
         rows.append(f"| {key} {row['name']} | {counts['passed']} | {counts['failed']} | {counts['not run']} "
                     f"| {', '.join(open_gaps) or 'none'} |")
     severe = {level: sum(g["severity"] == level for g in waiting) for level in ("P0", "P1")}

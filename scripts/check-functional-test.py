@@ -59,7 +59,7 @@ class FunctionalEvidence(unittest.TestCase):
             gaps = [dict(id="G1", capability="X-A-001", status="open", severity="P1", classification="confirmed defect"),
                     dict(id="G2", capability="X-A-001", status="resolved", severity="P0", classification="confirmed defect")]
             data = dict(repository="X", suite=suite, sha="1", date="d", comparison="0", gaps=gaps, executed=True,
-                        journeys={"X-A-001": dict(name="Do it", tests=tests)}, **changes)
+                        journeys={"X-A-001": dict(name="Do it", tests=tests, passed=[t["case"] for t in tests if t["result"] == "passed"])}, **changes)
             path = Path(folder, suite + data["sha"])
             path.write_text(json.dumps(data))
             return path
@@ -70,6 +70,9 @@ class FunctionalEvidence(unittest.TestCase):
             self.assertEqual(combined["totals"], {"passed":1, "failed":1, "not run":1})
             self.assertEqual((combined["complete"], combined["defects"]), (0, {"P0":0, "P1":1}))
             self.assertIn("| X-A-001 Do it | 1 | 1 | 1 | G1 |", summary)
+            # The list of passed checks covers every suite, whichever report comes first.
+            for order in ([node, ui], [ui, node]):
+                self.assertEqual(audit["combine"](order)[0]["journeys"]["X-A-001"]["passed"], ["a"])
             # A suite whose job stopped before it began has no results, whatever its report says of each check.
             ui.write_text(json.dumps(dict(json.loads(ui.read_text()), executed=False)))
             self.assertEqual(audit["combine"]([node, ui])[0]["totals"], {"passed":1, "failed":0, "not run":2})
