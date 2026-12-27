@@ -259,6 +259,12 @@
         "criteria": ["PRISM-PROFIT-001-A1"]
       },
       {
+        "path": "tests/profit.test.js",
+        "case": "a shared cost is split between products and still counts once",
+        "runner": "node",
+        "criteria": ["PRISM-PROFIT-001-A1"]
+      },
+      {
         "path": "tests/reporting.test.js",
         "case": "revenue ranges handle leap years and preserve unavailable buckets with scoped comparisons",
         "runner": "node",
@@ -580,6 +586,135 @@
     "dimensions": ["controls", "contract", "persistence", "recovery"],
     "status": "implemented, runtime unverified",
     "limitations": "YouTube is a stand-in in the journey. Live publishing and its approval need an owner account.",
+    "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
+    "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
+  },
+  {
+    "id": "PRISM-BACKUP-001",
+    "area": "BACKUP",
+    "name": "Back up and restore every workspace",
+    "requirement_source": "README.md",
+    "criticality": "P0",
+    "user": "Workspace owner",
+    "platforms": ["Linux"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      {
+        "id": "PRISM-BACKUP-001-A1",
+        "text": "A restored workspace keeps its financial records and can read its stored credentials",
+        "covers": ["storage", "recovery"],
+        "method": "contract"
+      },
+      {
+        "id": "PRISM-BACKUP-001-A2",
+        "text": "An encrypted backup that is incomplete or damaged is refused",
+        "covers": ["storage", "recovery"],
+        "method": "contract"
+      },
+      {
+        "id": "PRISM-BACKUP-001-A3",
+        "text": "A backup taken while Prism runs holds the latest saved records, and earlier backups stay",
+        "covers": ["storage"],
+        "method": "contract"
+      }
+    ],
+    "implementation": [
+      "scripts/backup.js",
+      "backup.js",
+      "encrypted-backup.js",
+      "online-backup.js"
+    ],
+    "verification": [
+      {
+        "path": "tests/operations.test.js",
+        "case": "restored databases retain financial data and decrypt credentials; corrupted backups fail",
+        "runner": "node",
+        "criteria": ["PRISM-BACKUP-001-A1"]
+      },
+      {
+        "path": "tests/encrypted-backup.test.js",
+        "case": "isolated encrypted backup restores tenant amounts and vault values and rejects incomplete or damaged archives",
+        "runner": "node",
+        "criteria": ["PRISM-BACKUP-001-A2"]
+      },
+      {
+        "path": "tests/online-backup.test.js",
+        "case": "online rotation verifies committed WAL data, rejects overlap and retains earlier archives",
+        "runner": "node",
+        "criteria": ["PRISM-BACKUP-001-A3"]
+      }
+    ],
+    "dimensions": ["persistence", "recovery"],
+    "status": "implemented, runtime unverified",
+    "limitations": "Checked with real files in temporary folders. The owner's own backup location and schedule are not checked.",
+    "recovery": "Restore into a new folder and compare the records before relying on a backup.",
+    "accessibility": "Used from the command line. No screen is involved."
+  },
+  {
+    "id": "PRISM-EMAIL-001",
+    "area": "EMAIL",
+    "name": "Send approved email only to people who agreed",
+    "requirement_source": "EMAIL.md",
+    "criticality": "P1",
+    "user": "Workspace owner",
+    "platforms": ["Web"],
+    "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
+    "acceptance": [
+      {
+        "id": "PRISM-EMAIL-001-A1",
+        "text": "Nothing is sent until the server, the sender, the person's consent and an approval all allow it",
+        "covers": ["server", "access"],
+        "method": "contract"
+      },
+      {
+        "id": "PRISM-EMAIL-001-A2",
+        "text": "Consent that is withdrawn stops delivery, also after approval",
+        "covers": ["server"],
+        "method": "contract"
+      },
+      {
+        "id": "PRISM-EMAIL-001-A3",
+        "text": "Trying again never sends a message twice",
+        "covers": ["server", "recovery"],
+        "method": "contract"
+      },
+      {
+        "id": "PRISM-EMAIL-001-A4",
+        "text": "An email is reviewed in steps, and refused while its setup is not finished",
+        "covers": ["screen"],
+        "method": "journey"
+      }
+    ],
+    "implementation": ["email.js", "email-views.js", "audience.js"],
+    "verification": [
+      {
+        "path": "tests/email.test.js",
+        "case": "nothing is sent until the server, sender, consent and approval all allow it",
+        "runner": "node",
+        "criteria": ["PRISM-EMAIL-001-A1"]
+      },
+      {
+        "path": "tests/email.test.js",
+        "case": "consent withdrawn or a sender changed after approval stops delivery",
+        "runner": "node",
+        "criteria": ["PRISM-EMAIL-001-A2"]
+      },
+      {
+        "path": "tests/email.test.js",
+        "case": "retries reuse one key and stop when the provider would forget it",
+        "runner": "node",
+        "criteria": ["PRISM-EMAIL-001-A3"]
+      },
+      {
+        "path": "browser/reports.spec.js",
+        "case": "an email is reviewed in steps and refused while setup is open",
+        "runner": "separate",
+        "criteria": ["PRISM-EMAIL-001-A4"]
+      }
+    ],
+    "dimensions": ["contract", "controls", "persistence"],
+    "status": "implemented, runtime unverified",
+    "limitations": "The mail service is a stand-in. Real delivery needs the owner's account and approval.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   }

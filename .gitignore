@@ -10,3 +10,8 @@ coverage/
 .mutation-tmp/
 mutation/reports/
 __pycache__/
+
+# Reports of the functional checks
+functional-report.json
+functional-surfaces.json
+/controls.json
