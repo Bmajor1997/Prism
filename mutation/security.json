@@ -1,7 +1,7 @@
 {
   "testRunner": "command",
   "commandRunner": {
-    "command": "node --test --test-isolation=none tests/review-regressions.test.js tests/hosted.test.js tests/operations.test.js"
+    "command": "node --test --test-isolation=none tests/review-regressions.test.js tests/hosted.test.js tests/operations.test.js tests/security.test.js"
   },
   "mutate": ["security.js"],
   "ignorePatterns": ["/screens", "/browser"],

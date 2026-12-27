@@ -72,6 +72,15 @@ export async function start_hosted(clock) {
     async visitor(browser, options = {}) {
       const context = await browser.newContext({ baseURL: origin, ...options });
       await context.clock.install({ time: clock });
+      // Playwright cannot read an uploaded file in WebKit, so it would forward an empty one. It can read bytes.
+      if (browser.browserType().name() === "webkit")
+        await context.addInitScript(() => {
+          const { send } = XMLHttpRequest.prototype;
+          XMLHttpRequest.prototype.send = function (body) {
+            if (!(body instanceof File)) return send.call(this, body);
+            body.arrayBuffer().then((bytes) => send.call(this, bytes));
+          };
+        });
       await context.route(origin + "/**", async (route) => {
         const url = new URL(route.request().url());
         const response = await route

@@ -2,12 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { seal, unseal } from "../security.js";
 import { migrate } from "../database.js";
 import { ingest, report } from "../revenuecat.js";
+/** A port nothing uses. The mutation checks run copies of this file at the same time. */
+async function free_port() {
+  const server = createServer();
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  return port;
+}
 test("vault binds ciphertext to context and rejects altered keys", () => {
   const key = "ab".repeat(32);
   const sealed = seal("private", key, "tenant-a");
@@ -52,6 +61,7 @@ test("RevenueCat ledger deduplicates events and transactions, separates refunds 
 test("hosted accounts isolate every business database, revoke sessions on recovery and authenticate webhooks", async () => {
   const dir = await mkdtemp(join(tmpdir(), "prism-hosted-"));
   const key = "ab".repeat(32);
+  const port = await free_port();
   const child = spawn(process.execPath, ["tests/server-child.js"], {
     env: {
       ...process.env,
@@ -60,7 +70,7 @@ test("hosted accounts isolate every business database, revoke sessions on recove
       PRISM_VAULT_KEY: key,
       PRISM_REGISTRATION_KEY: "test-registration-invite",
       PRISM_DATA_DIR: dir,
-      PORT: "14313",
+      PORT: String(port),
     },
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
@@ -77,7 +87,7 @@ test("hosted accounts isolate every business database, revoke sessions on recove
       });
     });
     const request = (path, body, cookie, extra = {}) =>
-      fetch("http://127.0.0.1:14313" + path, {
+      fetch(`http://127.0.0.1:${port}` + path, {
         method: body ? "POST" : "GET",
         headers: {
           Origin: "https://prism.example",
