@@ -151,7 +151,11 @@
     "correction": "Manual evidence with the owner's accounts. CI holds no live credentials.",
     "status": "open",
     "issue": null,
-    "resolution": null
+    "resolution": null,
+    "unavailable": "The owner's Google, YouTube and RevenueCat sign-ins.",
+    "tried": "Every service has recorded and stand-in answers, including refusals, limits and delays. They can't show that a live account still answers this way.",
+    "owner_action": "Connect each service, refresh it, and compare one month's figures with the service's own page.",
+    "cost": "None"
   },
   {
     "id": "EVIDENCE-PRISM-ACCESS-002",
@@ -159,12 +163,16 @@
     "classification": "verification blocker",
     "severity": null,
     "evidence": "browser/journeys.spec.js",
-    "journey": "Use Prism with a screen reader and in Safari and Firefox",
-    "impact": "The journeys run in Chromium without a screen reader",
+    "journey": "Use Prism with a screen reader",
+    "impact": "The journeys run in the engines of Chrome, Firefox and Safari, but no screen reader is used",
     "reproduce": "With a screen reader on, sign in, open each section, save a record and hear its result",
     "correction": "Manual evidence with a screen reader.",
     "status": "open",
     "issue": null,
-    "resolution": null
+    "resolution": null,
+    "unavailable": "A person listening to a screen reader. What is spoken, and where its focus is, can't be read by a program on the runner.",
+    "tried": "Names, roles, order and state of every control are read from the browser in each run, and automated accessibility rules run on its pages. Neither shows speech or focus.",
+    "cost": "None",
+    "owner_action": "With NVDA, VoiceOver or Narrator on, sign in, open each section, save one record and check that its result is read."
   }
 ]

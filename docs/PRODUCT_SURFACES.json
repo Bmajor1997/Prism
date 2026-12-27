@@ -1,0 +1,361 @@
+{
+  "read": {
+    "parser": ["."],
+    "endpoints": ["server.js"],
+    "requests": {
+      "files": ["public"],
+      "call": "api"
+    },
+    "objects": [
+      {
+        "kind": "action",
+        "file": "views.js",
+        "object": "actions",
+        "used_in": [
+          "briefing-views.js",
+          "contact-views.js",
+          "email-views.js",
+          "goal-views.js",
+          "marketing-views.js",
+          "product-views.js",
+          "publishing-views.js",
+          "views.js",
+          "report-status.js"
+        ],
+        "keys": ["action", "check"]
+      },
+      {
+        "kind": "view",
+        "file": "views.js",
+        "object": "views",
+        "used_in": ["public"],
+        "keys": [],
+        "table": "reports",
+        "attribute": "data-insight"
+      }
+    ],
+    "source": ["public", "."],
+    "tables": ["."]
+  },
+  "groups": [
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-ACCESS-001",
+      "surfaces": [
+        "endpoint:/api/auth/",
+        "endpoint:/api/logout",
+        "endpoint:/api/session",
+        "endpoint:/api/sessions/revoke-others",
+        "table:audit",
+        "table:login_sessions",
+        "table:schema_migrations",
+        "table:sessions",
+        "table:users"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-PRODUCT-001",
+      "surfaces": [
+        "endpoint:/api/action/",
+        "endpoint:/api/products",
+        "endpoint:/api/state",
+        "endpoint:/api/view",
+        "table:products",
+        "view:behavior",
+        "view:comparison",
+        "view:health",
+        "view:releases"
+      ]
+    },
+    {
+      "class": "sub-capability",
+      "capability": "PRISM-PRODUCT-001",
+      "surfaces": [
+        "action:event-map",
+        "action:reviews-import",
+        "endpoint:/api/asset",
+        "endpoint:/api/assets/upload",
+        "endpoint:/api/config",
+        "endpoint:/api/entries",
+        "endpoint:/api/feedback/create",
+        "endpoint:/api/feedback/import",
+        "endpoint:/api/feedback/note",
+        "endpoint:/api/feedback/update",
+        "endpoint:/api/notifications",
+        "endpoint:/api/performance",
+        "endpoint:/api/settings",
+        "endpoint:/api/studio/brand",
+        "endpoint:/api/studio/create",
+        "endpoint:/api/studio/edit-scene",
+        "endpoint:/api/studio/export",
+        "endpoint:/api/studio/move-scene",
+        "endpoint:/api/studio/project",
+        "endpoint:/api/studio/scene",
+        "endpoint:/api/studio/timeline",
+        "table:brand_kits",
+        "table:creative_projects",
+        "table:creative_scenes",
+        "table:entries",
+        "table:entry_details",
+        "table:event_mappings",
+        "table:feedback",
+        "table:feedback_details",
+        "table:feedback_notes",
+        "table:media_assets",
+        "table:notifications",
+        "table:notifications_next",
+        "table:timeline_versions",
+        "table:workspace_settings",
+        "view:feedback"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-SALES-001",
+      "surfaces": [
+        "endpoint:/api/financials",
+        "endpoint:/api/integrations/revenuecat",
+        "endpoint:/api/report",
+        "table:connectors",
+        "table:ledger_next",
+        "table:provider_ledger",
+        "table:webhook_health",
+        "table:webhook_receipts"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-PROFIT-001",
+      "surfaces": [
+        "action:ads-import",
+        "action:bank-import",
+        "action:bank-resolve",
+        "action:budget-set",
+        "action:finance-plan",
+        "action:import-preview",
+        "action:payout-remove",
+        "action:rate-save",
+        "action:record-add",
+        "action:record-remove",
+        "action:records-import",
+        "action:revenue-basis",
+        "action:usage-remove",
+        "endpoint:/api/costs",
+        "endpoint:/api/costs/allocate",
+        "endpoint:/api/costs/budget",
+        "endpoint:/api/costs/post",
+        "endpoint:/api/costs/recurring",
+        "endpoint:/api/costs/recurring-remove",
+        "endpoint:/api/costs/schedule",
+        "endpoint:/api/costs/usage",
+        "endpoint:/api/finance/import",
+        "endpoint:/api/finance/payout",
+        "endpoint:/api/finance/reconcile",
+        "endpoint:/api/statement",
+        "table:ad_reports",
+        "table:bank_lines",
+        "table:cost_budgets",
+        "table:cost_usage",
+        "table:exchange_rates",
+        "table:finance_plan",
+        "table:payouts",
+        "table:reconciliations",
+        "table:recurring_expenses",
+        "table:recurring_posts",
+        "table:recurring_schedules",
+        "table:revenue_basis",
+        "table:shared_allocations",
+        "view:finance-bank",
+        "view:finance-planning",
+        "view:finance-profit",
+        "view:finance-records"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-SUBS-001",
+      "surfaces": [
+        "table:subscription_events",
+        "table:subscription_payments",
+        "table:subscription_records",
+        "view:subscriptions"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-SYNC-001",
+      "surfaces": [
+        "action:details-refresh",
+        "action:details-schedule",
+        "endpoint:/api/activity-schedule",
+        "endpoint:/api/google/finish",
+        "endpoint:/api/google/revoke",
+        "endpoint:/api/google/start",
+        "endpoint:/api/integrations/firebase",
+        "endpoint:/api/integrations/firebase-disconnect",
+        "endpoint:/api/integrations/firebase-list",
+        "endpoint:/api/integrations/firebase-sync",
+        "endpoint:/api/integrations/github",
+        "endpoint:/api/integrations/schedule",
+        "endpoint:/api/integrations/sync",
+        "endpoint:/api/provider-account",
+        "table:detail_jobs",
+        "table:detail_schedules",
+        "table:development_events",
+        "table:development_snapshots",
+        "table:directory_runs",
+        "table:firebase_connections",
+        "table:integrations",
+        "table:posthog_activity",
+        "table:provider_accounts",
+        "table:provider_details",
+        "table:provider_mappings",
+        "table:provider_resources",
+        "table:report_schedules",
+        "table:repository_bindings"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-GOALS-001",
+      "surfaces": [
+        "action:goal-archive",
+        "action:goal-change",
+        "action:goal-checkin",
+        "action:goal-save",
+        "table:goal_checkins",
+        "table:goal_results",
+        "table:goal_results_new",
+        "table:goals",
+        "view:goal-summary",
+        "view:goals"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-BRIEF-001",
+      "surfaces": [
+        "action:briefing-delete",
+        "action:briefing-generate",
+        "action:briefing-mark",
+        "action:briefing-schedule",
+        "action:briefing-unschedule",
+        "table:briefing_schedules",
+        "table:briefings",
+        "view:briefings"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-PUBLISH-001",
+      "surfaces": [
+        "action:campaign-link",
+        "action:campaign-review",
+        "action:campaign-template",
+        "action:publish-cancel",
+        "action:publish-check",
+        "action:publish-decide",
+        "action:publish-edit",
+        "action:publish-prepare",
+        "action:publish-resolve",
+        "action:publish-schedule",
+        "action:social-disconnect",
+        "action:social-finish",
+        "action:social-start",
+        "endpoint:/api/campaign-asset",
+        "endpoint:/api/campaign-brief",
+        "endpoint:/api/campaign-status",
+        "endpoint:/api/campaigns",
+        "endpoint:/api/content",
+        "endpoint:/api/content-edit",
+        "endpoint:/api/content-revision",
+        "endpoint:/api/content-status",
+        "endpoint:/api/handoff",
+        "endpoint:/api/publish-file",
+        "table:campaign_assets",
+        "table:campaign_links",
+        "table:campaign_reviews",
+        "table:campaign_tracking",
+        "table:campaigns",
+        "table:content_revisions",
+        "table:marketing_content",
+        "table:publications",
+        "table:social_accounts",
+        "view:marketing",
+        "view:publishing"
+      ]
+    },
+    {
+      "class": "established critical capability",
+      "capability": "PRISM-EMAIL-001",
+      "surfaces": [
+        "action:contact-add",
+        "action:contact-consent",
+        "action:contact-erase",
+        "action:contacts-import",
+        "action:email-approve",
+        "action:email-create",
+        "action:email-discard",
+        "action:email-hook",
+        "action:email-sender",
+        "action:email-stop",
+        "endpoint:/api/audience/draft",
+        "endpoint:/api/audience/edit",
+        "endpoint:/api/audience/template",
+        "table:audience_contacts",
+        "table:consent_events",
+        "table:email_deliveries",
+        "table:email_erased",
+        "table:email_hooks",
+        "table:email_receipts",
+        "table:email_senders",
+        "table:email_suppressions",
+        "table:email_templates",
+        "table:emails",
+        "view:contacts",
+        "view:email"
+      ]
+    },
+    {
+      "class": "sub-capability",
+      "capability": "PRISM-BRIEF-001",
+      "surfaces": [
+        "endpoint:/api/intelligence/experiment",
+        "endpoint:/api/intelligence/note",
+        "endpoint:/api/intelligence/result",
+        "table:growth_experiments",
+        "table:intelligence_notes"
+      ]
+    },
+    {
+      "class": "intentionally deferred",
+      "reason": "README.md says general chat and model use are not offered through the server. The tables stay in each workspace and its backups.",
+      "surfaces": [
+        "table:ai_conversations",
+        "table:ai_messages",
+        "table:ai_usage"
+      ]
+    },
+    {
+      "class": "noncritical",
+      "reason": "Earlier manual refresh. The page now asks for detail reports on a schedule, and no button calls these addresses.",
+      "surfaces": [
+        "endpoint:/api/google-activity",
+        "endpoint:/api/posthog-activity"
+      ]
+    }
+  ],
+  "reviewed": [
+    {
+      "rule": "endpoint the app never asks",
+      "text": "/api/google-activity",
+      "reason": "Listed in docs/PRODUCT_SURFACES.json: an earlier manual refresh that the page no longer uses."
+    },
+    {
+      "rule": "endpoint the app never asks",
+      "text": "/api/posthog-activity",
+      "reason": "Listed in docs/PRODUCT_SURFACES.json: an earlier manual refresh that the page no longer uses."
+    }
+  ]
+}

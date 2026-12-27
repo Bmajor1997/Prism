@@ -205,3 +205,84 @@ test("an event that cannot be saved leaves the ledger usable", () => {
     assert.equal(after(broken).net, 999);
   });
 });
+
+test("a sale keeps what the provider said about it, up to each limit", () => {
+  const row = normalize({
+    ...sale,
+    id: "e".repeat(200),
+    price: 0,
+    purchased_at_ms: 0,
+    product_id: "p".repeat(300),
+    store: "PLAY_STORE",
+    currency: "EUR",
+    commission_percentage: 0,
+    tax_percentage: 1,
+  });
+  assert.deepEqual(
+    [row.kind, row.cents, row.date, row.currency, row.source, row.basis],
+    [
+      "revenue",
+      0,
+      "1970-01-01",
+      "USD",
+      "revenuecat",
+      "RevenueCat USD price; estimated gross",
+    ],
+  );
+  assert.deepEqual(
+    [row.item.length, row.store, row.originalCurrency, row.commission, row.tax],
+    [300, "PLAY_STORE", "EUR", 0, 0],
+  );
+  assert.equal(normalize({ ...sale, commission_percentage: 0 }).commission, 0);
+  const unknown = normalize({
+    ...sale,
+    product_id: "p".repeat(301),
+    store: ["PLAY_STORE"],
+    currency: "XEUR",
+  });
+  assert.deepEqual(
+    [unknown.item, unknown.store, unknown.originalCurrency],
+    [null, null, null],
+  );
+  assert.equal(normalize({ ...sale, currency: "EURX" }).originalCurrency, null);
+  // A sale is dated when it was bought, even if the notice came later.
+  assert.equal(
+    normalize({ ...sale, event_timestamp_ms: at + 40 * 864e5 }).date,
+    "2026-03-10",
+  );
+});
+
+test("a renewal counts as revenue and keeps the subscription current", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db);
+  db.prepare("INSERT INTO products VALUES (?,?)").run("p", "Product");
+  const renewal = {
+    ...sale,
+    type: "RENEWAL",
+    app_user_id: "person",
+    store: "PLAY_STORE",
+    original_transaction_id: "t1",
+    product_id: "monthly",
+    event_timestamp_ms: at,
+  };
+  ingest(db, "p", renewal);
+  ingest(db, "p", { ...renewal, id: "e2", transaction_id: "t2" });
+  const found = report(db, "2026-03", "p");
+  assert.equal(found.monthly.gross, 1998);
+  assert.equal(found.currency, "USD");
+  assert.equal(found.coverage, "Webhook history only; not reconciled");
+  assert.equal(
+    found.basis,
+    "Estimated gross USD; excludes fees, taxes, manual entries and expenses",
+  );
+  const kept = (table) =>
+    db.prepare(`SELECT count(*) n FROM ${table}`).get().n > 0;
+  assert.ok(kept("subscription_records"), "the subscription itself");
+  assert.ok(kept("subscription_events"), "its history");
+  assert.equal(
+    report(db, "2026-03", "other").coverage,
+    "Unavailable: no ingested financial events",
+  );
+  for (const month of ["12026-03", "2026-031", "2026-13"])
+    assert.throws(() => report(db, month, "p"), /Invalid month/);
+});

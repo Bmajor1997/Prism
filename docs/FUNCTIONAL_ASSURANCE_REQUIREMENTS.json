@@ -69,8 +69,8 @@
       "docs/PRODUCT_CAPABILITIES.json",
       "scripts/check-functional.py"
     ],
-    "verification": ["job:checks"],
-    "remaining": "Added with the discovery and detection change: comparing the inventory with every route, endpoint and control"
+    "verification": ["job:checks", "surfaces:listed"],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-06-01",
@@ -156,7 +156,9 @@
       "PRISM-SYNC-001",
       "PRISM-GOALS-001",
       "PRISM-BRIEF-001",
-      "PRISM-PUBLISH-001"
+      "PRISM-PUBLISH-001",
+      "PRISM-BACKUP-001",
+      "PRISM-EMAIL-001"
     ],
     "implementation": ["browser/journeys.spec.js"],
     "verification": [
@@ -177,7 +179,11 @@
       "journey:PRISM-BRIEF-001",
       "capability:PRISM-BRIEF-001",
       "journey:PRISM-PUBLISH-001",
-      "capability:PRISM-PUBLISH-001"
+      "capability:PRISM-PUBLISH-001",
+      "journey:PRISM-BACKUP-001",
+      "capability:PRISM-BACKUP-001",
+      "journey:PRISM-EMAIL-001",
+      "capability:PRISM-EMAIL-001"
     ],
     "remaining": ""
   },
@@ -188,9 +194,13 @@
     "done_when": "Fixtures show that each detector finds its case and leaves correct code alone",
     "evidence": "Fixture results and the list of candidates",
     "capabilities": [],
-    "implementation": ["scripts/check-functional.py"],
-    "verification": [],
-    "remaining": "Added with the discovery and detection change"
+    "implementation": ["scripts/check-surfaces.mjs"],
+    "verification": [
+      "control:test_unfinished_code_is_found_by_its_structure",
+      "control:test_finished_code_gives_no_false_alarm",
+      "control:test_a_check_that_proves_little_is_a_hint"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-10-01",
@@ -207,7 +217,8 @@
       "PRISM-SYNC-001",
       "PRISM-GOALS-001",
       "PRISM-BRIEF-001",
-      "PRISM-PUBLISH-001"
+      "PRISM-PUBLISH-001",
+      "PRISM-EMAIL-001"
     ],
     "implementation": ["browser/journeys.spec.js"],
     "verification": [
@@ -226,7 +237,8 @@
       "criterion:PRISM-GOALS-001-A1",
       "criterion:PRISM-BRIEF-001-A1",
       "criterion:PRISM-BRIEF-001-A2",
-      "criterion:PRISM-PUBLISH-001-A1"
+      "criterion:PRISM-PUBLISH-001-A1",
+      "criterion:PRISM-EMAIL-001-A4"
     ],
     "remaining": ""
   },
@@ -266,7 +278,8 @@
       "PRISM-SYNC-001",
       "PRISM-GOALS-001",
       "PRISM-BRIEF-001",
-      "PRISM-PUBLISH-001"
+      "PRISM-PUBLISH-001",
+      "PRISM-BACKUP-001"
     ],
     "implementation": ["browser/journeys.spec.js"],
     "verification": [
@@ -286,7 +299,10 @@
       "criterion:PRISM-BRIEF-001-A1",
       "criterion:PRISM-BRIEF-001-A2",
       "criterion:PRISM-BRIEF-001-A3",
-      "criterion:PRISM-PUBLISH-001-A2"
+      "criterion:PRISM-PUBLISH-001-A2",
+      "criterion:PRISM-BACKUP-001-A1",
+      "criterion:PRISM-BACKUP-001-A2",
+      "criterion:PRISM-BACKUP-001-A3"
     ],
     "remaining": ""
   },
@@ -302,7 +318,7 @@
       "criterion:PRISM-PRODUCT-001-A3",
       "criterion:PRISM-PRODUCT-001-A4"
     ],
-    "remaining": "Added with the coverage and platform change: spoken output and other systems, for every open accessibility gap"
+    "remaining": "Waits for the owner: what a screen reader says, which the open accessibility gaps describe"
   },
   {
     "id": "PRISM-REQ-13-02",
@@ -330,7 +346,9 @@
       "PRISM-PROFIT-001",
       "PRISM-SYNC-001",
       "PRISM-GOALS-001",
-      "PRISM-PUBLISH-001"
+      "PRISM-PUBLISH-001",
+      "PRISM-BACKUP-001",
+      "PRISM-EMAIL-001"
     ],
     "implementation": ["browser/journeys.spec.js"],
     "verification": [
@@ -342,7 +360,10 @@
       "criterion:PRISM-SYNC-001-A1",
       "criterion:PRISM-SYNC-001-A2",
       "criterion:PRISM-GOALS-001-A2",
-      "criterion:PRISM-PUBLISH-001-A3"
+      "criterion:PRISM-PUBLISH-001-A3",
+      "criterion:PRISM-BACKUP-001-A1",
+      "criterion:PRISM-BACKUP-001-A2",
+      "criterion:PRISM-EMAIL-001-A3"
     ],
     "remaining": ""
   },
@@ -356,9 +377,13 @@
       "PRISM-ACCESS-001",
       "PRISM-SALES-001",
       "PRISM-SYNC-001",
-      "PRISM-PUBLISH-001"
+      "PRISM-PUBLISH-001",
+      "PRISM-EMAIL-001"
     ],
-    "implementation": ["scripts/check-functional.py"],
+    "implementation": [
+      "scripts/check-functional.py",
+      "scripts/check-surfaces.mjs"
+    ],
     "verification": [
       "criterion:PRISM-ACCESS-001-A1",
       "criterion:PRISM-ACCESS-001-A2",
@@ -368,9 +393,13 @@
       "criterion:PRISM-SYNC-001-A3",
       "criterion:PRISM-PUBLISH-001-A1",
       "criterion:PRISM-PUBLISH-001-A2",
-      "criterion:PRISM-PUBLISH-001-A3"
+      "criterion:PRISM-PUBLISH-001-A3",
+      "criterion:PRISM-EMAIL-001-A1",
+      "criterion:PRISM-EMAIL-001-A2",
+      "criterion:PRISM-EMAIL-001-A3",
+      "surfaces:connected"
     ],
-    "remaining": "Added with the discovery and detection change: comparing every client request with the endpoints that exist"
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-16-01",
@@ -429,9 +458,15 @@
     "done_when": "A removed surface stops the merge unless a reason names it",
     "evidence": "Negative controls",
     "capabilities": [],
-    "implementation": ["scripts/check_evidence.py"],
-    "verification": [],
-    "remaining": "Added with the discovery and detection change"
+    "implementation": [
+      "scripts/check_evidence.py",
+      "scripts/check-surfaces.mjs"
+    ],
+    "verification": [
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "surfaces:connected"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-17-01",
@@ -471,9 +506,16 @@
     "done_when": "A scheduled run on main has published its findings for a person to review",
     "evidence": "A completed audit run",
     "capabilities": [],
-    "implementation": ["docs/FUNCTIONAL_ASSURANCE.md"],
-    "verification": [],
-    "remaining": "Added with the AI audit change, using the existing review credential"
+    "implementation": [
+      ".github/workflows/functional-audit.yml",
+      ".github/reviewer/audit-prompt.md"
+    ],
+    "verification": [
+      "control:test_the_weekly_audit_can_only_report",
+      "control:test_only_a_recent_audit_of_main_counts",
+      "event:audit"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-20-01",
@@ -508,7 +550,7 @@
     "capabilities": ["PRISM-ACCESS-001"],
     "implementation": ["identity.js", "server.js", "database.js"],
     "verification": ["capability:PRISM-ACCESS-001"],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-PRISM-ACCESS-002"
+    "remaining": "Waits for the owner: EVIDENCE-PRISM-ACCESS-002"
   },
   {
     "id": "PRISM-REQ-22-02",
@@ -567,7 +609,7 @@
       "public/connections.js"
     ],
     "verification": ["capability:PRISM-SYNC-001"],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-PRISM-SYNC-002"
+    "remaining": "Waits for the owner: EVIDENCE-PRISM-SYNC-002"
   },
   {
     "id": "PRISM-REQ-22-07",
@@ -594,12 +636,37 @@
   {
     "id": "PRISM-REQ-22-09",
     "section": 22,
-    "obligation": "Marketing content and social publishing",
+    "obligation": "Marketing content, email and social publishing",
     "done_when": "Every criterion of these capabilities passed",
     "evidence": "Criteria in the combined report",
-    "capabilities": ["PRISM-PUBLISH-001"],
-    "implementation": ["marketing.js", "publishing.js"],
-    "verification": ["capability:PRISM-PUBLISH-001"],
+    "capabilities": ["PRISM-PUBLISH-001", "PRISM-EMAIL-001"],
+    "implementation": [
+      "marketing.js",
+      "publishing.js",
+      "email.js",
+      "email-views.js",
+      "audience.js"
+    ],
+    "verification": [
+      "capability:PRISM-PUBLISH-001",
+      "capability:PRISM-EMAIL-001"
+    ],
+    "remaining": ""
+  },
+  {
+    "id": "PRISM-REQ-22-10",
+    "section": 22,
+    "obligation": "Backup and restore of business data",
+    "done_when": "Every criterion of these capabilities passed",
+    "evidence": "Criteria in the combined report",
+    "capabilities": ["PRISM-BACKUP-001"],
+    "implementation": [
+      "scripts/backup.js",
+      "backup.js",
+      "encrypted-backup.js",
+      "online-backup.js"
+    ],
+    "verification": ["capability:PRISM-BACKUP-001"],
     "remaining": ""
   },
   {
@@ -621,9 +688,15 @@
     "done_when": "Repeated measurements of a representative workload are kept with their spread",
     "evidence": "Performance record of the run",
     "capabilities": [],
-    "implementation": ["docs/FUNCTIONAL_ASSURANCE.md"],
-    "verification": [],
-    "remaining": "Added with the coverage and platform change"
+    "implementation": [
+      "scripts/check_performance.mjs",
+      "docs/PERFORMANCE_BASELINES.json"
+    ],
+    "verification": [
+      "control:test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error",
+      "event:performance"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-25-01",
@@ -754,9 +827,13 @@
       "control:test_a_weakened_criterion_needs_a_reason",
       "control:test_passed_to_failed_or_skipped_is_a_regression",
       "control:test_losing_a_platform_is_a_regression",
-      "control:test_a_damaged_or_foreign_report_is_refused"
+      "control:test_a_damaged_or_foreign_report_is_refused",
+      "control:test_a_surface_that_leads_nowhere_stops_a_merge",
+      "control:test_broken_calculation",
+      "control:test_broken_success_report",
+      "control:test_broken_recovery"
     ],
-    "remaining": "Added with the discovery and detection change: breaking the product itself in a temporary copy"
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-34-01",

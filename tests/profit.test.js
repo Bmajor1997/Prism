@@ -174,6 +174,35 @@ test("costs are classified and shared invoices count once in business totals", (
   db.close();
 });
 
+test("a shared cost is split between products and still counts once", () => {
+  const db = setup();
+  record(db, {});
+  record(db, { product: "b", amount: "50" });
+  addUsage(db, {
+    category: "ai",
+    supplier: "Model",
+    cents: 1000,
+    units: null,
+    reference: "shared",
+    date: "2026-03-02",
+  });
+  const { id } = db.prepare("SELECT id FROM cost_usage").get();
+  saveAllocation(db, {
+    id,
+    shares: [
+      { product: "a", bps: 7000 },
+      { product: "b", bps: 3000 },
+    ],
+  });
+  const allocated = (product) =>
+    profitAndLoss(db, "2026-03", product).allocated;
+  assert.deepEqual(
+    [allocated("a"), allocated("b"), allocated()],
+    [700, 300, 1000],
+  );
+  db.close();
+});
+
 test("a manual refund lowers net revenue and never doubles a provider refund", () => {
   const db = setup();
   record(db, {});

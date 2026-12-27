@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "calculation",
+    "criterion": "PRISM-PROFIT-001-A1",
+    "file": "profit.js",
+    "find": "const allocated = sum(shared.rows.filter((r) => r.product === product));",
+    "replace": "const allocated = sum(shared.rows);",
+    "path": "tests/profit.test.js",
+    "case": "a shared cost is split between products and still counts once"
+  },
+  {
+    "kind": "success report",
+    "criterion": "PRISM-PUBLISH-001-A1",
+    "file": "publishing.js",
+    "find": "  if (v.confirm !== \"publish\") throw Error(\"Confirm publication\");\n",
+    "replace": "",
+    "path": "tests/publishing.test.js",
+    "case": "publishing needs approval, a valid video and explicit confirmation"
+  },
+  {
+    "kind": "recovery",
+    "criterion": "PRISM-BACKUP-001-A1",
+    "file": "backup.js",
+    "find": "if (hash(p) !== item.sha256) throw Error(\"Backup checksum mismatch\");",
+    "replace": "",
+    "path": "tests/operations.test.js",
+    "case": "restored databases retain financial data and decrypt credentials; corrupted backups fail"
+  }
+]

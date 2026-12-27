@@ -26,7 +26,8 @@ export async function start_hosted(clock) {
         (text) => text.trim().split("\n"),
         () => [],
       ),
-    async start(now = clock) {
+    /** Starts on its own folder, or on another one such as a restored backup. */
+    async start(now = clock, data = folder) {
       child = spawn(process.execPath, ["server.js"], {
         env: {
           ...process.env,
@@ -39,7 +40,7 @@ export async function start_hosted(clock) {
           PRISM_VAULT_KEY: "ab".repeat(32),
           PRISM_REGISTRATION_KEY: invite,
           PRISM_SOCIAL_PUBLISHING: "enabled",
-          PRISM_DATA_DIR: folder,
+          PRISM_DATA_DIR: data,
           PORT: String(port),
         },
         stdio: ["ignore", "ignore", "inherit"],
@@ -72,6 +73,15 @@ export async function start_hosted(clock) {
     async visitor(browser, options = {}) {
       const context = await browser.newContext({ baseURL: origin, ...options });
       await context.clock.install({ time: clock });
+      // Playwright cannot read an uploaded file in WebKit, so it would forward an empty one. It can read bytes.
+      if (browser.browserType().name() === "webkit")
+        await context.addInitScript(() => {
+          const { send } = XMLHttpRequest.prototype;
+          XMLHttpRequest.prototype.send = function (body) {
+            if (!(body instanceof File)) return send.call(this, body);
+            body.arrayBuffer().then((bytes) => send.call(this, bytes));
+          };
+        });
       await context.route(origin + "/**", async (route) => {
         const url = new URL(route.request().url());
         const response = await route

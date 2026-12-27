@@ -3,6 +3,7 @@
 python3 scripts/check_evidence_test.py --save controls.json   also keeps each result for the requirement matrix.
 """
 import copy
+import datetime
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import textwrap
 import unittest
 import urllib.error
 import zipfile
@@ -50,7 +52,7 @@ def matrix():
                  capabilities=["X-SAVE-001"], implementation=[], verification=["capability:X-SAVE-001"], remaining="")]
 
 
-def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected=("node", "device"), gaps=(), rows=None, jobs=None):
+def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected=("node", "device"), gaps=(), rows=None, jobs=None, surfaces=None, listed=()):
     """One comparison. Returns what stops the merge, the events and the whole report."""
     caps = caps or product()
     before = before or product()
@@ -60,7 +62,7 @@ def run(caps=None, before=None, baseline=True, report=None, reasons=(), expected
     report = report or combined(caps)
     source = dict(run=1 if baseline else None, sha=OLD if baseline else None, date="2026-01-01", refused=[])
     stop, summary = ev.evaluate(report, caps, list(gaps), rows or matrix(), before=before, baseline=earlier, source=source,
-                                reasons=list(reasons), expected=list(expected), jobs=jobs or {}, controls={})
+                                reasons=list(reasons), expected=list(expected), jobs=jobs or {}, controls={}, surfaces=surfaces, listed=listed)
     return stop, report, summary
 
 
@@ -286,6 +288,91 @@ class Controls(unittest.TestCase):
         for api in (Reviewed("pending", "success"), Reviewed(), Reviewed("success", login="someone"), Reviewed("success", merged=NEW)):
             self.assertFalse(ev.was_reviewed(api, OLD))
 
+    def test_a_review_may_come_from_the_configured_app_only(self):
+        class Published(Api):
+            def __init__(self, login):
+                self.login = login
+
+            def json(self, path):
+                if "/statuses" in path:
+                    return [dict(context=ev.REVIEW, state="success", creator=dict(login=self.login))]
+                return [dict(merged_at="2026-01-01", merge_commit_sha=OLD, head=dict(sha=NEW))]
+
+            def app_id(self, slug):
+                return dict(helper=77, other=78)[slug]
+        self.assertTrue(ev.was_reviewed(Published("helper[bot]"), OLD, "77"))
+        for login, app in (("helper[bot]", ""), ("other[bot]", "77"), ("helper", "77")):
+            with self.subTest(login=login, app=app):
+                self.assertFalse(ev.was_reviewed(Published(login), OLD, app))
+
+    def test_only_a_recent_audit_of_main_counts(self):
+        class Audited(Api):
+            def __init__(self, *runs):
+                self.found = list(runs)
+
+            def json(self, path):
+                return dict(workflow_runs=self.found)
+        now = datetime.datetime(2026, 2, 1, tzinfo=datetime.timezone.utc)
+        audit = dict(path=f".github/workflows/{ev.AUDIT}", head_branch="main", event="schedule", created_at="2026-01-28T09:00:00Z")
+        self.assertTrue(ev.was_audited(Audited(audit), "main", now))
+        for change in (dict(created_at="2026-01-10T09:00:00Z"), dict(path=".github/workflows/other.yml"), dict(head_branch="other"), dict(event="pull_request")):
+            with self.subTest(**change):
+                self.assertFalse(ev.was_audited(Audited(dict(audit, **change)), "main", now))
+        self.assertFalse(ev.was_audited(Audited(), "main", now))
+        # Before the workflow is on the default branch, GitHub does not know it.
+        for code, unknown in ((404, True), (403, False)):
+            class Absent:
+                def json(self, _path, code=code):
+                    raise urllib.error.HTTPError("https://api.github.com", code, "", {}, None)
+            if unknown:
+                self.assertIsNone(ev.was_audited(Absent(), "main", now))
+            else:
+                self.assertRaises(urllib.error.HTTPError, ev.was_audited, Absent(), "main", now)
+
+    def test_the_weekly_audit_can_only_report(self):
+        workflow = Path(f".github/workflows/{ev.AUDIT}").read_text()
+        jobs = dict(zip(*[iter(re.split(r"(?m)^  (prepare|audit|publish):$", workflow.split("\njobs:\n")[1])[1:])] * 2))
+        self.assertNotRegex(workflow, r"(?m)^[^#\n]*: write\b")
+        self.assertIn("\npermissions: {}\n", workflow)
+        self.assertEqual([name for name, text in jobs.items() if "secrets." in text], ["audit"])
+        self.assertIn("environment: claude-review", jobs["audit"])
+        script = Path(".github/reviewer/review.sh").read_text()
+        for flag in ("--restricted", "--safe-mode", "--strict-mcp-config", "--permission-mode dontAsk", "--tools 'Read,Grep,Glob'"):
+            self.assertIn(flag, script)
+        # The code that writes the summary, as shipped, with text that tries to get out of its cell.
+        code = textwrap.dedent(jobs["publish"].split("<<'NODE'\n")[1].split("\n          NODE")[0])
+        code = code.split("const result =")[0] + "console.log(audit_summary(JSON.parse(process.argv[1])));"
+        found = dict(priority="P1", kind="missing evidence", capability="X-1", path="a.js", line=3, title="<img src=x> | [a](https://x.test) @someone", steps="a\nb", correction="c")
+
+        def shown(**change):
+            result = dict(summary="Read it.", findings=[dict(found, **change)])
+            return subprocess.run(["node", "-e", code, json.dumps(result)], capture_output=True, text=True)
+        text = shown().stdout
+        self.assertIn("| P1 | missing evidence | X-1 | a.js:3 |", text)
+        for hostile in ("<img", "](", "://", "@someone"):
+            self.assertNotIn(hostile, text)
+        self.assertNotEqual(shown(priority="P9").returncode, 0)
+
+    def test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error(self):
+        script = """
+          import { check_baselines, compare } from "./scripts/check_performance.mjs";
+          const plan = [{ name: "Opens", data: "10 files", unit: "ms" }];
+          const kept = { name: "Opens", data: "10 files", unit: "ms", revision: "a".repeat(40), date: "2026-01-01", platform: "Linux",
+            runner: "2 threads", method: "Open it", samples: [10, 11, 12, 10, 11, 12, 10, 11, 12, 13] };
+          const problems = (change) => check_baselines([{ ...kept, ...change }], plan).length;
+          console.log(JSON.stringify({
+            whole: problems({}), short: problems({ samples: [10] }), broken: problems({ samples: Array(10).fill(null) }), other: problems({ data: "1 file" }),
+            unknown: problems({ revision: "main" }), none: check_baselines([], plan).length, extra: check_baselines([kept, { ...kept, name: "Closes" }], plan).length,
+            same: compare([10, 12, 13], kept), noisy: compare([12, 30, 40], kept), slow: compare([30, 31, 32], kept) }));"""
+        found = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], text=True))
+        self.assertEqual([found[k] for k in ("whole", "short", "broken", "other", "unknown", "none", "extra")], [0, 1, 1, 1, 1, 1, 1])
+        self.assertEqual([found[k].split(":")[0] for k in ("same", "noisy", "slow")], ["within what was seen before"] * 2 + ["to review"])
+        report = combined(product())
+        report["performance"] = dict(problems=[], measured=[dict(name="Opens", result=found["slow"])])
+        stop, report, _ = run(report=report)
+        self.assertEqual(stop, [])
+        self.assertIn(("performance to review", "Opens"), kinds(report["analysis"]))
+
     def test_a_report_must_hold_exactly_the_listed_checks(self):
         def missing(report):
             report["journeys"]["X-READ-001"]["tests"].clear()
@@ -308,6 +395,21 @@ class Controls(unittest.TestCase):
             with self.subTest(change.__name__), self.assertRaises(ValueError):
                 run(report=report)
         self.assertEqual(ev.judge(product()[1], [])[0]["result"], "not run")
+
+    def test_a_surface_that_leads_nowhere_stops_a_merge(self):
+        group = {"class": "established critical capability", "capability": "X-SAVE-001", "surfaces": ["screen:/", "endpoint:/api/save"]}
+
+        def seen(*names, broken=(), unlisted=()):
+            return dict(surfaces=[dict(name=name) for name in names], broken=list(broken), unlisted=list(unlisted), candidates=[], decisions=[])
+        both = seen(*group["surfaces"], unlisted=["screen:/new"])
+        stop, report, _ = run(surfaces=both, listed=[group])
+        self.assertEqual(stop, [])
+        self.assertIn(("new surface without a place in the list", "screen:/new"), kinds(report["analysis"]))
+        gone = dict(problem="listed surface is gone", name="endpoint:/api/save", capability="X-SAVE-001")
+        self.assertEqual(kinds(run(surfaces=seen("screen:/", broken=[gone]), listed=[group])[0]), {("disconnected", "X-SAVE-001")})
+        # Taking it off the list as well needs a reason that names the capability.
+        self.assertEqual(kinds(run(surfaces=seen("screen:/"), listed=[group])[0]), {("unauthorized change", "X-SAVE-001")})
+        self.assertEqual(run(surfaces=seen("screen:/"), listed=[group], reasons=["the owner retired it: X-SAVE-001"])[0], [])
 
     def test_a_requirement_for_journeys_needs_a_journey(self):
         rows = [dict(matrix()[0], verification=[f"journey:{key}"]) for key in ("X-SAVE-001", "X-READ-001")]
@@ -355,7 +457,9 @@ class Controls(unittest.TestCase):
 
     def test_the_requirement_list_is_complete_and_holds_no_results(self):
         caps, gaps, rows = (json.loads(Path(p).read_text()) for p in (ev.INVENTORY, ev.REGISTER, ev.MATRIX))
-        known = {name for name in dir(Controls) if name.startswith("test_")}
+        import check_breaks_test
+        import check_surfaces_test
+        known = {name for cases in (Controls, check_surfaces_test.Controls, check_breaks_test.Controls) for name in dir(cases) if name.startswith("test_")}
         ev.validate_matrix(rows, caps, gaps, known)
         row = next(r for r in rows if r["verification"] and not r.get("not_applicable"))
         for change in (dict(classification="IMPLEMENTED_VERIFIED"), dict(verification=["control:test_none"]), dict(capabilities=["X-NO-001"]),
@@ -420,13 +524,20 @@ class Controls(unittest.TestCase):
         self.assertIn("AGENTS.md", Path("CLAUDE.md").read_text())
 
 
-if __name__ == "__main__":
-    save = None
+def finish(cases):
+    """Run the controls of one file. "--save" adds their results to a list that the report reads."""
+    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(cases))
     if "--save" in sys.argv:
-        save = sys.argv[sys.argv.index("--save") + 1]
-    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(Controls))
-    if save:
-        broken = {test.id().rsplit(".", 1)[-1].split(" ")[0] for test, _ in [*result.failures, *result.errors]}
-        names = [name for name in dir(Controls) if name.startswith("test_")]
-        Path(save).write_text(json.dumps({name: "failed" if any(name in b for b in broken) else "passed" for name in names}, indent=1))
+        save = Path(sys.argv[sys.argv.index("--save") + 1])
+        known = json.loads(save.read_text()) if save.exists() else {}
+        broken = [test.id() for test, _ in [*result.failures, *result.errors]]
+        # A failure while preparing belongs to no single control, so none of them counts.
+        whole = any("setUpClass" in name for name in broken)
+        for name in filter(lambda n: n.startswith("test_"), dir(cases)):
+            known[name] = "failed" if whole or any(name in b for b in broken) else "passed"
+        save.write_text(json.dumps(known, indent=1))
     sys.exit(not result.wasSuccessful())
+
+
+if __name__ == "__main__":
+    finish(Controls)
