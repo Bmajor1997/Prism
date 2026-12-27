@@ -185,7 +185,7 @@
       "journey:PRISM-EMAIL-001",
       "capability:PRISM-EMAIL-001"
     ],
-    "remaining": "Added with the coverage and platform change: a journey for PRISM-BACKUP-001"
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-09-01",
@@ -318,7 +318,7 @@
       "criterion:PRISM-PRODUCT-001-A3",
       "criterion:PRISM-PRODUCT-001-A4"
     ],
-    "remaining": "Added with the coverage and platform change: spoken output and other systems, for every open accessibility gap"
+    "remaining": "Waits for the owner: what a screen reader says, which the open accessibility gaps describe"
   },
   {
     "id": "PRISM-REQ-13-02",
@@ -550,7 +550,7 @@
     "capabilities": ["PRISM-ACCESS-001"],
     "implementation": ["identity.js", "server.js", "database.js"],
     "verification": ["capability:PRISM-ACCESS-001"],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-PRISM-ACCESS-002"
+    "remaining": "Waits for the owner: EVIDENCE-PRISM-ACCESS-002"
   },
   {
     "id": "PRISM-REQ-22-02",
@@ -609,7 +609,7 @@
       "public/connections.js"
     ],
     "verification": ["capability:PRISM-SYNC-001"],
-    "remaining": "Added with the coverage and platform change: EVIDENCE-PRISM-SYNC-002"
+    "remaining": "Waits for the owner: EVIDENCE-PRISM-SYNC-002"
   },
   {
     "id": "PRISM-REQ-22-07",
