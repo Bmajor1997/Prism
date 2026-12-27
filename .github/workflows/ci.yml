@@ -165,20 +165,38 @@ jobs:
   functional-report:
     name: Functional report
     if: ${{ !cancelled() }}
-    needs: [checks, browser]
+    needs: [checks, browser, security, production, compatibility, codeql]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the last successful report of main
+      pull-requests: read # which pull request that commit came from
+      statuses: read # whether its review was accepted
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: functional-*
           path: functional-reports
       - name: Show every capability in one table
         run: python3 scripts/check-functional.py --combine functional-reports/*/functional-report.json
+      - name: Show that lost evidence would be noticed
+        run: python3 scripts/check_evidence_test.py --save controls.json
+      - name: Judge every criterion against the last trusted report
+        env:
+          COMPARISON_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+          NEEDED: node ui
+        run: |
+          read -ra suites <<< "$NEEDED"
+          python3 scripts/check_evidence.py --workflow .github/workflows/ci.yml --controls controls.json --jobs "$RESULTS" --expect "${suites[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
         with:
           # Not "functional-", so that a job run again does not read its own last report.
           name: combined-functional-report
@@ -188,7 +206,16 @@ jobs:
   required:
     name: Required assurance
     if: always()
-    needs: [checks, browser, security, production, compatibility, codeql]
+    needs:
+      [
+        checks,
+        browser,
+        security,
+        production,
+        compatibility,
+        codeql,
+        functional-report,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -200,4 +227,5 @@ jobs:
           COMPATIBILITY: ${{ needs.compatibility.result }}
           BROWSER: ${{ needs.browser.result }}
           SECURITY: ${{ needs.security.result }}
-        run: test "$ANALYSIS" = success && test "$CHECKS" = success && test "$BROWSER" = success && test "$SECURITY" = success && test "$PRODUCTION" = success && test "$COMPATIBILITY" = success
+          REPORT: ${{ needs.functional-report.result }}
+        run: test "$REPORT" = success && test "$ANALYSIS" = success && test "$CHECKS" = success && test "$BROWSER" = success && test "$SECURITY" = success && test "$PRODUCTION" = success && test "$COMPATIBILITY" = success

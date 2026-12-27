@@ -9,19 +9,32 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Isolate business databases and revoke old sessions on recovery"
+      {
+        "id": "PRISM-ACCESS-001-A1",
+        "text": "Each business reads and writes only its own database",
+        "covers": ["server", "storage", "access"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-ACCESS-001-A2",
+        "text": "Recovering an account ends its old sessions and keeps its records",
+        "covers": ["screen", "access", "recovery"],
+        "method": "journey"
+      }
     ],
     "implementation": ["identity.js", "server.js", "database.js"],
     "verification": [
       {
         "path": "tests/hosted.test.js",
         "case": "hosted accounts isolate every business database, revoke sessions on recovery and authenticate webhooks",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-ACCESS-001-A1", "PRISM-ACCESS-001-A2"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a recovered account keeps its records, ends old sessions and stays apart from other businesses",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-ACCESS-001-A1", "PRISM-ACCESS-001-A2"]
       }
     ],
     "dimensions": ["contract", "persistence", "recovery", "controls"],
@@ -40,44 +53,84 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access. Run the Studio project creation case before the keyboard search that uses its record.",
     "acceptance": [
-      "Keep product events scoped and business totals consistent on narrow screens"
+      {
+        "id": "PRISM-PRODUCT-001-A1",
+        "text": "Each product shows only its own events",
+        "covers": ["storage", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PRODUCT-001-A2",
+        "text": "Every page reports the same business totals",
+        "covers": ["integration", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PRODUCT-001-A3",
+        "text": "Workspaces are usable on a phone and have no serious accessibility violations",
+        "covers": ["accessibility", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PRODUCT-001-A4",
+        "text": "Records can be found from the keyboard, and comparisons keep missing data missing",
+        "covers": ["accessibility", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PRODUCT-001-A5",
+        "text": "Studio keeps a script and storyboard and exports the real content",
+        "covers": ["screen", "storage"],
+        "method": "journey"
+      }
     ],
     "implementation": ["product-views.js", "public/app.js"],
     "verification": [
       {
         "path": "tests/product-intelligence.test.js",
         "case": "each product maps its own events and names travel only as bound values",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PRODUCT-001-A1"]
       },
       {
         "path": "tests/workspaces.test.js",
         "case": "every workspace reports the same revenue, profit and subscriptions",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PRODUCT-001-A2"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "desktop and mobile have no serious accessibility violations or horizontal overflow",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PRODUCT-001-A3"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "unlock, create application and campaign, scope products and record financial data",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PRODUCT-001-A1"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "Studio creates a script and storyboard and exports real JSON",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PRODUCT-001-A5"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "global keyboard search navigates scoped records and comparison preserves unavailable data",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PRODUCT-001-A4"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "Product Headquarters agrees with Home on a phone and keeps each product's events apart",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "PRISM-PRODUCT-001-A1",
+          "PRISM-PRODUCT-001-A2",
+          "PRISM-PRODUCT-001-A3"
+        ]
       }
     ],
     "dimensions": [
@@ -102,24 +155,52 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Exclude test purchases and deduplicate transactions and refunds"
+      {
+        "id": "PRISM-SALES-001-A1",
+        "text": "Test purchases never count as revenue",
+        "covers": ["server", "storage", "service"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-SALES-001-A2",
+        "text": "A purchase that is reported twice counts once",
+        "covers": ["storage", "service", "recovery"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-SALES-001-A3",
+        "text": "Refunds are subtracted and shown separately",
+        "covers": ["storage", "screen"],
+        "method": "journey"
+      }
     ],
     "implementation": ["revenuecat.js", "database.js"],
     "verification": [
       {
         "path": "tests/hosted.test.js",
         "case": "RevenueCat ledger deduplicates events and transactions, separates refunds and excludes sandbox",
-        "runner": "node"
+        "runner": "node",
+        "criteria": [
+          "PRISM-SALES-001-A1",
+          "PRISM-SALES-001-A2",
+          "PRISM-SALES-001-A3"
+        ]
       },
       {
         "path": "tests/revenue-events.test.js",
         "case": "test purchases never count as revenue",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-SALES-001-A1"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "RevenueCat sales count once, leave out test purchases and subtract refunds",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "PRISM-SALES-001-A1",
+          "PRISM-SALES-001-A2",
+          "PRISM-SALES-001-A3"
+        ]
       }
     ],
     "dimensions": ["contract", "persistence", "recovery", "controls"],
@@ -138,49 +219,86 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Count shared costs once and preserve unavailable amounts instead of showing zero or sample data"
+      {
+        "id": "PRISM-PROFIT-001-A1",
+        "text": "A shared cost counts once in business totals",
+        "covers": ["storage", "integration"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PROFIT-001-A2",
+        "text": "An amount that is not known is shown as unavailable, never as zero or sample data",
+        "covers": ["screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PROFIT-001-A3",
+        "text": "An import is stored completely or not at all, and repeating it adds nothing",
+        "covers": ["storage", "recovery"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PROFIT-001-A4",
+        "text": "A recurring expense is recorded once for each period",
+        "covers": ["storage", "recovery"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PROFIT-001-A5",
+        "text": "A form cannot be changed while its save is still loading",
+        "covers": ["screen", "recovery"],
+        "method": "journey"
+      }
     ],
     "implementation": ["profit.js", "finance.js"],
     "verification": [
       {
         "path": "tests/profit.test.js",
         "case": "costs are classified and shared invoices count once in business totals",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PROFIT-001-A1"]
       },
       {
         "path": "tests/reporting.test.js",
         "case": "revenue ranges handle leap years and preserve unavailable buckets with scoped comparisons",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PROFIT-001-A2"]
       },
       {
         "path": "tests/profit.test.js",
         "case": "imports are atomic, repeatable and keep genuine repeats",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PROFIT-001-A3"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "recurring expense posts exactly once and appears in recorded costs",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A4"]
       },
       {
         "path": "browser/workspace.spec.js",
         "case": "shared invoice allocation persists and conserves the original expense",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A1"]
       },
       {
         "path": "browser/insight.spec.js",
         "case": "owner records, imports, reviews and exports financial results",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A3"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "profit counts a shared invoice once and never shows zero for a month without records",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A1", "PRISM-PROFIT-001-A2"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a form cannot be changed while its save is still loading",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A5"]
       }
     ],
     "dimensions": ["integration", "recovery", "persistence", "controls"],
@@ -199,19 +317,32 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Distinguish customers and subscriptions and normalize annual plans"
+      {
+        "id": "PRISM-SUBS-001-A1",
+        "text": "Customers and subscriptions are counted separately",
+        "covers": ["screen", "storage"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-SUBS-001-A2",
+        "text": "Annual plans are spread over their months",
+        "covers": ["storage", "screen"],
+        "method": "journey"
+      }
     ],
     "implementation": ["subscription-metrics.js", "subscriptions.js"],
     "verification": [
       {
         "path": "tests/subscription-metrics.test.js",
         "case": "metrics separate subscriptions from customers and normalize annual plans",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-SUBS-001-A1", "PRISM-SUBS-001-A2"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "subscription analytics separates customers from subscriptions and spreads annual plans",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-SUBS-001-A1", "PRISM-SUBS-001-A2"]
       }
     ],
     "dimensions": ["integration", "persistence", "recovery", "controls"],
@@ -230,7 +361,24 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Reject expired grants and identify missing or stale data without losing prior valid data"
+      {
+        "id": "PRISM-SYNC-001-A1",
+        "text": "A refused, expired or incomplete Google permission saves nothing new",
+        "covers": ["access", "service", "recovery"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-SYNC-001-A2",
+        "text": "Earlier valid data stays when a later sync fails",
+        "covers": ["storage", "recovery"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-SYNC-001-A3",
+        "text": "Each source shows one honest status: current, stale, missing or failed",
+        "covers": ["screen", "service"],
+        "method": "contract"
+      }
     ],
     "implementation": [
       "google.js",
@@ -241,17 +389,20 @@
       {
         "path": "tests/google.test.js",
         "case": "expired state, missing scope, absent refresh token and revoked sessions never persist accounts",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-SYNC-001-A1"]
       },
       {
         "path": "tests/report-status.test.js",
         "case": "a source reports one status, and never invents a good one",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-SYNC-001-A3"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a refused or expired Google grant saves nothing new and keeps the last good directory",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-SYNC-001-A1", "PRISM-SYNC-001-A2"]
       }
     ],
     "dimensions": ["contract", "recovery", "persistence", "controls"],
@@ -269,23 +420,39 @@
     "user": "Workspace owner",
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
-    "acceptance": ["Compare monthly pace and record a single outcome"],
+    "acceptance": [
+      {
+        "id": "PRISM-GOALS-001-A1",
+        "text": "A revenue goal shows its pace against the months so far",
+        "covers": ["screen", "integration"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-GOALS-001-A2",
+        "text": "A goal closes with exactly one outcome and survives a restart",
+        "covers": ["storage", "recovery"],
+        "method": "journey"
+      }
+    ],
     "implementation": ["goals.js", "goal-views.js"],
     "verification": [
       {
         "path": "tests/goals.test.js",
         "case": "revenue goals add months, compare pace and record one outcome",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-GOALS-001-A1", "PRISM-GOALS-001-A2"]
       },
       {
         "path": "browser/insight.spec.js",
         "case": "owner sets a goal and reads a briefing from the overview",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-GOALS-001-A1"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a revenue goal shows its pace, survives a restart and closes with one outcome",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-GOALS-001-A1", "PRISM-GOALS-001-A2"]
       }
     ],
     "dimensions": ["integration", "persistence", "recovery", "controls"],
@@ -304,29 +471,50 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Use actual evidence and disclose missing data for the selected period"
+      {
+        "id": "PRISM-BRIEF-001-A1",
+        "text": "A briefing states recorded evidence and names what is missing",
+        "covers": ["screen", "storage", "integration"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-BRIEF-001-A2",
+        "text": "A briefing for a period is written once and can be opened again",
+        "covers": ["storage", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-BRIEF-001-A3",
+        "text": "A briefing covers only its own period's goals and one source of fees",
+        "covers": ["storage"],
+        "method": "contract"
+      }
     ],
     "implementation": ["briefings.js", "briefing-views.js"],
     "verification": [
       {
         "path": "tests/goals.test.js",
         "case": "briefings report evidence, name missing data and never repeat",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-BRIEF-001-A1", "PRISM-BRIEF-001-A2"]
       },
       {
         "path": "tests/goals.test.js",
         "case": "briefings report goals for their own period and one source of fees",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-BRIEF-001-A3"]
       },
       {
         "path": "browser/reports.spec.js",
         "case": "a briefing opens from Home, reads as a report and can be found again",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-BRIEF-001-A2"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a briefing uses recorded evidence, names what is missing and is written once",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": ["PRISM-BRIEF-001-A1", "PRISM-BRIEF-001-A2"]
       }
     ],
     "dimensions": ["integration", "persistence", "recovery", "controls"],
@@ -345,24 +533,48 @@
     "platforms": ["Web"],
     "preconditions": "Use an isolated test profile and synthetic records. Exercise allowed and denied access.",
     "acceptance": [
-      "Prevent cross-product mixing and require explicit approval before publishing"
+      {
+        "id": "PRISM-PUBLISH-001-A1",
+        "text": "Nothing is published without approval and a separate confirmation",
+        "covers": ["access", "server", "screen"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PUBLISH-001-A2",
+        "text": "Content and campaigns of different products cannot be mixed",
+        "covers": ["storage", "access"],
+        "method": "journey"
+      },
+      {
+        "id": "PRISM-PUBLISH-001-A3",
+        "text": "A video is published once, also when the request is repeated",
+        "covers": ["service", "recovery"],
+        "method": "journey"
+      }
     ],
     "implementation": ["marketing.js", "publishing.js"],
     "verification": [
       {
         "path": "tests/marketing.test.js",
         "case": "content requires approval before scheduling and prevents product/campaign mixing",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PUBLISH-001-A1", "PRISM-PUBLISH-001-A2"]
       },
       {
         "path": "tests/publishing.test.js",
         "case": "publishing needs approval, a valid video and explicit confirmation",
-        "runner": "node"
+        "runner": "node",
+        "criteria": ["PRISM-PUBLISH-001-A1"]
       },
       {
         "path": "browser/journeys.spec.js",
         "case": "a video is published once, only after approval and only for its own product",
-        "runner": "separate"
+        "runner": "separate",
+        "criteria": [
+          "PRISM-PUBLISH-001-A1",
+          "PRISM-PUBLISH-001-A2",
+          "PRISM-PUBLISH-001-A3"
+        ]
       }
     ],
     "dimensions": ["controls", "contract", "persistence", "recovery"],

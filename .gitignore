@@ -9,3 +9,4 @@ coverage/
 # Mutation test output
 .mutation-tmp/
 mutation/reports/
+__pycache__/
