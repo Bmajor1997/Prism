@@ -1618,7 +1618,12 @@ function observedSubscriptions(db, { month, product, now }) {
     cards: [
       ["MRR", m.mrr, "usd", "Longer plans spread per month", moved("mrr")],
       ["ARR", m.arr, "usd", "Twelve times MRR"],
-      ["Active subscriptions", m.active, "n", versus("active")],
+      [
+        "Active subscriptions",
+        m.active,
+        "n",
+        "Including a store's grace period · " + versus("active"),
+      ],
       [
         "Paying customers",
         m.customers,

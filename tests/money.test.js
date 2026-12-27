@@ -13,6 +13,7 @@ import {
   reason,
   required,
   safe,
+  savedBefore,
   shiftMonth,
   tallyRows,
   transaction,
@@ -220,4 +221,45 @@ test("a preview reports every row, saves nothing and hides database detail", () 
   // The preview released its transaction, so a real import can follow.
   importRows(db, [1], {}, save);
   assert.equal(count(), 1);
+});
+
+test("a form ID finds the record it stored, and nothing else", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE entries(id TEXT,product TEXT,kind TEXT,cents INTEGER,date TEXT);
+CREATE TABLE entry_details(entry TEXT,category TEXT,description TEXT,original_currency TEXT,original_cents INTEGER,campaign TEXT)`);
+  const form = "4f0e1f7e-3a36-4c3e-8d92-52a3f0a9c001";
+  const never = () => assert.fail("nothing to compare");
+  assert.equal(savedBefore(db, {}, never), null);
+  assert.equal(savedBefore(db, { form }, never), null);
+  db.prepare("INSERT INTO entries VALUES(?,'a','expense',5,'2026-03-01')").run(
+    form,
+  );
+  db.prepare("INSERT INTO entry_details VALUES(?,'ai','x','EUR',4,NULL)").run(
+    form,
+  );
+  let seen;
+  assert.equal(
+    savedBefore(db, { form }, (row) => (seen = row)),
+    form,
+  );
+  assert.equal(seen.cents, 5);
+  assert.equal(seen.original_cents, 4);
+  assert.equal(seen.category, "ai");
+  assert.throws(() => savedBefore(db, { form }, () => false), {
+    message:
+      "This form was already saved with other values. Reload to see that record before saving again",
+  });
+  for (const wrong of [
+    "",
+    null,
+    form + "0",
+    "0" + form,
+    form.toUpperCase(),
+    form.slice(9),
+    form.replaceAll("-", ""),
+  ])
+    assert.throws(() => savedBefore(db, { form: wrong }, never), {
+      message: "Invalid form ID",
+    });
+  db.close();
 });

@@ -92,6 +92,48 @@ function account(a, providers, products, product, enabled) {
  }</details></article>`;
 }
 
+// The services without a panel of their own, each with what Prism last saw.
+export function otherServices(state, product) {
+  const accounts = state.directory?.accounts ?? [];
+  const discovered = [
+    ["PostHog analytics", "posthog", "posthogEU"],
+    ["Google Analytics", "googleAnalytics"],
+    ["Google Search Console", "googleSearch"],
+    ["Google Cloud", "googleCloud"],
+    ["Resend delivery", "resend"],
+  ].map(([name, ...providers]) => [
+    name,
+    "Accounts",
+    accounts
+      .filter((a) => providers.includes(a.provider))
+      .map(
+        (a) =>
+          `${esc(a.label)} · ${health(a)} · ${a.last_success ? when(a.last_success) : "Never synced"}`,
+      ),
+  ]);
+  const publishing = [
+    ["YouTube", "youtube"],
+    ["Instagram", "instagram"],
+    ["TikTok", "tiktok"],
+  ].map(([name, platform]) => [
+    name,
+    "",
+    (state.social ?? [])
+      .filter(
+        (a) => a.platform === platform && (!product || a.product === product),
+      )
+      .map(
+        (a) =>
+          `${esc(state.products.find((p) => p.id === a.product)?.name)} · ${esc(a.name)} · ${a.error ? status(a.error, "bad") : status("Connected", "good")}`,
+      ),
+  ]);
+  return [...discovered, ...publishing]
+    .map(
+      ([name, section, rows]) =>
+        `<article><h4>${name}</h4>${rows.map((r) => `<p>${r}</p>`).join("") || `<p>${status("Disconnected")} No connected account</p>`}${section ? `<button data-service="${section}">Manage ${name}</button>` : `<button data-publishing>Manage ${name}</button>`}</article>`,
+    )
+    .join("");
+}
 export function connections(state, page, product) {
   if (!state.directory) return "";
   const { enabled, accounts, providers } = state.directory;

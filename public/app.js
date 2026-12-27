@@ -1,5 +1,5 @@
 import { bindStatement } from "./statements.js";
-import { connections, activityPanels } from "./connections.js";
+import { connections, activityPanels, otherServices } from "./connections.js";
 document.addEventListener(
   "error",
   (event) => {
@@ -71,7 +71,7 @@ async function api(path, body) {
   if (r.status === 429)
     throw Error("Request limit reached. Wait before retrying.");
   if (!r.ok) {
-    const detail = /^(view|action|publish-file)\b/.test(path)
+    const detail = /^(view|action|publish-file|entries)\b/.test(path)
       ? await r.json().catch(() => null)
       : null;
     throw Error(
@@ -796,6 +796,9 @@ function bindRecords(root) {
           if (f.dataset.form === "feedback/import")
             data.records = JSON.parse(data.records);
           if (data.events) data.events = JSON.parse(data.events);
+          // Sent again after a lost answer, the same form is stored once.
+          if (f.dataset.form === "entries")
+            data.form = f.dataset.identity ??= crypto.randomUUID();
           for (const key of ["gross", "refunds", "cents", "fees", "duration"])
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");
@@ -1398,23 +1401,7 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
       "Integration health",
       '<div class="services">' +
         directory +
-        (page === "Integrations"
-          ? [
-              "PostHog analytics",
-              "Google Analytics",
-              "Google Search Console",
-              "Google Cloud",
-              "Resend delivery",
-              "YouTube",
-              "Instagram",
-              "TikTok",
-            ]
-              .map(
-                (name) =>
-                  `<article><h4>${name}</h4>${chip("Planned")}<p>Unavailable</p></article>`,
-              )
-              .join("")
-          : "") +
+        (page === "Integrations" ? otherServices(state, product) : "") +
         "</div>",
     );
   }
@@ -1578,6 +1565,8 @@ ${["product", "account", "resource", "repository"].map((k) => `<input type="hidd
     $("all-alerts").onclick = () => $("open-notifications").click();
   for (const b of document.querySelectorAll("[data-service]"))
     b.onclick = () => go("Integrations", b.dataset.service);
+  for (const b of document.querySelectorAll("[data-publishing]"))
+    b.onclick = () => go("Marketing", "Social media");
   if (product)
     for (const select of document.querySelectorAll(
       '#content select[name="product"]',

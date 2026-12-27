@@ -185,8 +185,9 @@
     "impact": "A revenue or expense saved again after its answer was lost is counted twice in the totals",
     "reproduce": "Record an expense with no reference, stop the answer before it reaches the browser, and press the button again. Both rows are stored",
     "correction": "Send one ID with each form and store it once: the server returns the first record when the same ID arrives again",
-    "status": "open",
-    "issue": null
+    "status": "resolved",
+    "issue": null,
+    "resolution": "Each form sends one ID and the server stores it once. tests/api.test.js and tests/profit.test.js send the same form twice, and browser/journeys.spec.js runs \"a record sent again after its answer was lost is counted once\". The same ID with other values is refused."
   },
   {
     "id": "DEFECT-PRISM-SYNC-001",
@@ -198,8 +199,9 @@
     "impact": "The directory under Integrations says that eight services, such as Google Analytics and YouTube, are planned and unavailable, also when they are connected and working",
     "reproduce": "Connect Google Analytics and open Integrations, Directory",
     "correction": "Show each service's own state from the accounts Prism already reads, and leave out the fixed list",
-    "status": "open",
-    "issue": null
+    "status": "resolved",
+    "issue": null,
+    "resolution": "The directory lists each service with its accounts and their last known state. browser/journeys.spec.js checks a connected and a disconnected service in \"a refused or expired Google grant saves nothing new and keeps the last good directory\"."
   },
   {
     "id": "DEFECT-PRISM-SUBS-001",
@@ -210,8 +212,9 @@
     "journey": "Inspect subscription analytics",
     "impact": "Paying subscriptions and Active subscriptions can show different numbers for the same people, because only one of them counts a store's grace period",
     "reproduce": "Let a renewal fail with a grace period. The first card leaves the subscription out and the second counts it. README.md and FINANCE.md describe one rule each",
-    "correction": "For the owner to decide: one rule for both cards and both documents",
-    "status": "open",
-    "issue": null
+    "correction": "Say on the card which rule it uses, or use one rule for both",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "Both rules stay, as README.md and FINANCE.md describe them: one counts who pays now, the other who has access. The card for active subscriptions now says that it includes a store's grace period. The owner can still choose one rule for both."
   }
 ]

@@ -236,6 +236,31 @@ test("currency conversion needs a recent saved rate and keeps the original amoun
   db.close();
 });
 
+test("the same form sent twice adds one record, and never hides a changed one", () => {
+  const db = setup();
+  const sent = {
+    type: "expense:software",
+    description: "Hosting",
+    form: "4f0e1f7e-3a36-4c3e-8d92-52a3f0a9c001",
+  };
+  const rows = () => db.prepare("SELECT cents FROM entries").all().length;
+  for (let i = 0; i < 2; i++)
+    assert.equal(record(db, sent).message, "Record saved");
+  assert.equal(rows(), 1);
+  for (const change of [
+    { amount: "101" },
+    { product: "b" },
+    { type: "expense:ai" },
+    { date: "2026-03-06" },
+    { description: "Other" },
+  ])
+    assert.throws(() => record(db, { ...sent, ...change }), /already saved/);
+  assert.throws(() => record(db, { ...sent, form: "x" }), /Invalid form ID/);
+  assert.equal(rows(), 1);
+  record(db, { ...sent, form: undefined });
+  assert.equal(rows(), 2);
+  db.close();
+});
 test("imports are atomic, repeatable and keep genuine repeats", () => {
   const db = setup();
   const csv =

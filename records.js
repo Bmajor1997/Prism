@@ -10,6 +10,7 @@ import {
   parseCents,
   required,
   safe,
+  savedBefore,
   tallyRows,
   transaction,
 } from "./money.js";
@@ -85,7 +86,7 @@ export function insertRecord(db, v) {
   )
     return null;
   const usd = convert(db, v.original, currency, v.date);
-  const id = randomUUID();
+  const id = v.form ?? randomUUID();
   db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
     id,
     v.product,
@@ -109,11 +110,26 @@ export function insertRecord(db, v) {
 export function addRecord(db, v) {
   const [kind, category] = String(v.type).split(":");
   return transaction(db, () => {
+    const original = parseCents(v.amount, { currency: v.currency || "USD" });
+    const saved = savedBefore(
+      db,
+      v,
+      (row) =>
+        row.product === v.product &&
+        row.kind === kind &&
+        row.category === category &&
+        row.date === v.date &&
+        row.original_cents === original &&
+        row.original_currency === (v.currency || "USD") &&
+        row.description === (v.description ?? "").trim() &&
+        row.campaign === (v.campaign || null),
+    );
+    if (saved) return { message: "Record saved" };
     const id = insertRecord(db, {
       ...v,
       kind,
       category,
-      original: parseCents(v.amount, { currency: v.currency || "USD" }),
+      original,
       ...(v.reference &&
         references(v.product, kind, category, v.reference.trim())),
     });
