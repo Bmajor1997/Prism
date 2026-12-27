@@ -226,7 +226,7 @@ test("a preview reports every row, saves nothing and hides database detail", () 
 test("a form ID finds the record it stored, and nothing else", () => {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE entries(id TEXT,product TEXT,kind TEXT,cents INTEGER,date TEXT);
-CREATE TABLE entry_details(entry TEXT,category TEXT,description TEXT,original_currency TEXT,original_cents INTEGER,campaign TEXT)`);
+CREATE TABLE entry_details(entry TEXT,category TEXT,description TEXT,original_currency TEXT,original_cents INTEGER,campaign TEXT,reference TEXT)`);
   const form = "4f0e1f7e-3a36-4c3e-8d92-52a3f0a9c001";
   const never = () => assert.fail("nothing to compare");
   assert.equal(savedBefore(db, {}, never), null);
@@ -234,9 +234,9 @@ CREATE TABLE entry_details(entry TEXT,category TEXT,description TEXT,original_cu
   db.prepare("INSERT INTO entries VALUES(?,'a','expense',5,'2026-03-01')").run(
     form,
   );
-  db.prepare("INSERT INTO entry_details VALUES(?,'ai','x','EUR',4,NULL)").run(
-    form,
-  );
+  db.prepare(
+    "INSERT INTO entry_details VALUES(?,'ai','x','EUR',4,NULL,'r')",
+  ).run(form);
   let seen;
   assert.equal(
     savedBefore(db, { form }, (row) => (seen = row)),
@@ -245,6 +245,7 @@ CREATE TABLE entry_details(entry TEXT,category TEXT,description TEXT,original_cu
   assert.equal(seen.cents, 5);
   assert.equal(seen.original_cents, 4);
   assert.equal(seen.category, "ai");
+  assert.equal(seen.reference, "r");
   assert.throws(() => savedBefore(db, { form }, () => false), {
     message:
       "This form was already saved with other values. Reload to see that record before saving again",

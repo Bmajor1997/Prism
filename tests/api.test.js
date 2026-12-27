@@ -171,6 +171,32 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
         (await request("/api/entries", { ...entry, ...patch })).status,
         400,
       );
+    // A notification is read, and dismissed, through the address the page uses.
+    const urgent = await request("/api/feedback/create", {
+      product: "relish",
+      type: "bug",
+      priority: "urgent",
+      title: "Checkout fails",
+      body: "It stops at the last step.",
+      source: "Email",
+    });
+    assert.ok(urgent.ok);
+    const notice = async () =>
+      (await (await request("/api/state")).json()).notifications.find((n) =>
+        n.title.includes("Checkout fails"),
+      );
+    const { key, product } = await notice();
+    for (const [action, read, dismissed] of [
+      ["read", 1, 0],
+      ["unread", 0, 0],
+      ["dismiss", 0, 1],
+    ]) {
+      assert.ok(
+        (await request("/api/notifications", { key, product, action })).ok,
+      );
+      const now = await notice();
+      assert.deepEqual([now.read, now.dismissed], [read, dismissed]);
+    }
     assert.equal(
       (await request("/api/campaigns", { product: "relish", name: "Launch" }))
         .status,

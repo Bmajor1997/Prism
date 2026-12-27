@@ -56,7 +56,7 @@ export function savedBefore(db, v, matches) {
     throw Error("Invalid form ID");
   const row = db
     .prepare(
-      "SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.campaign FROM entries e LEFT JOIN entry_details d ON d.entry=e.id WHERE e.id=?",
+      "SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.campaign,d.reference FROM entries e LEFT JOIN entry_details d ON d.entry=e.id WHERE e.id=?",
     )
     .get(v.form);
   if (row && !matches(row))

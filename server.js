@@ -967,7 +967,7 @@ const server = http.createServer(async (req, res) => {
         } else if (url.pathname === "/api/content-status") {
           transitionContent(db, v);
         } else if (url.pathname === "/api/notifications") {
-          updateNotification(db, v.form, v.product, v.action);
+          updateNotification(db, v.key, v.product, v.action);
         } else if (url.pathname === "/api/integrations/firebase-list") {
           return res.end(JSON.stringify(await firebaseProjects(v.accessToken)));
         } else if (url.pathname === "/api/integrations/firebase-disconnect") {

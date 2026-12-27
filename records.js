@@ -111,6 +111,9 @@ export function addRecord(db, v) {
   const [kind, category] = String(v.type).split(":");
   return transaction(db, () => {
     const original = parseCents(v.amount, { currency: v.currency || "USD" });
+    const named = v.reference
+      ? references(v.product, kind, category, v.reference.trim())
+      : {};
     const saved = savedBefore(
       db,
       v,
@@ -122,7 +125,8 @@ export function addRecord(db, v) {
         row.original_cents === original &&
         row.original_currency === (v.currency || "USD") &&
         row.description === (v.description ?? "").trim() &&
-        row.campaign === (v.campaign || null),
+        row.campaign === (v.campaign || null) &&
+        row.reference === (named.reference ?? null),
     );
     if (saved) return { message: "Record saved" };
     const id = insertRecord(db, {
@@ -130,8 +134,7 @@ export function addRecord(db, v) {
       kind,
       category,
       original,
-      ...(v.reference &&
-        references(v.product, kind, category, v.reference.trim())),
+      ...named,
     });
     if (!id) throw Error("This reference is already recorded");
     return { message: "Record saved" };

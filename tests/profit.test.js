@@ -253,6 +253,7 @@ test("the same form sent twice adds one record, and never hides a changed one", 
     { type: "expense:ai" },
     { date: "2026-03-06" },
     { description: "Other" },
+    { reference: "order-1" },
   ])
     assert.throws(() => record(db, { ...sent, ...change }), /already saved/);
   assert.throws(() => record(db, { ...sent, form: "x" }), /Invalid form ID/);
