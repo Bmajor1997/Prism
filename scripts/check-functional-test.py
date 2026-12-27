@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 
 audit = runpy.run_path("scripts/check-functional.py")
@@ -51,6 +52,34 @@ class FunctionalEvidence(unittest.TestCase):
         test = {"path":"tests/editor.ts", "case":"saves", "runner":"separate"}
         result = audit["outcome"](test,"","ui",[("tests/list.ts","saves","passed")])
         self.assertNotEqual(result,"passed")
+
+    def test_combined_report_counts_each_check_once_and_never_hides_one(self):
+        def report(suite, *results, **changes):
+            tests = [dict(path=f"{n}.test", case=n, runner=n, result=r) for n, r in zip(("a", "b", "c"), results)]
+            gaps = [dict(id="G1", capability="X-A-001", status="open", severity="P1", classification="confirmed defect"),
+                    dict(id="G2", capability="X-A-001", status="resolved", severity="P0", classification="confirmed defect")]
+            data = dict(repository="X", suite=suite, sha="1", date="d", comparison="0", gaps=gaps, executed=True,
+                        journeys={"X-A-001": dict(name="Do it", tests=tests)}, **changes)
+            path = Path(folder, suite + data["sha"])
+            path.write_text(json.dumps(data))
+            return path
+        with tempfile.TemporaryDirectory() as folder:
+            away = audit["UNCOLLECTED"]
+            node, ui = report("node", "passed", away, away), report("ui", away, "missing or ambiguous", away)
+            combined, summary = audit["combine"]([node, ui])
+            self.assertEqual(combined["totals"], {"passed":1, "failed":1, "not run":1})
+            self.assertEqual((combined["complete"], combined["defects"]), (0, {"P0":0, "P1":1}))
+            self.assertIn("| X-A-001 Do it | 1 | 1 | 1 | G1 |", summary)
+            # A suite whose job stopped before it began has no results, whatever its report says of each check.
+            ui.write_text(json.dumps(dict(json.loads(ui.read_text()), executed=False)))
+            self.assertEqual(audit["combine"]([node, ui])[0]["totals"], {"passed":1, "failed":0, "not run":2})
+            for wrong in ([], [node, node]):
+                with self.assertRaises(ValueError):
+                    audit["combine"](wrong)
+            other = json.loads(ui.read_text())
+            ui.write_text(json.dumps(dict(other, sha="2")))
+            with self.assertRaises(ValueError):
+                audit["combine"]([node, ui])
 
 
 if __name__ == "__main__":

@@ -9,9 +9,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Isolate business databases and revoke old sessions on recovery",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"a recovered account keeps its records, ends old sessions and stays apart from other businesses\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Checked in Chromium only. Screen reader use needs a manual check."
   },
   {
     "id": "EVIDENCE-PRISM-PRODUCT-001",
@@ -23,9 +23,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Keep product events scoped and business totals consistent on narrow screens",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"Product Headquarters agrees with Home on a phone and keeps each product's events apart\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Checked in Chromium only. Screen reader use needs a manual check."
   },
   {
     "id": "EVIDENCE-PRISM-SALES-001",
@@ -37,9 +37,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Exclude test purchases and deduplicate transactions and refunds",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"RevenueCat sales count once, leave out test purchases and subtract refunds\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. RevenueCat events are synthetic. Delivery from the live service needs an owner account."
   },
   {
     "id": "EVIDENCE-PRISM-PROFIT-001",
@@ -51,9 +51,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Count shared costs once and preserve unavailable amounts instead of showing zero or sample data",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"profit counts a shared invoice once and never shows zero for a month without records\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Checked in Chromium only. Screen reader use needs a manual check."
   },
   {
     "id": "EVIDENCE-PRISM-SUBS-001",
@@ -65,9 +65,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Distinguish customers and subscriptions and normalize annual plans",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"subscription analytics separates customers from subscriptions and spreads annual plans\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. RevenueCat events are synthetic. Delivery from the live service needs an owner account."
   },
   {
     "id": "EVIDENCE-PRISM-SYNC-001",
@@ -79,9 +79,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Reject expired grants and identify missing or stale data without losing prior valid data",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"a refused or expired Google grant saves nothing new and keeps the last good directory\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Google is a stand-in in the journey. Live access and quotas need an owner account."
   },
   {
     "id": "EVIDENCE-PRISM-GOALS-001",
@@ -93,9 +93,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Compare monthly pace and record a single outcome",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"a revenue goal shows its pace, survives a restart and closes with one outcome\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Checked in Chromium only. Screen reader use needs a manual check."
   },
   {
     "id": "EVIDENCE-PRISM-BRIEF-001",
@@ -107,9 +107,9 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Use actual evidence and disclose missing data for the selected period",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
-    "status": "open",
+    "status": "resolved",
     "issue": null,
-    "resolution": null
+    "resolution": "browser/journeys.spec.js runs \"a briefing uses recorded evidence, names what is missing and is written once\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. Checked in Chromium only. Screen reader use needs a manual check."
   },
   {
     "id": "EVIDENCE-PRISM-PUBLISH-001",
@@ -121,6 +121,48 @@
     "impact": "Full outcome unconfirmed",
     "reproduce": "Prevent cross-product mixing and require explicit approval before publishing",
     "correction": "Needs browser journey with isolated SQLite workspaces. Service fixtures cannot establish live availability.",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "browser/journeys.spec.js runs \"a video is published once, only after approval and only for its own product\" on every pull request against a hosted server with its own SQLite databases, including a refusal or interruption and a restart. YouTube is a stand-in in the journey. Live publishing and its approval need an owner account."
+  },
+  {
+    "id": "DEFECT-PRISM-PROFIT-001",
+    "capability": "PRISM-PROFIT-001",
+    "classification": "confirmed defect",
+    "severity": "P1",
+    "evidence": "public/app.js",
+    "journey": "Review business revenue and expenses",
+    "impact": "A record could be saved under another product than the one chosen, so the totals of both were wrong",
+    "reproduce": "On a slow connection save a record, choose another product before the page has loaded again, then save the next record",
+    "correction": "Do not accept changes in a form that is about to be drawn again",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "The page is locked until the save has loaded. browser/journeys.spec.js runs \"a form cannot be changed while its save is still loading\"."
+  },
+  {
+    "id": "EVIDENCE-PRISM-SYNC-002",
+    "capability": "PRISM-SYNC-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Connect the live Google, YouTube and RevenueCat accounts and refresh them",
+    "impact": "The journeys use stand-ins, so live sign-in, delivery and limits are unconfirmed",
+    "reproduce": "With the owner's accounts, connect each service, refresh it and compare its figures with the service's own page",
+    "correction": "Manual evidence with the owner's accounts. CI holds no live credentials.",
+    "status": "open",
+    "issue": null,
+    "resolution": null
+  },
+  {
+    "id": "EVIDENCE-PRISM-ACCESS-002",
+    "capability": "PRISM-ACCESS-001",
+    "classification": "verification blocker",
+    "severity": null,
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Use Prism with a screen reader and in Safari and Firefox",
+    "impact": "The journeys run in Chromium without a screen reader",
+    "reproduce": "With a screen reader on, sign in, open each section, save a record and hear its result",
+    "correction": "Manual evidence with a screen reader.",
     "status": "open",
     "issue": null,
     "resolution": null

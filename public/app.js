@@ -85,6 +85,9 @@ async function load(initial) {
     const opening = !$("login").hidden;
     document.body.classList.add("loading");
     $("content").setAttribute("aria-busy", "true");
+    // Everything here is drawn again, so nothing may be typed or chosen now.
+    // It would be lost, and a record could be filed under another product.
+    $("content").inert = true;
     $("status").textContent = "Loading workspace…";
     const month = $("month").value;
     [state, summary] = await Promise.all([
@@ -115,6 +118,7 @@ async function load(initial) {
   } finally {
     document.body.classList.remove("loading");
     $("content").removeAttribute("aria-busy");
+    $("content").inert = false;
   }
 }
 // The summary figures belong to one month, so another month is fetched when it is
@@ -795,6 +799,9 @@ function bindRecords(root) {
           for (const key of ["gross", "refunds", "cents", "fees", "duration"])
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");
+          f.inert = true;
+          // Every form is drawn again after a save, so a choice made in another one now would be lost.
+          $("content").inert = true;
           if (
             f.dataset.form === "provider-account" &&
             f.elements.namedItem("secret")
@@ -823,8 +830,11 @@ function bindRecords(root) {
               : f.dataset.form === "feedback/import"
                 ? saved.inserted + " imported · " + saved.skipped + " skipped"
                 : "Changes saved");
-        } catch (e) {
+        } catch (error) {
           f.removeAttribute("aria-busy");
+          f.inert = false;
+          $("content").inert = false;
+          e.submitter?.focus({ preventScroll: true });
           if (f.dataset.form === "google/revoke") {
             const alert =
               f.querySelector("[role=alert]") || document.createElement("p");
@@ -836,15 +846,15 @@ function bindRecords(root) {
           }
           const dialog = f.closest("dialog");
           if (dialog) {
-            const error =
+            const notice =
               dialog.querySelector("[role=alert]") ||
               document.createElement("p");
-            error.setAttribute("role", "alert");
-            error.textContent = e.message;
-            dialog.append(error);
+            notice.setAttribute("role", "alert");
+            notice.textContent = error.message;
+            dialog.append(notice);
           } else {
             $("status").classList.add("message");
-            $("status").textContent = e.message;
+            $("status").textContent = error.message;
             $("status").scrollIntoView({ block: "center" });
           }
         }
