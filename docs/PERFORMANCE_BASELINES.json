@@ -1,0 +1,48 @@
+[
+  {
+    "name": "Prism starts and answers",
+    "capability": "PRISM-ACCESS-001",
+    "revision": "e32b3a3f000f73defb47864f142d3c253b60db50",
+    "date": "2026-12-27",
+    "platform": "Linux 6.18.44-fc-v5796, Node v24.24.0",
+    "runner": "Intel(R) Xeon(R) Processor @ 2.80GHz, 4 threads, 16 GB",
+    "method": "Start server.js and wait for its first page",
+    "data": "3 products, 20,000 made-up records over 360 days",
+    "unit": "ms",
+    "samples": [
+      163.51, 152.78, 154.97, 153.39, 143.89, 145.48, 158.63, 149.2, 146.49,
+      162.77, 155.13, 162.63
+    ]
+  },
+  {
+    "name": "Home loads its records",
+    "capability": "PRISM-PRODUCT-001",
+    "revision": "e32b3a3f000f73defb47864f142d3c253b60db50",
+    "date": "2026-12-27",
+    "platform": "Linux 6.18.44-fc-v5796, Node v24.24.0",
+    "runner": "Intel(R) Xeon(R) Processor @ 2.80GHz, 4 threads, 16 GB",
+    "method": "GET /api/state over HTTP, whole answer read",
+    "data": "3 products, 20,000 made-up records over 360 days",
+    "unit": "ms",
+    "samples": [
+      49.03, 66.96, 74.26, 78.27, 38.82, 43.88, 56.92, 38.46, 46.16, 79.47,
+      72.17, 72.91, 70.42, 42.02, 39.74, 44.44, 38.35, 37.06, 40.9, 39.05
+    ]
+  },
+  {
+    "name": "The profit report loads",
+    "capability": "PRISM-PROFIT-001",
+    "revision": "e32b3a3f000f73defb47864f142d3c253b60db50",
+    "date": "2026-12-27",
+    "platform": "Linux 6.18.44-fc-v5796, Node v24.24.0",
+    "runner": "Intel(R) Xeon(R) Processor @ 2.80GHz, 4 threads, 16 GB",
+    "method": "GET /api/performance for one month over HTTP, whole answer read",
+    "data": "3 products, 20,000 made-up records over 360 days",
+    "unit": "ms",
+    "samples": [
+      124.69, 121.46, 110.11, 116.1, 105.82, 107.2, 104.42, 119.56, 105.84,
+      110.12, 110.84, 109.02, 104.14, 103.77, 103.72, 104.85, 106.91, 107.48,
+      100.55, 109.72
+    ]
+  }
+]

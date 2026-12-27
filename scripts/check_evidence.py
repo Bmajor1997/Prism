@@ -24,6 +24,7 @@ REGISTER = "docs/FUNCTIONAL_GAPS.json"
 MATRIX = "docs/FUNCTIONAL_ASSURANCE_REQUIREMENTS.json"
 SURFACES = "docs/PRODUCT_SURFACES.json"
 REPORT = "functional-report.json"
+AUDIT = "functional-audit.yml"
 ARTIFACT = "combined-functional-report"
 REVIEW = "Review readiness"
 SCHEMA = 2
@@ -161,6 +162,9 @@ class Github:
     def file(self, path):
         return self.open(self.root + path)
 
+    def app_id(self, slug):
+        return json.loads(self.open(f"https://api.github.com/apps/{slug}"))["id"]
+
 
 def unusable(run, repository, workflow, branch):
     """Why a run's report cannot be trusted as a baseline, or None."""
@@ -196,13 +200,30 @@ def successful_runs(api, file, branch):
             return
 
 
-def was_reviewed(api, sha):
+def published_by_us(api, creator, app):
+    """This repository's own workflow, or the automation App that its settings name."""
+    if creator["login"] == "github-actions[bot]":
+        return True
+    slug = re.fullmatch(r"([A-Za-z0-9-]+)\[bot\]", creator["login"])
+    return bool(app and slug) and str(api.app_id(slug[1])) == app
+
+
+def was_reviewed(api, sha, app=""):
     """Whether Review readiness accepted the pull request that produced this commit of the default branch."""
     for pull in api.json(f"commits/{sha}/pulls"):
         if pull["merged_at"] and pull["merge_commit_sha"] == sha:
             found = [s for s in api.json(f"commits/{pull['head']['sha']}/statuses?per_page=100") if s["context"] == REVIEW]
-            # Newest first. Only the last word counts, and only from this repository's own workflow.
-            return bool(found) and found[0]["state"] == "success" and found[0]["creator"]["login"] == "github-actions[bot]"
+            # Newest first. Only the last word counts.
+            return bool(found) and found[0]["state"] == "success" and published_by_us(api, found[0]["creator"], app)
+    return None
+
+
+def was_audited(api, branch, now=None):
+    """Whether the weekly functional audit finished on the default branch in the last 15 days."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    for run in successful_runs(api, AUDIT, branch):
+        if run["path"].split("@")[0] == f".github/workflows/{AUDIT}" and run["head_branch"] == branch and run["event"] in ("schedule", "workflow_dispatch"):
+            return now - datetime.datetime.fromisoformat(run["created_at"]) < datetime.timedelta(days=15) or None
     return None
 
 
@@ -356,7 +377,7 @@ def validate_matrix(rows, caps, gaps, controls):
             kind, _, name = ref.partition(":")
             require((kind == "criterion" and name in criteria) or (kind == "capability" and name in known)
                     or (kind == "control" and name in controls) or (kind == "job" and name)
-                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review")) or (kind == "surfaces" and name in ("listed", "connected")), f"{key}: unknown reference {ref}")
+                    or (kind == "journey" and name in known) or (kind == "event" and name in ("baseline", "review", "audit", "performance")) or (kind == "surfaces" and name in ("listed", "connected")), f"{key}: unknown reference {ref}")
         for name in row.get("blockers", []):
             require(name in waiting and waiting[name]["classification"] == "verification blocker"
                     and waiting[name].get("owner_action"), f"{key}: {name} names no owner action")
@@ -401,6 +422,8 @@ def prover(report, jobs, controls, surfaces):
             return {"passed": True, "failed": False}.get(controls.get(name))
         if kind == "surfaces":
             return surfaces and not surfaces["broken" if name == "connected" else "unlisted"]
+        if kind == "event" and name in ("audit", "performance"):
+            return report["baseline"].get("audited") if name == "audit" else report.get("performance") and not report["performance"]["problems"]
         if kind == "event":
             return True if report["baseline"]["sha"] and (name == "baseline" or report["baseline"].get("reviewed")) else None
         return {"success": True, "failure": False}.get(jobs.get(name, {}).get("result"))
@@ -436,6 +459,9 @@ def analyze(caps, gaps, report, events, surfaces):
         found[(f"to review: {item['rule']}", f"{item.get('path', '')}:{item.get('line', '')}")] = item["text"]
     for item in surfaces["decisions"] if surfaces else ():
         found[(item["kind"], ", ".join(item["surfaces"]))] = item["reason"]
+    for item in (report.get("performance") or {}).get("measured", ()):
+        if item["result"].startswith("to review"):
+            found[("performance to review", item["name"])] = item["result"]
     for event in events:
         if event["kind"] in BLOCKING:
             found.setdefault((event["kind"], event["id"]), event["detail"])
@@ -510,12 +536,14 @@ def main():
     cli.add_argument("--jobs", default="{}", help="Results of this run's jobs")
     cli.add_argument("--controls", type=Path, required=True, help="Results of the checks on these scripts themselves")
     cli.add_argument("--surfaces", type=Path, required=True, help="What check-surfaces.mjs found in this commit")
+    cli.add_argument("--performance", type=Path, help="What check_performance.mjs measured in this commit")
     cli.add_argument("--workflow", required=True)
     cli.add_argument("--branch", default="main")
     args = cli.parse_args()
     report = json.loads(Path(REPORT).read_text())
     caps, gaps, rows = (json.loads(Path(name).read_text()) for name in (INVENTORY, REGISTER, MATRIX))
     controls = json.loads(args.controls.read_text())
+    report["performance"] = json.loads(args.performance.read_text()) if args.performance else None
     validate_matrix(rows, caps, gaps, controls)
     require(report["sha"] == git("rev-parse", "HEAD"), "The report belongs to another commit")
     compared = os.environ["COMPARISON_SHA"]
@@ -528,7 +556,8 @@ def main():
     api = Github(repository, os.environ["GITHUB_TOKEN"])
     baseline, source = find_baseline(api, repository, args.workflow, args.branch,
                                      report["repository"], is_ancestor)
-    source["reviewed"] = was_reviewed(api, source["sha"]) if source["sha"] else None
+    source["reviewed"] = was_reviewed(api, source["sha"], os.getenv("AUTOMATION_APP_ID", "")) if source["sha"] else None
+    source["audited"] = was_audited(api, args.branch)
     since = source["sha"] or compared
     before = json.loads(git("show", f"{since}:{INVENTORY}"))
     listed = json.loads(git("show", f"{since}:{SURFACES}"))["groups"] if git("ls-tree", since, SURFACES) else []

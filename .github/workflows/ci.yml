@@ -63,7 +63,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:browser
         env:
           PRISM_MATRIX: "1"
@@ -196,6 +196,9 @@ jobs:
         run: node scripts/check-surfaces.mjs
       - name: Break the product in a copy and see the checks fail
         run: python3 scripts/check_breaks_test.py --save controls.json
+      - name: Measure what decides whether the product is usable
+        run: |
+          node scripts/check_performance.mjs
       - name: Judge every criterion against the last trusted report
         env:
           COMPARISON_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -204,7 +207,7 @@ jobs:
           NEEDED: node ui
         run: |
           read -ra suites <<< "$NEEDED"
-          python3 scripts/check_evidence.py --workflow .github/workflows/ci.yml --controls controls.json --surfaces functional-surfaces.json --jobs "$RESULTS" --expect "${suites[@]}"
+          python3 scripts/check_evidence.py --workflow .github/workflows/ci.yml --controls controls.json --surfaces functional-surfaces.json --performance functional-performance.json --jobs "$RESULTS" --expect "${suites[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:

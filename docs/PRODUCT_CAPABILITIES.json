@@ -39,7 +39,7 @@
     ],
     "dimensions": ["contract", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
+    "limitations": "Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -141,7 +141,7 @@
       "recovery"
     ],
     "status": "implemented, runtime unverified",
-    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
+    "limitations": "Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -309,7 +309,7 @@
     ],
     "dimensions": ["integration", "recovery", "persistence", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
+    "limitations": "Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -463,7 +463,7 @@
     ],
     "dimensions": ["integration", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
+    "limitations": "Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },
@@ -525,7 +525,7 @@
     ],
     "dimensions": ["integration", "persistence", "recovery", "controls"],
     "status": "implemented, runtime unverified",
-    "limitations": "Checked in Chromium only. Screen reader use needs a manual check.",
+    "limitations": "Screen reader use needs a manual check.",
     "recovery": "Interrupt before confirmation, reopen and retry. Check for loss, false success or duplicates.",
     "accessibility": "Complete with named controls and check focus and failure feedback using keyboard and screen reader"
   },

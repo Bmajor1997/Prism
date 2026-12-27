@@ -154,10 +154,17 @@ const address = (text) =>
     .split(/[?#]/)[0]
     .replace(/\/\([^)]*\)/g, "")
     .replace(/(.)\/$/, "$1") || "/";
-const same_screen = (screen, wanted) =>
-  new RegExp(
-    `^${screen.replace(/[.*+?^${}()|\\]/g, "\\$&").replace(/\[[^\]]+\]/g, "[^/]+")}$`,
-  ).test(wanted);
+/** A part in brackets stands for any one part of an address. */
+const same_screen = (screen, wanted) => {
+  const parts = screen.split("/"),
+    asked = wanted.split("/");
+  return (
+    parts.length === asked.length &&
+    parts.every((part, i) =>
+      /^\[.+\]$/.test(part) ? asked[i] !== "" : part === asked[i],
+    )
+  );
+};
 
 /** Code that may be unfinished. Each rule reads the structure of the code, and a comment that explains it is enough. */
 export function inspect(path, tree, text) {
@@ -333,6 +340,33 @@ export function inspect_checks(root, parse, capabilities) {
   return found;
 }
 
+/** Whether this address decides which code answers: a key in a table of routes, or a branch that is taken for it. */
+function routes(node, parents) {
+  const line = [...parents, node];
+  if (parents.at(-1)?.type === "Property" && parents.at(-1).key === node)
+    return true;
+  const at = line.findLastIndex((n) => n.type === "IfStatement");
+  const branch = line[at];
+  if (at < 0 || line[at + 1] !== branch.test) return false;
+  const inside = line.slice(at + 1);
+  const only =
+    branch.consequent.type === "BlockStatement" &&
+    branch.consequent.body.length === 1
+      ? branch.consequent.body[0]
+      : branch.consequent;
+  // A branch that only refuses a request does not answer it.
+  return (
+    only.type !== "ThrowStatement" &&
+    !inside.some(
+      (n) =>
+        n.type === "ConditionalExpression" ||
+        n.operator === "!" ||
+        n.operator === "!==" ||
+        n.operator === "!=",
+    )
+  );
+}
+
 /** Everything the product offers, and everything its own code asks for. */
 export async function discover(root, config, capabilities = []) {
   const parse = find_parser(root, config.parser ?? ["."]);
@@ -367,9 +401,9 @@ export async function discover(root, config, capabilities = []) {
   const asked = new Map();
   const mentioned_names = new Set();
   for (const path of code(config.endpoints))
-    strings(path, ({ text, whole }) => {
+    strings(path, ({ text, whole }, node, parents) => {
       const match = /^(?:[A-Z]+ )?(\/api\/[\w./-]+)$/.exec(text);
-      if (match && whole) endpoints.add(match[1]);
+      if (match && whole && routes(node, parents)) endpoints.add(match[1]);
     });
   const ask = (text, whole, path, node) => {
     const name = text.split("?")[0];
@@ -424,13 +458,46 @@ export async function discover(root, config, capabilities = []) {
   }
 
   // Named actions and views that one general endpoint runs
-  for (const { kind, file, object, used_in, keys } of config.objects ?? []) {
+  for (const {
+    kind,
+    file,
+    object,
+    used_in,
+    keys,
+    table,
+    attribute,
+  } of config.objects ?? []) {
     // Loading the module gives the real names, including the ones it works out itself.
     const module = await import(pathToFileURL(resolve(root, file)).href);
     const names = new Set(Object.keys(module[object]));
     const wanted = new Map();
-    for (const path of code(used_in))
-      walk(read(path).tree, (node) => {
+    for (const path of code(used_in)) {
+      const { text, tree } = read(path);
+      // The page may name one in its own HTML, or keep a table of the ones it shows.
+      if (attribute)
+        for (const { index, 1: name } of text.matchAll(/([\w-]+="[\w-]+)"/g)) {
+          const [key, value] = name.split('="');
+          if (key === attribute)
+            wanted.set(value, [
+              path,
+              {
+                loc: {
+                  start: { line: text.slice(0, index).split("\n").length },
+                },
+              },
+            ]);
+        }
+      walk(tree, (node) => {
+        if (
+          table &&
+          node.type === "VariableDeclarator" &&
+          node.id.name === table
+        )
+          walk(node.init, (item) => {
+            if (item.type === "Property")
+              for (const value of values(item.value))
+                if (value.whole) wanted.set(value.text, [path, item]);
+          });
         if (
           node.type === "Property" &&
           keys.includes(node.key.name ?? node.key.value)
@@ -438,6 +505,7 @@ export async function discover(root, config, capabilities = []) {
           for (const value of values(node.value))
             if (value.whole) wanted.set(value.text, [path, node]);
       });
+    }
     // The page may also send one by its address.
     for (const [address, { path, line, whole }] of asked)
       if (whole && address.startsWith(`/api/${kind}/`))
@@ -447,8 +515,11 @@ export async function discover(root, config, capabilities = []) {
         ]);
     for (const name of names) {
       surfaces.add(`${kind}:${name}`);
-      if (keys.length && !wanted.has(name))
-        candidates.push({ rule: `${kind} no form names`, text: name });
+      if (used_in.length && !wanted.has(name))
+        candidates.push({
+          rule: `${kind} no ${table ? "page" : "form"} names`,
+          text: name,
+        });
     }
     for (const [name, [path, node]] of wanted)
       if (!names.has(name))

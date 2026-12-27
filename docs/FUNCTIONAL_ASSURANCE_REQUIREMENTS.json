@@ -506,9 +506,16 @@
     "done_when": "A scheduled run on main has published its findings for a person to review",
     "evidence": "A completed audit run",
     "capabilities": [],
-    "implementation": ["docs/FUNCTIONAL_ASSURANCE.md"],
-    "verification": [],
-    "remaining": "Added with the AI audit change, using the existing review credential"
+    "implementation": [
+      ".github/workflows/functional-audit.yml",
+      ".github/reviewer/audit-prompt.md"
+    ],
+    "verification": [
+      "control:test_the_weekly_audit_can_only_report",
+      "control:test_only_a_recent_audit_of_main_counts",
+      "event:audit"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-20-01",
@@ -681,9 +688,15 @@
     "done_when": "Repeated measurements of a representative workload are kept with their spread",
     "evidence": "Performance record of the run",
     "capabilities": [],
-    "implementation": ["docs/FUNCTIONAL_ASSURANCE.md"],
-    "verification": [],
-    "remaining": "Added with the coverage and platform change"
+    "implementation": [
+      "scripts/check_performance.mjs",
+      "docs/PERFORMANCE_BASELINES.json"
+    ],
+    "verification": [
+      "control:test_a_slow_result_is_a_hint_and_an_incomplete_baseline_an_error",
+      "event:performance"
+    ],
+    "remaining": ""
   },
   {
     "id": "PRISM-REQ-25-01",

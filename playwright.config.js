@@ -37,6 +37,17 @@ export default defineConfig({
     ["html", { open: "never" }],
     ["json", { outputFile: "test-results/ui-results.json" }],
   ],
+  // Every journey also runs in the engines of Firefox and Safari. CI installs them; PRISM_MATRIX asks for them.
+  projects: [
+    { name: "chromium" },
+    ...(process.env.PRISM_MATRIX
+      ? ["firefox", "webkit"].map((name) => ({
+          name,
+          testMatch: "journeys.spec.js",
+          use: { browserName: name },
+        }))
+      : []),
+  ],
   webServer: [
     server(port, temporary("prism-browser-")),
     // A second workspace with synthetic records in every state a report can

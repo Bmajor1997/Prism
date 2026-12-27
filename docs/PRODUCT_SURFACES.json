@@ -28,8 +28,10 @@
         "kind": "view",
         "file": "views.js",
         "object": "views",
-        "used_in": [],
-        "keys": []
+        "used_in": ["public"],
+        "keys": [],
+        "table": "reports",
+        "attribute": "data-insight"
       }
     ],
     "source": ["public", "."],
