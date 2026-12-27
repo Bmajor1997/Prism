@@ -356,6 +356,16 @@ test("a refused or expired Google grant saves nothing new and keeps the last goo
     await expect(saved).toContainText("Directory synced", { timeout: 1000 });
   }).toPass();
   await expect(saved).toContainText("https://alpha.example/");
+  // The directory of services tells the same.
+  await page.goto("/#page=Integrations&section=Directory");
+  const service = (name) =>
+    page.getByRole("article").filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
+  await expect(service("Google Search Console")).toContainText(
+    "Search owner · Directory synced",
+  );
+  await expect(service("Google Analytics")).toContainText("Disconnected");
 
   // Two days later Google no longer accepts the grant.
   await prism.stop();
@@ -506,6 +516,36 @@ test("a form cannot be changed while its save is still loading", async ({
   answer();
   await expect(status(page)).toContainText("Changes saved");
   expect(await reachable()).toBe(true);
+});
+
+test("a record sent again after its answer was lost is counted once", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  await open_section(page, "page=Finance&section=Revenue");
+  const form = page.locator("form[data-form=entries]:visible");
+  await form.getByLabel("Type").selectOption("revenue");
+  await form.getByLabel("Amount (USD)").fill("300");
+  await form.getByLabel("Date").fill("2026-11-03");
+  // Prism stores the record, and the connection ends before it can say so.
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (address, options) => {
+      const answer = await send(address, options);
+      if (address !== "/api/entries") return answer;
+      window.fetch = send;
+      throw TypeError("Failed to fetch");
+    };
+  });
+  const save = form.getByRole("button", { name: "Save record" });
+  await save.click();
+  await expect(status(page)).toHaveClass(/message/);
+  await save.click();
+  await expect(status(page)).toContainText("Changes saved");
+  await open_section(page, "page=Home");
+  await expect(card(page, "Monthly revenue")).toHaveText("$300");
 });
 
 test("a video is published once, only after approval and only for its own product", async ({

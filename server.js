@@ -110,6 +110,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { validDate } from "./domain.js";
+import { savedBefore } from "./money.js";
 const mode = process.env.PRISM_MODE ?? "local";
 if (
   !["hosted", "local"].includes(mode) ||
@@ -734,6 +735,11 @@ const server = http.createServer(async (req, res) => {
                 "SELECT * FROM marketing_content ORDER BY scheduled IS NULL,scheduled,updated DESC",
               )
               .all(),
+            social: db
+              .prepare(
+                "SELECT product,platform,name,error FROM social_accounts WHERE credential<>'' ORDER BY platform,name",
+              )
+              .all(),
             publications: db
               .prepare(
                 "SELECT p.id,p.product,p.content,p.title,p.status,p.due,p.created,p.finished,a.platform FROM publications p JOIN social_accounts a ON a.id=p.account ORDER BY p.due",
@@ -831,7 +837,7 @@ const server = http.createServer(async (req, res) => {
           setImmediate(worker.tick);
           return res.end("{}");
         }
-        const id = randomUUID();
+        let id = randomUUID();
         if (
           v.product &&
           !db.prepare("SELECT 1 FROM products WHERE id=?").get(v.product)
@@ -1084,6 +1090,27 @@ const server = http.createServer(async (req, res) => {
             !validDate(v.date)
           )
             throw Error("Invalid amount or date");
+          let saved;
+          try {
+            saved = savedBefore(
+              db,
+              v,
+              (row) =>
+                row.product === v.product &&
+                row.kind === v.kind &&
+                row.cents === v.cents &&
+                row.date === v.date,
+            );
+          } catch (e) {
+            if (e.constructor !== Error || e.code) throw e;
+            res.writeHead(400);
+            return res.end(JSON.stringify({ error: e.message }));
+          }
+          if (saved) {
+            res.writeHead(201);
+            return res.end(JSON.stringify({ id: saved }));
+          }
+          id = v.form ?? id;
           db.prepare("INSERT INTO entries VALUES (?,?,?,?,?)").run(
             id,
             v.product,

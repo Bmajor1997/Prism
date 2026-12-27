@@ -139,6 +139,27 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
       date: "2026-12-18",
     };
     assert.equal((await request("/api/entries", entry)).status, 201);
+    // The same form sent again, as after a lost answer, is stored once.
+    const again = {
+      ...entry,
+      kind: "expense",
+      cents: 100,
+      form: "0b5f6f0a-6f7e-4a53-9d0e-0d6a8a7d1c11",
+    };
+    const ids = [];
+    for (let i = 0; i < 2; i++) {
+      const answer = await request("/api/entries", again);
+      assert.equal(answer.status, 201);
+      ids.push((await answer.json()).id);
+    }
+    assert.deepEqual(ids, [again.form, again.form]);
+    const changed = await request("/api/entries", { ...again, cents: 200 });
+    assert.equal(changed.status, 400);
+    assert.match((await changed.json()).error, /already saved/);
+    assert.equal(
+      (await request("/api/entries", { ...again, form: "1" })).status,
+      400,
+    );
     for (const patch of [
       { cents: -1 },
       { cents: 1.5 },
@@ -150,14 +171,42 @@ test("authenticated API persists records, rejects invalid inputs and enforces pr
         (await request("/api/entries", { ...entry, ...patch })).status,
         400,
       );
+    // A notification is read, and dismissed, through the address the page uses.
+    const urgent = await request("/api/feedback/create", {
+      product: "relish",
+      type: "bug",
+      priority: "urgent",
+      title: "Checkout fails",
+      body: "It stops at the last step.",
+      source: "Email",
+    });
+    assert.ok(urgent.ok);
+    const notice = async () =>
+      (await (await request("/api/state")).json()).notifications.find((n) =>
+        n.title.includes("Checkout fails"),
+      );
+    const { key, product } = await notice();
+    for (const [action, read, dismissed] of [
+      ["read", 1, 0],
+      ["unread", 0, 0],
+      ["dismiss", 0, 1],
+    ]) {
+      assert.ok(
+        (await request("/api/notifications", { key, product, action })).ok,
+      );
+      const now = await notice();
+      assert.deepEqual([now.read, now.dismissed], [read, dismissed]);
+    }
     assert.equal(
       (await request("/api/campaigns", { product: "relish", name: "Launch" }))
         .status,
       201,
     );
     const state = await (await request("/api/state")).json();
-    assert.equal(state.entries.length, 1);
-    assert.equal(state.entries[0].cents, 12345);
+    assert.deepEqual(
+      state.entries.map((e) => e.cents),
+      [12345, 100],
+    );
     assert.equal(state.campaigns.length, 1);
     const campaign = state.campaigns[0];
     assert.equal(
