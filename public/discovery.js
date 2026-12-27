@@ -43,28 +43,16 @@ export function searchRecords(state, query, product = "") {
     .sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title))
     .slice(0, 30);
 }
-export function compareProducts(products, entries, month) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw Error("Invalid month");
-  return products.map((product) => {
-    const rows = entries.filter(
-      (e) => e.product === product.id && e.date.startsWith(month),
-    );
-    if (!rows.length)
-      return {
-        id: product.id,
-        name: product.name,
-        revenue: null,
-        expenses: null,
-        profit: null,
-      };
-    const sum = (kind) =>
-      rows.filter((e) => e.kind === kind).reduce((n, e) => n + e.cents, 0);
+// Product rows from the profit statement, in the order the products are listed.
+export function compareProducts(products, rows) {
+  return products.map(({ id, name }) => {
+    const row = rows.find((r) => r.product === id);
     return {
-      id: product.id,
-      name: product.name,
-      revenue: sum("revenue"),
-      expenses: sum("expense"),
-      profit: sum("revenue") - sum("expense"),
+      id,
+      name,
+      revenue: row?.revenue ?? null,
+      expenses: row?.costs ?? null,
+      profit: row?.profit ?? null,
     };
   });
 }

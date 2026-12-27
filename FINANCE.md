@@ -17,7 +17,7 @@ Manual records and RevenueCat records can describe the same sale. Each product c
 | Gross profit               | Proceeds less hosting, AI, storage and email costs                                                                                |
 | Estimated operating profit | Gross profit less marketing, media, software, other and shared costs, before income tax                                           |
 
-An empty revenue source leaves profit unavailable. A shared invoice counts once in business totals and by its saved split in product totals.
+An empty revenue source leaves profit unavailable. The Home, product and Intelligence figures use this same statement: Monthly and Annual revenue are gross revenue, Net profit is estimated operating profit and Monthly expenses are costs and fees. A shared invoice counts once in business totals and by its saved split in product totals.
 
 Per-subscription figures divide by active subscriptions observed at month end. Break-even divides non-direct costs by contribution per subscription. Acquisition cost divides recorded marketing costs by new subscriptions, including unpaid acquisition. Lifetime value is contribution MRR per subscription divided by monthly churn. It needs a fully covered month, at least 20 opening subscriptions and some churn.
 
@@ -32,6 +32,15 @@ Records CSV columns are `date`, `type` (`revenue` or `expense`), `amount` and `c
 Other currencies need a saved exchange rate dated within the 35 days before the record. The original amount, rate and rate source stay with the record. Bank lines in other currencies are never added to USD totals.
 
 Bank descriptions and account names mask digit sequences of eight or more before saving. A payout is reported as missing only when an imported statement covers its date. No bank is contacted.
+
+## Corrections
+
+Finance → Records & imports can remove a record, a usage cost, a payout and one posted month of a recurring expense. Finance → Recurring expenses can remove a recurring expense itself. Each needs a ticked confirmation and is written to the audit log. To correct an entry, remove it and record it again; its reference can be reused.
+
+- Removing a shared usage cost also removes its split between products.
+- Removing a payout returns its matched bank deposit to unmatched.
+- Removing one posted month leaves the recurring expense and its schedule in place. Automatic posting does not go back to a month it has already reached, but the month can be posted by hand. A month posted early and then removed is posted when it falls due.
+- Removing a recurring expense ends its automatic posting. Months already posted stay as ordinary expenses.
 
 ## Subscriptions
 

@@ -83,6 +83,43 @@ function post(db, row, month) {
   );
   return { id, duplicate: false };
 }
+// Every correction is confirmed, and is recorded in the audit log with it.
+export function correct(db, v, action, remove) {
+  if (v.confirm !== "remove") throw Error("Confirm the removal");
+  return transaction(db, () => {
+    const message = remove();
+    db.prepare("INSERT INTO audit(action,created) VALUES(?,?)").run(
+      action,
+      new Date().toISOString(),
+    );
+    return { message };
+  });
+}
+// A shared cost goes with its split between products.
+export function remove_usage(db, v) {
+  return correct(db, v, "usage/remove/" + v.id, () => {
+    db.prepare("DELETE FROM shared_allocations WHERE cost=?").run(v.id);
+    if (!db.prepare("DELETE FROM cost_usage WHERE id=?").run(v.id).changes)
+      throw Error("Cost not found");
+    return "Cost removed";
+  });
+}
+// Months already posted stay as ordinary expenses, with the name and category
+// they took from the template.
+export function remove_recurring(db, v) {
+  return correct(db, v, "recurring/remove/" + v.id, () => {
+    const row = template(db, v);
+    db.prepare("DELETE FROM recurring_schedules WHERE template=?").run(row.id);
+    db.prepare(
+      `INSERT INTO entry_details(entry,category,description,original_cents)
+ SELECT p.entry,?,?,e.cents FROM recurring_posts p JOIN entries e ON e.id=p.entry WHERE p.template=?
+ ON CONFLICT(entry) DO NOTHING`,
+    ).run(row.category, row.name, row.id);
+    db.prepare("DELETE FROM recurring_posts WHERE template=?").run(row.id);
+    db.prepare("DELETE FROM recurring_expenses WHERE id=?").run(row.id);
+    return "Recurring expense removed";
+  });
+}
 function template(db, v) {
   const row = db
     .prepare("SELECT * FROM recurring_expenses WHERE id=? AND product=?")

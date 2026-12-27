@@ -198,6 +198,54 @@ export function profitHistory(db, month, product = "", length = 12) {
     return { month: period, ...profitAndLoss(db, period, product) };
   });
 }
+// The sales behind each product's revenue: its own records or RevenueCat's, never both.
+function counted_sales(db) {
+  const from = {
+    manual:
+      "SELECT product,date,kind,cents FROM entries WHERE product=? AND kind='revenue'",
+    provider:
+      "SELECT product,date,kind,cents FROM provider_ledger WHERE product=? AND kind='revenue'",
+  };
+  return db
+    .prepare("SELECT id FROM products")
+    .all()
+    .flatMap(({ id }) => db.prepare(from[basisFor(db, id).basis]).all(id));
+}
+// The figures for a month's summary cards, for the business (product "") and
+// each product. They come from the profit statement, so the two always agree.
+export function performance(db, month) {
+  const before = shiftMonth(month, -1);
+  const year = Array.from(
+    { length: 12 },
+    (_, i) => month.slice(0, 5) + String(i + 1).padStart(2, "0"),
+  );
+  const periods = new Map(
+    [...new Set([before, ...year])].map((period) => {
+      const total = profitAndLoss(db, period);
+      return [
+        period,
+        new Map([total, ...total.rows].map((r) => [r.product, r])),
+      ];
+    }),
+  );
+  const rows = [...periods.get(month).values()].map((r) => {
+    const sold = year
+      .map((period) => periods.get(period).get(r.product).revenue)
+      .filter((n) => n !== null);
+    return {
+      product: r.product,
+      basis: r.basis,
+      unresolved: r.unresolved,
+      revenue: r.revenue,
+      previousRevenue: periods.get(before).get(r.product).revenue,
+      annualRevenue: sold.length ? safe(sold.reduce((n, c) => n + c, 0)) : null,
+      costs: safe(r.costs + r.fees) || null,
+      profit: r.profit,
+      margin: r.margin,
+    };
+  });
+  return { month, rows, sales: counted_sales(db) };
+}
 export function categoryTotals(rows) {
   const out = new Map();
   for (const r of rows)

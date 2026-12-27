@@ -3,10 +3,22 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { migrate } from "../database.js";
 import { ingest } from "../revenuecat.js";
-import { payout } from "../finance.js";
-import { addUsage, createRecurring, postRecurring } from "../costs.js";
+import { payout, remove_payout } from "../finance.js";
+import {
+  addUsage,
+  createRecurring,
+  postRecurring,
+  remove_recurring,
+  remove_usage,
+  scheduleRecurring,
+} from "../costs.js";
 import { saveAllocation } from "../allocations.js";
-import { profitAndLoss, saveBasis, unitEconomics } from "../profit.js";
+import {
+  performance,
+  profitAndLoss,
+  saveBasis,
+  unitEconomics,
+} from "../profit.js";
 import { forecast, simulate } from "../planning.js";
 import {
   addRecord,
@@ -354,4 +366,197 @@ test("exported tables cannot carry spreadsheet formulas", () => {
     csv,
     `Name,Total,Rate\r\n'=HYPERLINK(1),-12.50,\r\n"a,""b""",0.05,0.5`,
   );
+});
+
+test("summary cards and the profit statement agree for manual, RevenueCat and mixed products", () => {
+  const db = setup();
+  const month = "2026-03";
+  const card = (id) =>
+    performance(db, month).rows.find((r) => r.product === id);
+  const agrees = () => {
+    for (const id of ["", "a", "b"]) {
+      const p = profitAndLoss(db, month, id);
+      const c = card(id);
+      assert.deepEqual(
+        [c.revenue, c.profit, c.margin, c.costs],
+        [p.revenue, p.profit, p.margin, p.costs + p.fees || null],
+        id,
+      );
+    }
+  };
+  // Costs alone never make a loss: without a revenue source profit is unknown.
+  addUsage(db, {
+    product: "b",
+    category: "hosting",
+    supplier: "Host",
+    cents: 2000,
+    units: null,
+    reference: "1",
+    date: "2026-03-02",
+  });
+  agrees();
+  assert.deepEqual([card("b").profit, card("b").costs], [null, 2000]);
+  assert.equal(card("").profit, null);
+  // RevenueCat only.
+  ingest(db, "b", sale("one", 100));
+  agrees();
+  assert.equal(card("b").revenue, 10000);
+  assert.equal(card("b").profit, 10000 - 1000 - 1500 - 2000);
+  // One product with manual sales beside one with RevenueCat sales.
+  record(db, {});
+  record(db, { date: "2026-02-05", amount: "80" });
+  record(db, { date: "2025-12-31", amount: "7" });
+  agrees();
+  assert.equal(card("").revenue, 20000);
+  assert.deepEqual(
+    [card("a").previousRevenue, card("a").annualRevenue],
+    [8000, 18000],
+  );
+  assert.deepEqual(
+    performance(db, month)
+      .sales.filter((r) => r.date.startsWith(month))
+      .map((r) => [r.product, r.cents]),
+    [
+      ["a", 10000],
+      ["b", 10000],
+    ],
+  );
+  // Both sources describe the same sale, so only the chosen one is counted.
+  ingest(db, "a", sale("two", 50));
+  assert.equal(card("a").unresolved, true);
+  saveBasis(db, { product: "a", basis: "provider" });
+  agrees();
+  assert.equal(card("a").revenue, 5000);
+});
+
+test("usage costs, payouts and recurring expenses can be removed and entered again", () => {
+  const db = setup();
+  const month = "2026-03";
+  record(db, {});
+  const statement = () => JSON.stringify(profitAndLoss(db, month));
+  const before = statement();
+  const audit = () =>
+    db.prepare("SELECT action FROM audit ORDER BY id DESC LIMIT 1").get()
+      ?.action;
+  const confirm = "remove";
+
+  const invoice = {
+    product: "",
+    category: "hosting",
+    supplier: "Host",
+    cents: 4000,
+    units: null,
+    reference: "INV-1",
+    date: "2026-03-02",
+  };
+  addUsage(db, invoice);
+  const { id } = db.prepare("SELECT id FROM cost_usage").get();
+  saveAllocation(db, { id, shares: [{ product: "a", bps: 10000 }] });
+  assert.throws(() => remove_usage(db, { id }), /Confirm/);
+  assert.notEqual(statement(), before);
+  remove_usage(db, { id, confirm });
+  assert.equal(statement(), before);
+  assert.equal(audit(), "usage/remove/" + id);
+  assert.throws(() => remove_usage(db, { id, confirm }), /not found/);
+  assert.equal(audit(), "usage/remove/" + id);
+  addUsage(db, { ...invoice, cents: 40 });
+
+  const paid = {
+    product: "a",
+    reference: "P-1",
+    cents: 9000,
+    fees: 500,
+    date: "2026-03-20",
+  };
+  payout(db, paid);
+  importBank(db, {
+    account: "Checking",
+    csv: "date,description,amount\n2026-03-21,Store,90.00",
+  });
+  const line = db.prepare("SELECT id FROM bank_lines").get().id;
+  resolveLine(db, { id: line, resolution: "payout:a:P-1" });
+  assert.throws(() => remove_payout(db, paid), /Confirm/);
+  remove_payout(db, { ...paid, confirm });
+  assert.equal(audit(), "payout/remove/a/P-1");
+  assert.deepEqual(
+    { ...db.prepare("SELECT state,target FROM bank_lines").get() },
+    { state: "open", target: null },
+  );
+  payout(db, { ...paid, fees: 5 });
+  remove_payout(db, { ...paid, confirm });
+
+  const plan = {
+    product: "a",
+    name: "Servers",
+    cents: 700,
+    category: "hosting",
+    starts: "2026-02",
+  };
+  const template = createRecurring(db, plan);
+  const quiet = statement();
+  const posted = postRecurring(db, { id: template, product: "a", month }).id;
+  removeRecord(db, { id: posted, confirm });
+  assert.equal(statement(), quiet);
+  assert.equal(audit(), "record/remove/" + posted);
+  // The month can be posted again, and keeps its category without its template.
+  assert.equal(
+    postRecurring(db, { id: template, product: "a", month }).duplicate,
+    false,
+  );
+  scheduleRecurring(
+    db,
+    { id: template, product: "a", action: "enable", confirm: "yes" },
+    new Date("2026-03-10"),
+  );
+  const kept = statement();
+  assert.throws(
+    () => remove_recurring(db, { id: template, product: "b", confirm }),
+    /not found/,
+  );
+  remove_recurring(db, { id: template, product: "a", confirm });
+  assert.equal(statement(), kept);
+  assert.equal(audit(), "recurring/remove/" + template);
+  for (const table of [
+    "recurring_expenses",
+    "recurring_posts",
+    "recurring_schedules",
+  ])
+    assert.equal(db.prepare("SELECT count(*) n FROM " + table).get().n, 0);
+  createRecurring(db, plan);
+});
+
+test("Records lists each usage cost and payout with a way to remove it", () => {
+  const db = setup();
+  addUsage(db, {
+    product: "a",
+    category: "ai",
+    supplier: "Host",
+    cents: 100,
+    units: null,
+    reference: "INV-1",
+    date: "2026-03-02",
+  });
+  payout(db, {
+    product: "a",
+    reference: "P-1",
+    cents: 9000,
+    fees: 500,
+    date: "2026-03-20",
+  });
+  const view = readView(
+    db,
+    new URLSearchParams({ name: "finance-records", month: "2026-03" }),
+  );
+  for (const [name, action] of [
+    ["Usage costs this month", "usage-remove"],
+    ["Payouts this month", "payout-remove"],
+  ]) {
+    const [key, preset] = view.tables
+      .find((t) => t.title === name)
+      .rows[0].at(-1);
+    assert.equal(view.forms.find((f) => f.key === key).action, action);
+    actions[action](db, { ...preset, confirm: "remove" });
+  }
+  assert.equal(db.prepare("SELECT count(*) n FROM cost_usage").get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM payouts").get().n, 0);
 });

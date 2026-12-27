@@ -27,7 +27,7 @@ import {
   comparisonView,
   productActions,
 } from "./product-views.js";
-import { categories, costSummary, setBudget } from "./costs.js";
+import { categories, costSummary, remove_usage, setBudget } from "./costs.js";
 import {
   categoryTotals,
   profitAndLoss,
@@ -44,6 +44,7 @@ import { importActions } from "./imports.js";
 import { contactActions, contactsView } from "./contact-views.js";
 import { forecast } from "./planning.js";
 import { addRecord, removeRecord, revenueTypes, saveRate } from "./records.js";
+import { remove_payout } from "./finance.js";
 import { discrepancies, resolveLine, reconcile } from "./bank.js";
 import {
   cohorts,
@@ -648,6 +649,20 @@ function recordsView(db, { month, product, query, now }) {
       .all()
       .map((r) => r.entry),
   );
+  const listed = (table, name, order) => {
+    const where = `FROM ${table} WHERE date LIKE ? AND (?='' OR product=?)`;
+    const values = [month + "%", product, product];
+    const { n } = db.prepare("SELECT count(*) n " + where).get(...values);
+    const page = pageOf(query, name, n, 50);
+    const rows = db
+      .prepare(
+        `SELECT * ${where} ORDER BY date DESC,${order} LIMIT 50 OFFSET ?`,
+      )
+      .all(...values, page.offset);
+    return [rows, page];
+  };
+  const [usage, usagePage] = listed("cost_usage", "usage", "id");
+  const [payouts, payoutPage] = listed("payouts", "payouts", "reference");
   const campaigns = db
     .prepare("SELECT id,name FROM campaigns WHERE product=?")
     .all(product);
@@ -850,17 +865,74 @@ function recordsView(db, { month, product, query, now }) {
             ? r.original_currency + " " + (r.original_cents / 100).toFixed(2)
             : "",
           r.rate_source ?? "",
-          recurring.has(r.id)
-            ? null
-            : [
-                "remove",
-                {
-                  id: r.id,
-                  lock: ["id"],
-                  title: `Remove ${r.date} · ${title(r.kind)} · $${(r.cents / 100).toFixed(2)}`,
-                },
-                "Remove",
-              ],
+          [
+            "remove",
+            {
+              id: r.id,
+              lock: ["id"],
+              title: `Remove ${r.date} · ${title(r.kind)} · $${(r.cents / 100).toFixed(2)}`,
+            },
+            "Remove",
+          ],
+        ]),
+      },
+      usage.length && {
+        title: "Usage costs this month" + usagePage.label,
+        pager: usagePage.pager,
+        columns: [
+          ["Date"],
+          ["Cost of"],
+          ["Category"],
+          ["Supplier"],
+          ["Reference"],
+          ["Amount", "usd"],
+          ["Action", "act"],
+        ],
+        rows: usage.map((r) => [
+          r.date,
+          r.product ? nameOf(db, r.product) : "Shared business costs",
+          title(r.category),
+          r.supplier,
+          r.reference,
+          r.cents,
+          [
+            "remove-usage",
+            {
+              id: r.id,
+              lock: ["id"],
+              title: `Remove ${r.supplier} · ${r.reference} · ${usdText(r.cents)}`,
+            },
+            "Remove",
+          ],
+        ]),
+      },
+      payouts.length && {
+        title: "Payouts this month" + payoutPage.label,
+        pager: payoutPage.pager,
+        columns: [
+          ["Date"],
+          ["Product"],
+          ["Reference"],
+          ["Payout", "usd"],
+          ["Fees", "usd"],
+          ["Action", "act"],
+        ],
+        rows: payouts.map((r) => [
+          r.date,
+          nameOf(db, r.product),
+          r.reference,
+          r.cents,
+          r.fees,
+          [
+            "remove-payout",
+            {
+              product: r.product,
+              reference: r.reference,
+              lock: ["product", "reference"],
+              title: `Remove payout ${r.reference} · ${usdText(r.cents)}`,
+            },
+            "Remove",
+          ],
         ]),
       },
     ],
@@ -949,9 +1021,45 @@ function recordsView(db, { month, product, query, now }) {
           }),
         ],
       },
+      {
+        key: "remove-usage",
+        row: true,
+        danger: true,
+        action: "usage-remove",
+        title: "Remove a usage cost",
+        submit: "Remove cost",
+        fields: [
+          { name: "id", type: "hidden", value: "" },
+          field(
+            "confirm",
+            "Permanently remove this cost and its split between products",
+            "checkbox",
+            { value: "remove" },
+          ),
+        ],
+      },
+      {
+        key: "remove-payout",
+        row: true,
+        danger: true,
+        action: "payout-remove",
+        title: "Remove a payout",
+        submit: "Remove payout",
+        fields: [
+          { name: "product", type: "hidden", value: "" },
+          { name: "reference", type: "hidden", value: "" },
+          field(
+            "confirm",
+            "Permanently remove this payout and unmatch its bank deposit",
+            "checkbox",
+            { value: "remove" },
+          ),
+        ],
+      },
     ].filter(Boolean),
     notes: [
       "Totals are USD. Other currencies keep their original amount and are converted with your saved rate from the 35 days before the record.",
+      "To correct a usage cost or payout, remove it and record it again. Removing a recurring expense here removes that month only, and the month can be posted again.",
       "Importing the same file again adds nothing. Records without a reference are matched by their full content.",
     ],
   };
@@ -1824,6 +1932,8 @@ export const actions = {
     savePlan(db, v, v.cash ? parseCents(v.cash, { negative: true }) : null),
   "record-add": addRecord,
   "record-remove": removeRecord,
+  "usage-remove": remove_usage,
+  "payout-remove": remove_payout,
   "rate-save": saveRate,
   "budget-set": (db, v) =>
     setBudget(db, {

@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-import { demo } from "./fixture.js";
+import { demo, serve } from "./fixture.js";
 test("dashboard scope, command palette, rail, mobile navigation and themes", async ({
   page,
 }, info) => {
   await page.clock.setFixedTime(new Date("2026-06-30T19:00:00Z"));
-  await page.route("**/api/state", (r) => r.fulfill({ json: demo() }));
+  await serve(page, demo);
   await page.goto("/");
   await page.click("#login");
   await expect(page.locator(".card strong")).toHaveText([
@@ -116,9 +116,7 @@ for (const hosted of [false, true])
   }) => {
     let expired = false;
     await page.route("**/api/config", (r) => r.fulfill({ json: { hosted } }));
-    await page.route("**/api/state", (r) =>
-      r.fulfill(expired ? { status: 401 } : { json: demo() }),
-    );
+    await serve(page, () => (expired ? null : demo()));
     await page.route("**/api/settings", (r) => r.fulfill({ status: 401 }));
     await page.goto("/");
     if (!hosted) await page.click("#login");
