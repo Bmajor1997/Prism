@@ -647,11 +647,9 @@ test("a video is published once, only after approval and only for its own produc
     page,
     "page=Integrations&section=Directory&product=" + alpha,
   );
-  const channel = page
-    .getByRole("article")
-    .filter({
-      has: page.getByRole("heading", { name: "YouTube", exact: true }),
-    });
+  const channel = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "YouTube", exact: true }),
+  });
   await expect(channel).toContainText("Alpha TV");
   await expect(channel).toContainText("Connected");
   await channel.getByRole("button", { name: "Manage YouTube" }).click();
