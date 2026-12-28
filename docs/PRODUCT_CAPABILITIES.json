@@ -248,9 +248,15 @@
         "text": "A form cannot be changed while its save is still loading",
         "covers": ["screen", "recovery"],
         "method": "journey"
+      },
+      {
+        "id": "PRISM-PROFIT-001-A6",
+        "text": "Retrying a saved record after losing the response counts it only once",
+        "covers": ["storage", "recovery"],
+        "method": "journey"
       }
     ],
-    "implementation": ["profit.js", "finance.js"],
+    "implementation": ["profit.js", "finance.js", "server.js", "public/app.js"],
     "verification": [
       {
         "path": "tests/profit.test.js",
@@ -305,6 +311,18 @@
         "case": "a form cannot be changed while its save is still loading",
         "runner": "separate",
         "criteria": ["PRISM-PROFIT-001-A5"]
+      },
+      {
+        "path": "browser/journeys.spec.js",
+        "case": "a record sent again after its answer was lost is counted once",
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A6"]
+      },
+      {
+        "path": "tests/api.test.js",
+        "case": "authenticated API persists records, rejects invalid inputs and enforces product references",
+        "runner": "node",
+        "criteria": ["PRISM-PROFIT-001-A6"]
       }
     ],
     "dimensions": ["integration", "recovery", "persistence", "controls"],
@@ -409,6 +427,12 @@
         "case": "a refused or expired Google grant saves nothing new and keeps the last good directory",
         "runner": "separate",
         "criteria": ["PRISM-SYNC-001-A1", "PRISM-SYNC-001-A2"]
+      },
+      {
+        "path": "tests/directory.test.js",
+        "case": "publishing status follows each platform and product",
+        "runner": "node",
+        "criteria": ["PRISM-SYNC-001-A3"]
       }
     ],
     "dimensions": ["contract", "recovery", "persistence", "controls"],
