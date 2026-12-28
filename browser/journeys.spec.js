@@ -643,6 +643,19 @@ test("a video is published once, only after approval and only for its own produc
   );
   await page.goto("/");
   await expect(status(page)).toContainText("Local records loaded");
+  await open_section(
+    page,
+    "page=Integrations&section=Directory&product=" + alpha,
+  );
+  const channel = page
+    .getByRole("article")
+    .filter({
+      has: page.getByRole("heading", { name: "YouTube", exact: true }),
+    });
+  await expect(channel).toContainText("Alpha TV");
+  await expect(channel).toContainText("Connected");
+  await channel.getByRole("button", { name: "Manage YouTube" }).click();
+  await expect(page).toHaveURL(/Social/);
   // The account belongs to Alpha. Beta cannot use it.
   await social(beta);
   await expect(queue).toContainText("Beta launch");

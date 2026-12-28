@@ -357,3 +357,30 @@ test("quota exhaustion between pages honors the reset without committing partial
   assert.deepEqual(account.resources, []);
   db.close();
 });
+
+test("publishing status follows each platform and product", async () => {
+  const { otherServices } = await import("../public/connections.js");
+  for (const [platform, label] of [
+    ["youtube", "YouTube"],
+    ["instagram", "Instagram"],
+    ["tiktok", "TikTok"],
+  ]) {
+    const state = {
+      products: [
+        { id: "a", name: "Alpha" },
+        { id: "b", name: "Beta" },
+      ],
+      social: [{ product: "a", platform, name: "A channel", error: null }],
+    };
+    const card = (product) =>
+      otherServices(state, product)
+        .split("<h4>" + label + "</h4>")[1]
+        .split("</article>")[0];
+    assert.match(card("a"), /Alpha · A channel · .*Connected/);
+    assert.match(card("b"), /Disconnected/);
+    assert.doesNotMatch(card("b"), /A channel/);
+    state.social[0].error = "Reconnect required";
+    assert.match(card("a"), /Reconnect required/);
+    assert.doesNotMatch(card("a"), /Connected/);
+  }
+});
