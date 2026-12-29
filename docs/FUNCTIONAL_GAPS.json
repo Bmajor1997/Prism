@@ -229,6 +229,6 @@
     "correction": "Keep the pending record identifier across navigation and page reload.",
     "status": "resolved",
     "issue": null,
-    "resolution": "Covered by the corresponding regression test."
+    "resolution": "The browser keeps the record's identifier until Prism confirms the save. The journey loses the answer, reloads the page and enters the record again, and counts it once."
   }
 ]
