@@ -259,6 +259,12 @@
     "implementation": ["profit.js", "finance.js", "server.js", "public/app.js"],
     "verification": [
       {
+        "path": "browser/journeys.spec.js",
+        "case": "a financial record retried after reopening Finance is counted once",
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A6"]
+      },
+      {
         "path": "tests/profit.test.js",
         "case": "costs are classified and shared invoices count once in business totals",
         "runner": "node",

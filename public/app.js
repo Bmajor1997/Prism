@@ -47,7 +47,38 @@ const money = (n) =>
     n / 100,
   );
 $("month").value = new Date().toISOString().slice(0, 7);
+const pending_records = new Map();
+
+async function record_submission(path, body) {
+  const fields = Object.entries(body).sort(([a], [b]) => a.localeCompare(b));
+  const data = new TextEncoder().encode(
+    JSON.stringify([state.recordWorkspace, path, fields]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  const key =
+    "prism:record:" +
+    [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  let id = pending_records.get(key);
+  try {
+    id ??= sessionStorage.getItem(key);
+    id ??= crypto.randomUUID();
+    sessionStorage.setItem(key, id);
+  } catch {
+    // Browser storage may be blocked. In-page navigation still preserves retries.
+    id ??= crypto.randomUUID();
+  }
+  pending_records.set(key, id);
+  return { key, id };
+}
+
 async function api(path, body) {
+  const submission =
+    body && (path === "entries" || path === "action/record-add")
+      ? await record_submission(path, body)
+      : null;
+  if (submission) body = { ...body, form: submission.id };
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -78,7 +109,16 @@ async function api(path, body) {
       detail?.error || "Unable to save or load. Verify your token and input.",
     );
   }
-  return r.json();
+  const result = await r.json();
+  if (submission) {
+    pending_records.delete(submission.key);
+    try {
+      sessionStorage.removeItem(submission.key);
+    } catch {
+      // Acknowledgment still clears the in-page retry.
+    }
+  }
+  return result;
 }
 async function load(initial) {
   try {
@@ -796,9 +836,6 @@ function bindRecords(root) {
           if (f.dataset.form === "feedback/import")
             data.records = JSON.parse(data.records);
           if (data.events) data.events = JSON.parse(data.events);
-          // Sent again after a lost answer, the same form is stored once.
-          if (f.dataset.form === "entries")
-            data.form = f.dataset.identity ??= crypto.randomUUID();
           for (const key of ["gross", "refunds", "cents", "fees", "duration"])
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");

@@ -548,6 +548,42 @@ test("a record sent again after its answer was lost is counted once", async ({
   await expect(card(page, "Monthly revenue")).toHaveText("$300");
 });
 
+test("a financial record retried after reopening Finance is counted once", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  await open_section(page, "page=Finance&section=Revenue");
+  const form = page.locator("form[data-form=entries]:visible");
+  await form.getByLabel("Type").selectOption("revenue");
+  await form.getByLabel("Amount (USD)").fill("300");
+  await form.getByLabel("Date").fill("2026-11-03");
+  // Prism stores the record, and the connection ends before it can say so.
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (address, options) => {
+      const answer = await send(address, options);
+      if (address !== "/api/entries") return answer;
+      window.fetch = send;
+      throw TypeError("Failed to fetch");
+    };
+  });
+  const save = form.getByRole("button", { name: "Save record" });
+  await save.click();
+  await expect(status(page)).toHaveClass(/message/);
+  await open_section(page, "page=Home");
+  await page.reload();
+  await open_section(page, "page=Finance&section=Revenue");
+  await form.getByLabel("Type").selectOption("revenue");
+  await form.getByLabel("Amount (USD)").fill("300");
+  await form.getByLabel("Date").fill("2026-11-03");
+  await save.click();
+  await expect(status(page)).toContainText("Changes saved");
+  await open_section(page, "page=Home");
+  await expect(card(page, "Monthly revenue")).toHaveText("$300");
+});
+
 test("a video is published once, only after approval and only for its own product", async ({
   browser,
 }) => {
