@@ -649,6 +649,7 @@ const server = http.createServer(async (req, res) => {
         const campaigns = db.prepare("SELECT * FROM campaigns").all();
         return res.end(
           JSON.stringify({
+            recordWorkspace: digest("record-workspace:" + (tenant ?? "local")),
             profile: tenant
               ? accounts.db
                   .prepare("SELECT email FROM users WHERE id=?")

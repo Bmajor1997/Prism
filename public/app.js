@@ -47,7 +47,68 @@ const money = (n) =>
     n / 100,
   );
 $("month").value = new Date().toISOString().slice(0, 7);
-async function api(path, body) {
+// References of records sent but not confirmed, so the same record entered again
+// after leaving the page is stored once. An open form keeps its own reference.
+const pending_records = new Map();
+const record_prefix = "prism:record:";
+const in_storage = (use) => {
+  try {
+    return use(sessionStorage);
+  } catch {
+    // Browser storage may be blocked. The page itself still remembers.
+    return null;
+  }
+};
+// The server reads 300, $300.00 and " 300 " as one amount, and an empty field as
+// one that was not sent, so they match here too.
+function same_value([name, value]) {
+  const text = String(value).trim();
+  const plain = text.replace(/[$€£\s,]/g, "").replace(/^\+/, "");
+  return name === "amount" && /^\d+(\.\d{1,2})?$/.test(plain)
+    ? [name, Math.round(Number(plain) * 100)]
+    : [name, text];
+}
+async function record_reference(path, body, form) {
+  const fields = Object.entries(body)
+    .map(same_value)
+    .filter(([, value]) => value !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  const data = new TextEncoder().encode(
+    JSON.stringify([state.recordWorkspace, path, fields]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  const key =
+    record_prefix +
+    [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  const id = (form.dataset.identity ??=
+    pending_records.get(key) ??
+    in_storage((storage) => storage.getItem(key)) ??
+    crypto.randomUUID());
+  pending_records.set(key, id);
+  in_storage((storage) => storage.setItem(key, id));
+  return { key, id };
+}
+function forget_record(key) {
+  pending_records.delete(key);
+  in_storage((storage) => storage.removeItem(key));
+}
+// Values changed between tries share one reference, so all of them are settled.
+function record_confirmed(id) {
+  const stored = in_storage((storage) =>
+    Object.entries(storage).filter(([key]) => key.startsWith(record_prefix)),
+  );
+  for (const [key, pending] of [...pending_records, ...(stored ?? [])])
+    if (pending === id) forget_record(key);
+}
+
+async function api(path, body, form) {
+  const reference =
+    form && (path === "entries" || path === "action/record-add")
+      ? await record_reference(path, body, form)
+      : null;
+  if (reference) body = { ...body, form: reference.id };
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -74,11 +135,16 @@ async function api(path, body) {
     const detail = /^(view|action|publish-file|entries)\b/.test(path)
       ? await r.json().catch(() => null)
       : null;
+    // The reference belongs to a record with other values, so these need a new one.
+    if (reference && /already saved with other/.test(detail?.error))
+      forget_record(reference.key);
     throw Error(
       detail?.error || "Unable to save or load. Verify your token and input.",
     );
   }
-  return r.json();
+  const result = await r.json();
+  if (reference) record_confirmed(reference.id);
+  return result;
 }
 async function load(initial) {
   try {
@@ -796,9 +862,6 @@ function bindRecords(root) {
           if (f.dataset.form === "feedback/import")
             data.records = JSON.parse(data.records);
           if (data.events) data.events = JSON.parse(data.events);
-          // Sent again after a lost answer, the same form is stored once.
-          if (f.dataset.form === "entries")
-            data.form = f.dataset.identity ??= crypto.randomUUID();
           for (const key of ["gross", "refunds", "cents", "fees", "duration"])
             if (key in data) data[key] = Number(data[key]);
           f.setAttribute("aria-busy", "true");
@@ -820,7 +883,7 @@ function bindRecords(root) {
           }
           // Every form is drawn again after a save, so a choice made in another one now would be lost.
           $("content").inert = true;
-          const saved = await api(f.dataset.form, data);
+          const saved = await api(f.dataset.form, data, f);
           if (f.dataset.form === "studio/create") selectProject(saved.id);
           if (!(await load()))
             throw Error(

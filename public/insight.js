@@ -597,10 +597,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             form.querySelector("[data-close]").disabled = true;
             if (spec.view) await open(data, true);
             else {
-              // Sent again after a lost answer, the same form is stored once.
-              if (spec.action === "record-add")
-                data.form = form.dataset.identity ??= crypto.randomUUID();
-              const saved = await api("action/" + spec.action, data);
+              const saved = await api("action/" + spec.action, data, form);
               if (saved.location) {
                 if (!/^https:\/\//.test(saved.location))
                   throw Error("Unexpected address");

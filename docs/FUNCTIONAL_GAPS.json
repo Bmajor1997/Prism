@@ -216,5 +216,19 @@
     "status": "resolved",
     "issue": null,
     "resolution": "Both rules stay, as README.md and FINANCE.md describe them: one counts who pays now, the other who has access. The card for active subscriptions now says that it includes a store's grace period. The owner can still choose one rule for both."
+  },
+  {
+    "id": "PRISM-01",
+    "capability": "PRISM-PROFIT-001",
+    "classification": "confirmed defect",
+    "severity": "P1",
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Recover a financial save",
+    "impact": "Reentering the same record after a lost save response doubled revenue.",
+    "reproduce": "Drop the save acknowledgment, reopen Finance, and retry the entry.",
+    "correction": "Keep the pending record identifier across navigation and page reload.",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "The browser keeps the record's identifier until Prism confirms the save. The journey loses the answer, reloads the page and enters the record again, and counts it once."
   }
 ]
