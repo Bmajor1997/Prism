@@ -661,8 +661,9 @@ test("a categorized record retried with its amount written another way is counte
   await add_application(page, "Alpha");
   const dialog = page.locator("dialog[open]");
   const save = dialog.getByRole("button", { name: "Save categorized record" });
-  const fill = async (amount) => {
+  const fill = async (amount, product = "All Products") => {
     await open_section(page, "page=Finance&section=Records%20%26%20imports");
+    await page.locator("#product").selectOption({ label: product });
     await page
       .getByRole("button", { name: "Add categorized record" })
       .first()
@@ -675,8 +676,25 @@ test("a categorized record retried with its amount written another way is counte
   await lose_answer(page, "/api/action/record-add");
   await save.click();
   await expect(dialog.getByRole("alert")).toBeVisible();
+  // A refused amount that looks alike doesn't make Prism forget the first try.
   await page.reload();
-  await fill("$300.00");
+  await fill("3,00");
+  await save.click();
+  await expect(dialog.getByRole("alert")).toContainText("Invalid amount");
+  // A campaign adds a field to its product's form, and here it stays empty.
+  const added = await page.evaluate(async () => {
+    const product = document.querySelector("#product").options[1].value;
+    const answer = await fetch("/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product, name: "Launch" }),
+    });
+    return answer.status;
+  });
+  expect(added).toBe(201);
+  await page.reload();
+  await fill("$300.00", "Alpha");
+  await expect(dialog.getByLabel("Marketing campaign")).toHaveValue("");
   await lose_answer(page, "/api/action/record-add");
   await save.click();
   await expect(dialog.getByRole("alert")).toBeVisible();

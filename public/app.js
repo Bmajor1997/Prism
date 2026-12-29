@@ -59,7 +59,8 @@ const in_storage = (use) => {
     return null;
   }
 };
-// The server reads 300, $300.00 and " 300 " as one amount, so they match here too.
+// The server reads 300, $300.00 and " 300 " as one amount, and an empty field as
+// one that was not sent, so they match here too.
 function same_value([name, value]) {
   const text = String(value).trim();
   const plain = text.replace(/[$€£\s,]/g, "").replace(/^\+/, "");
@@ -70,6 +71,7 @@ function same_value([name, value]) {
 async function record_reference(path, body, form) {
   const fields = Object.entries(body)
     .map(same_value)
+    .filter(([, value]) => value !== "")
     .sort(([a], [b]) => a.localeCompare(b));
   const data = new TextEncoder().encode(
     JSON.stringify([state.recordWorkspace, path, fields]),
@@ -130,11 +132,12 @@ async function api(path, body, form) {
   if (r.status === 429)
     throw Error("Request limit reached. Wait before retrying.");
   if (!r.ok) {
-    // Refused, so nothing was stored with these values under this reference.
-    if (reference && r.status === 400) forget_record(reference.key);
     const detail = /^(view|action|publish-file|entries)\b/.test(path)
       ? await r.json().catch(() => null)
       : null;
+    // The reference belongs to a record with other values, so these need a new one.
+    if (reference && /already saved with other/.test(detail?.error))
+      forget_record(reference.key);
     throw Error(
       detail?.error || "Unable to save or load. Verify your token and input.",
     );
