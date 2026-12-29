@@ -47,8 +47,7 @@ const money = (n) =>
     n / 100,
   );
 $("month").value = new Date().toISOString().slice(0, 7);
-// References of records sent but not confirmed, so the same record entered again
-// after leaving the page is stored once. An open form keeps its own reference.
+// Match pending values first, even after another save failed in this form.
 const pending_records = new Map();
 const record_prefix = "prism:record:";
 const in_storage = (use) => {
@@ -82,10 +81,12 @@ async function record_reference(path, body, form) {
     [...new Uint8Array(digest)]
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
-  const id = (form.dataset.identity ??=
+  const id =
     pending_records.get(key) ??
     in_storage((storage) => storage.getItem(key)) ??
-    crypto.randomUUID());
+    form.dataset.identity ??
+    crypto.randomUUID();
+  form.dataset.identity = id;
   pending_records.set(key, id);
   in_storage((storage) => storage.setItem(key, id));
   return { key, id };

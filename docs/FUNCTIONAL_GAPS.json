@@ -230,5 +230,19 @@
     "status": "resolved",
     "issue": null,
     "resolution": "The browser keeps the record's identifier until Prism confirms the save. The journey loses the answer, reloads the page and enters the record again, and counts it once."
+  },
+  {
+    "id": "PRISM-001",
+    "capability": "PRISM-PROFIT-001",
+    "classification": "confirmed defect",
+    "severity": "P1",
+    "evidence": "browser/journeys.spec.js",
+    "journey": "Recover a sale after two interrupted saves",
+    "impact": "A single $300 sale appeared as $600 in monthly revenue.",
+    "reproduce": "Lose the $300 confirmation, reload, try $400 offline, then change the form back to $300 and save.",
+    "correction": "Prefer the pending reference for matching values over the open form's last attempt.",
+    "status": "resolved",
+    "issue": null,
+    "resolution": "The reopened form reuses the original sale reference and preserves the other pending attempt separately."
   }
 ]

@@ -260,6 +260,12 @@
     "verification": [
       {
         "path": "browser/journeys.spec.js",
+        "case": "a pending sale survives an intervening offline save in the reopened form",
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A6"]
+      },
+      {
+        "path": "browser/journeys.spec.js",
         "case": "a financial record retried after reopening Finance is counted once",
         "runner": "separate",
         "criteria": ["PRISM-PROFIT-001-A6"]
