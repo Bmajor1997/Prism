@@ -222,6 +222,8 @@ test("desktop and mobile have no serious accessibility violations or horizontal 
   page,
 }) => {
   page.on("dialog", (d) => d.accept("browser-test-token-for-regression"));
+  // A section fades in, and its text is too pale to pass until that ends.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const check = async (name) => {
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
