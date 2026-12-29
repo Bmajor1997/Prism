@@ -48,6 +48,8 @@ const money = (n) =>
   );
 $("month").value = new Date().toISOString().slice(0, 7);
 const pending_records = new Map();
+// Confirmed, but their form may still be on screen with everything filled in.
+const saved_records = new Set();
 
 async function record_submission(path, body) {
   const fields = Object.entries(body).sort(([a], [b]) => a.localeCompare(b));
@@ -111,11 +113,11 @@ async function api(path, body) {
   }
   const result = await r.json();
   if (submission) {
-    pending_records.delete(submission.key);
+    saved_records.add(submission.key);
     try {
       sessionStorage.removeItem(submission.key);
     } catch {
-      // Acknowledgment still clears the in-page retry.
+      // The page still forgets it once the forms are drawn again.
     }
   }
   return result;
@@ -151,6 +153,9 @@ async function load(initial) {
       `Local records loaded · ${(state.integrations || []).length} GitHub repositories configured · Subscription coverage: observed webhooks only`;
     if (opening) restore();
     else render();
+    // The filled-in forms are gone, so an equal record entered now is a new one.
+    for (const key of saved_records) pending_records.delete(key);
+    saved_records.clear();
     return true;
   } catch (e) {
     $("status").classList.add("message");

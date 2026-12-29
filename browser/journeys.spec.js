@@ -584,6 +584,44 @@ test("a financial record retried after reopening Finance is counted once", async
   await expect(card(page, "Monthly revenue")).toHaveText("$300");
 });
 
+test("a financial record saved again after the refresh failed is counted once, and an equal one entered later is new", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  await open_section(page, "page=Finance&section=Revenue");
+  const form = page.locator("form[data-form=entries]:visible");
+  const fill = async () => {
+    await form.getByLabel("Type").selectOption("revenue");
+    await form.getByLabel("Amount (USD)").fill("300");
+    await form.getByLabel("Date").fill("2026-11-03");
+  };
+  await fill();
+  // Prism confirms the record, but the workspace can't be loaded after it.
+  await page.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (address, options) => {
+      if (address !== "/api/state") return send(address, options);
+      window.fetch = send;
+      throw TypeError("Failed to fetch");
+    };
+  });
+  const save = form.getByRole("button", { name: "Save record" });
+  await save.click();
+  await expect(status(page)).toContainText("Changes saved. Reload");
+  await save.click();
+  await expect(status(page)).toHaveText(/· Changes saved$/);
+  await open_section(page, "page=Home");
+  await expect(card(page, "Monthly revenue")).toHaveText("$300");
+  await open_section(page, "page=Finance&section=Revenue");
+  await fill();
+  await save.click();
+  await expect(status(page)).toHaveText(/· Changes saved$/);
+  await open_section(page, "page=Home");
+  await expect(card(page, "Monthly revenue")).toHaveText("$600");
+});
+
 test("a video is published once, only after approval and only for its own product", async ({
   browser,
 }) => {

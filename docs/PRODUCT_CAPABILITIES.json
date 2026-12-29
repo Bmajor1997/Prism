@@ -265,6 +265,12 @@
         "criteria": ["PRISM-PROFIT-001-A6"]
       },
       {
+        "path": "browser/journeys.spec.js",
+        "case": "a financial record saved again after the refresh failed is counted once, and an equal one entered later is new",
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A6"]
+      },
+      {
         "path": "tests/profit.test.js",
         "case": "costs are classified and shared invoices count once in business totals",
         "runner": "node",
