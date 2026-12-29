@@ -584,42 +584,106 @@ test("a financial record retried after reopening Finance is counted once", async
   await expect(card(page, "Monthly revenue")).toHaveText("$300");
 });
 
+// The next request to this address reaches Prism, but its answer is lost.
+const lose_answer = (page, path) =>
+  page.evaluate((lost) => {
+    const send = window.fetch;
+    window.fetch = async (address, options) => {
+      const answer = await send(address, options);
+      if (address !== lost) return answer;
+      window.fetch = send;
+      throw TypeError("Failed to fetch");
+    };
+  }, path);
+async function fill_record(page, amount) {
+  await open_section(page, "page=Finance&section=Revenue");
+  const form = page.locator("form[data-form=entries]:visible");
+  await form.getByLabel("Type").selectOption("revenue");
+  await form.getByLabel("Amount (USD)").fill(amount);
+  await form.getByLabel("Date").fill("2026-11-03");
+  return form.getByRole("button", { name: "Save record" });
+}
+async function expect_revenue(page, amount) {
+  await open_section(page, "page=Home");
+  await expect(card(page, "Monthly revenue")).toHaveText(amount);
+}
+
 test("a financial record saved again after the refresh failed is counted once, and an equal one entered later is new", async ({
   browser,
 }) => {
   const page = await prism.visitor(browser);
   await open_business(page, "a@example.com");
   await add_application(page, "Alpha");
-  await open_section(page, "page=Finance&section=Revenue");
-  const form = page.locator("form[data-form=entries]:visible");
-  const fill = async () => {
-    await form.getByLabel("Type").selectOption("revenue");
-    await form.getByLabel("Amount (USD)").fill("300");
-    await form.getByLabel("Date").fill("2026-11-03");
+  const save = await fill_record(page, "300");
+  for (const time of ["first", "second"])
+    await test.step(time + " save", async () => {
+      await lose_answer(page, "/api/state");
+      await save.click();
+      await expect(status(page)).toContainText("Changes saved. Reload");
+      await expect(save).toBeEnabled();
+      await status(page).evaluate((line) => (line.textContent = ""));
+    });
+  // Leaving without a reload gives an empty form, so this is another sale.
+  await open_section(page, "page=Home");
+  await (await fill_record(page, "300")).click();
+  await expect(status(page)).toHaveText(/· Changes saved$/);
+  await expect_revenue(page, "$600");
+});
+
+test("a financial record changed after its answer was lost is refused until the page is reloaded", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  const save = await fill_record(page, "300");
+  await lose_answer(page, "/api/entries");
+  await save.click();
+  await expect(status(page)).toHaveClass(/message/);
+  await page
+    .locator("form[data-form=entries]:visible")
+    .getByLabel("Amount (USD)")
+    .fill("400");
+  await save.click();
+  await expect(status(page)).toContainText("already saved with other values");
+  await page.reload();
+  await expect_revenue(page, "$300");
+  await (await fill_record(page, "400")).click();
+  await expect(status(page)).toHaveText(/· Changes saved$/);
+  await expect_revenue(page, "$700");
+});
+
+test("a categorized record retried with its amount written another way is counted once", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  const dialog = page.locator("dialog[open]");
+  const save = dialog.getByRole("button", { name: "Save categorized record" });
+  const fill = async (amount) => {
+    await open_section(page, "page=Finance&section=Records%20%26%20imports");
+    await page
+      .getByRole("button", { name: "Add categorized record" })
+      .first()
+      .click();
+    await dialog.getByLabel("Type").selectOption("revenue:subscription");
+    await dialog.getByLabel("Amount").fill(amount);
+    await dialog.getByLabel("Date").fill("2026-11-03");
   };
-  await fill();
-  // Prism confirms the record, but the workspace can't be loaded after it.
-  await page.evaluate(() => {
-    const send = window.fetch;
-    window.fetch = async (address, options) => {
-      if (address !== "/api/state") return send(address, options);
-      window.fetch = send;
-      throw TypeError("Failed to fetch");
-    };
-  });
-  const save = form.getByRole("button", { name: "Save record" });
+  await fill("300");
+  await lose_answer(page, "/api/action/record-add");
   await save.click();
-  await expect(status(page)).toContainText("Changes saved. Reload");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await page.reload();
+  await fill("$300.00");
+  await lose_answer(page, "/api/action/record-add");
   await save.click();
-  await expect(status(page)).toHaveText(/· Changes saved$/);
-  await open_section(page, "page=Home");
-  await expect(card(page, "Monthly revenue")).toHaveText("$300");
-  await open_section(page, "page=Finance&section=Revenue");
-  await fill();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByLabel("Amount").fill("300.0");
   await save.click();
-  await expect(status(page)).toHaveText(/· Changes saved$/);
-  await open_section(page, "page=Home");
-  await expect(card(page, "Monthly revenue")).toHaveText("$600");
+  await expect(dialog).toHaveCount(0);
+  await expect_revenue(page, "$300");
 });
 
 test("a video is published once, only after approval and only for its own product", async ({

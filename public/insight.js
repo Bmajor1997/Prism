@@ -597,7 +597,7 @@ export function mount(root, { api, product, month, reload, status, chosen }) {
             form.querySelector("[data-close]").disabled = true;
             if (spec.view) await open(data, true);
             else {
-              const saved = await api("action/" + spec.action, data);
+              const saved = await api("action/" + spec.action, data, form);
               if (saved.location) {
                 if (!/^https:\/\//.test(saved.location))
                   throw Error("Unexpected address");
