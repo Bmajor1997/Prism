@@ -266,6 +266,12 @@
       },
       {
         "path": "browser/journeys.spec.js",
+        "case": "a sale corrected after another amount was stored is refused until the page is reloaded",
+        "runner": "separate",
+        "criteria": ["PRISM-PROFIT-001-A6"]
+      },
+      {
+        "path": "browser/journeys.spec.js",
         "case": "a financial record retried after reopening Finance is counted once",
         "runner": "separate",
         "criteria": ["PRISM-PROFIT-001-A6"]

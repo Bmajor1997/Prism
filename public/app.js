@@ -84,9 +84,10 @@ async function record_reference(path, body, form) {
   const id =
     pending_records.get(key) ??
     in_storage((storage) => storage.getItem(key)) ??
-    form.dataset.identity ??
+    form.tries?.at(-1) ??
     crypto.randomUUID();
-  form.dataset.identity = id;
+  // The server checks every try, as one with other values may be stored.
+  (form.tries ??= []).push(id);
   pending_records.set(key, id);
   in_storage((storage) => storage.setItem(key, id));
   return { key, id };
@@ -109,7 +110,7 @@ async function api(path, body, form) {
     form && (path === "entries" || path === "action/record-add")
       ? await record_reference(path, body, form)
       : null;
-  if (reference) body = { ...body, form: reference.id };
+  if (reference) body = { ...body, form: reference.id, earlier: form.tries };
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -137,7 +138,7 @@ async function api(path, body, form) {
       ? await r.json().catch(() => null)
       : null;
     // The reference belongs to a record with other values, so these need a new one.
-    if (reference && /already saved with other/.test(detail?.error))
+    if (reference && /^This form was already/.test(detail?.error))
       forget_record(reference.key);
     throw Error(
       detail?.error || "Unable to save or load. Verify your token and input.",

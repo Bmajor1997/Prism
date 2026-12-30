@@ -243,6 +243,6 @@
     "correction": "Prefer the pending reference for matching values over the open form's last attempt.",
     "status": "resolved",
     "issue": null,
-    "resolution": "The reopened form reuses the original sale reference and preserves the other pending attempt separately."
+    "resolution": "The reopened form reuses the original sale reference and preserves the other pending attempt separately. If that attempt was stored, Prism refuses the save and asks for a reload."
   }
 ]

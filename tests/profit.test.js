@@ -262,6 +262,31 @@ test("the same form sent twice adds one record, and never hides a changed one", 
   assert.equal(rows(), 2);
   db.close();
 });
+test("a form is refused while an earlier try is stored with other values", () => {
+  const db = setup();
+  const [first, other, unsent] = [1, 2, 3].map(
+    (n) => "4f0e1f7e-3a36-4c3e-8d92-52a3f0a9c00" + n,
+  );
+  const rows = () => db.prepare("SELECT id FROM entries").all().length;
+  const sent = { type: "expense:software", amount: "300", form: first };
+  record(db, sent);
+  record(db, { ...sent, amount: "400", form: other });
+  const retry = (earlier) => record(db, { ...sent, earlier });
+  assert.throws(() => retry([other]), /An earlier try .* already saved/);
+  assert.throws(() => retry([unsent, other]), /already saved/);
+  assert.throws(
+    () => record(db, { ...sent, form: unsent, earlier: [other] }),
+    /already saved/,
+  );
+  for (const earlier of [["x"], "x", {}])
+    assert.throws(() => retry(earlier), /Invalid form ID/);
+  // A try that never arrived is no reason to refuse.
+  assert.equal(retry([unsent]).message, "Record saved");
+  // The same record under the earlier ID is not stored again.
+  record(db, { ...sent, form: unsent, earlier: [first] });
+  assert.equal(rows(), 2);
+  db.close();
+});
 test("imports are atomic, repeatable and keep genuine repeats", () => {
   const db = setup();
   const csv =

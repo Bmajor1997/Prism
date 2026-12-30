@@ -638,6 +638,43 @@ test("a pending sale survives an intervening offline save in the reopened form",
   await expect_revenue(page, "$300");
 });
 
+test("a sale corrected after another amount was stored is refused until the page is reloaded", async ({
+  browser,
+}) => {
+  const page = await prism.visitor(browser);
+  await open_business(page, "a@example.com");
+  await add_application(page, "Alpha");
+  const save = await fill_record(page, "300");
+  await lose_answer(page, "/api/entries");
+  await save.click();
+  await expect(status(page)).toHaveClass(/message/);
+  await open_section(page, "page=Home");
+  await page.reload();
+  await fill_record(page, "400");
+  await lose_answer(page, "/api/entries");
+  await save.click();
+  await expect(status(page)).toHaveClass(/message/);
+  await page
+    .locator("form[data-form=entries]:visible")
+    .getByLabel("Amount (USD)")
+    .fill("300");
+  // Trying once more must not get past the refusal.
+  for (const time of ["first", "second"])
+    await test.step(time + " save", async () => {
+      await status(page).evaluate((line) => (line.textContent = ""));
+      await save.click();
+      await expect(status(page)).toContainText(
+        "already saved with other values",
+      );
+    });
+  // Both records are stored and shown, and the first is still recognized.
+  await page.reload();
+  await expect_revenue(page, "$700");
+  await (await fill_record(page, "300")).click();
+  await expect(status(page)).toHaveText(/· Changes saved$/);
+  await expect_revenue(page, "$700");
+});
+
 test("a financial record saved again after the refresh failed is counted once, and an equal one entered later is new", async ({
   browser,
 }) => {
