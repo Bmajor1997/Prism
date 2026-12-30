@@ -49,21 +49,32 @@ export function parseCents(value, { negative = false, currency = "USD" } = {}) {
   return cents === 0 ? 0 : cents;
 }
 // A form sends the same ID again when its first answer was lost. Returns that
-// record's ID when it is already stored, so it is never counted twice.
+// record's ID when it is already stored, so it is never counted twice. "earlier"
+// holds the IDs of all that form's tries, as another one may have been stored.
 export function savedBefore(db, v, matches) {
   if (v.form === undefined) return null;
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v.form))
-    throw Error("Invalid form ID");
-  const row = db
-    .prepare(
-      "SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.campaign,d.reference FROM entries e LEFT JOIN entry_details d ON d.entry=e.id WHERE e.id=?",
+  const earlier = v.earlier ?? [];
+  if (
+    !Array.isArray(earlier) ||
+    ![v.form, ...earlier].every((id) =>
+      /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id),
     )
-    .get(v.form);
+  )
+    throw Error("Invalid form ID");
+  const find = db.prepare(
+    "SELECT e.*,d.category,d.description,d.original_currency,d.original_cents,d.campaign,d.reference FROM entries e LEFT JOIN entry_details d ON d.entry=e.id WHERE e.id=?",
+  );
+  const row = find.get(v.form);
   if (row && !matches(row))
     throw Error(
       "This form was already saved with other values. Reload to see that record before saving again",
     );
-  return row?.id ?? null;
+  const tries = earlier.map((id) => find.get(id)).filter(Boolean);
+  if (!tries.every(matches))
+    throw Error(
+      "An earlier try from this form was already saved with other values. Reload to see that record before saving again",
+    );
+  return (row ?? tries[0])?.id ?? null;
 }
 export const ratio = (a, b) =>
   a === null || b === null || !(b > 0) ? null : a / b;

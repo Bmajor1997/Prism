@@ -47,8 +47,7 @@ const money = (n) =>
     n / 100,
   );
 $("month").value = new Date().toISOString().slice(0, 7);
-// References of records sent but not confirmed, so the same record entered again
-// after leaving the page is stored once. An open form keeps its own reference.
+// Match pending values first, even after another save failed in this form.
 const pending_records = new Map();
 const record_prefix = "prism:record:";
 const in_storage = (use) => {
@@ -82,10 +81,13 @@ async function record_reference(path, body, form) {
     [...new Uint8Array(digest)]
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
-  const id = (form.dataset.identity ??=
+  const id =
     pending_records.get(key) ??
     in_storage((storage) => storage.getItem(key)) ??
-    crypto.randomUUID());
+    form.tries?.at(-1) ??
+    crypto.randomUUID();
+  // The server checks every try, as one with other values may be stored.
+  (form.tries ??= []).push(id);
   pending_records.set(key, id);
   in_storage((storage) => storage.setItem(key, id));
   return { key, id };
@@ -108,7 +110,7 @@ async function api(path, body, form) {
     form && (path === "entries" || path === "action/record-add")
       ? await record_reference(path, body, form)
       : null;
-  if (reference) body = { ...body, form: reference.id };
+  if (reference) body = { ...body, form: reference.id, earlier: form.tries };
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -136,7 +138,7 @@ async function api(path, body, form) {
       ? await r.json().catch(() => null)
       : null;
     // The reference belongs to a record with other values, so these need a new one.
-    if (reference && /already saved with other/.test(detail?.error))
+    if (reference && /^This form was already/.test(detail?.error))
       forget_record(reference.key);
     throw Error(
       detail?.error || "Unable to save or load. Verify your token and input.",
